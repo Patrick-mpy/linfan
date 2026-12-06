@@ -17,7 +17,11 @@ public sealed record LinFanBackup
 
     public int FormatVersion { get; init; } = CurrentFormatVersion;
 
-    /// <summary>Die editierbare Daemon-Config (autoritativ beim Import via ReplaceConfig).</summary>
+    /// <summary>
+    /// Die editierbare Daemon-Config (autoritativ beim Import via ReplaceConfig). Required when read: a file without it -
+    /// such as the daemon's own config.json - would otherwise import as the empty default and wipe the user's config.
+    /// </summary>
+    [JsonRequired]
     public AppConfig Config { get; init; } = AppConfig.Empty;
 
     /// <summary>GUI-lokale Oberflächen-Prefs (Darstellung, Sprache, Tray - keine Fenstergeometrie).</summary>

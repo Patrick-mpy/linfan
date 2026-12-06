@@ -20,7 +20,7 @@ public class Tier3SmokeTests
     {
         var fake = new FakeLiveMonitor(snapshot); // ist zugleich der ICommandSink
         var ctrl = UiTestHelpers.NewController(fake);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         return (ctrl, fake, window);
     }

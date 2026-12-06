@@ -14,15 +14,8 @@ public static class ColorContrast
     private const double FitStep = 0.02;
 
     /// <summary>WCAG 2 relative luminance (0 = black, 1 = white).</summary>
-    public static double Luminance(Color c)
-    {
-        static double Channel(byte v)
-        {
-            double s = v / 255.0;
-            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        }
-        return 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
-    }
+    public static double Luminance(Color c) =>
+        0.2126 * ThemeTint.ToLinear(c.R) + 0.7152 * ThemeTint.ToLinear(c.G) + 0.0722 * ThemeTint.ToLinear(c.B);
 
     /// <summary>WCAG contrast ratio of two opaque colours, 1..21.</summary>
     public static double Ratio(Color a, Color b)

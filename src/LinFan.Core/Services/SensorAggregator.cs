@@ -58,7 +58,7 @@ public static class SensorAggregator
     /// abzureißen (Fail-Safe: eine einzelne fehlende/kaputte Quelle darf nicht die Regelung ALLER Lüfter - und
     /// damit den Übertemp-Watchdog - stoppen).
     /// </summary>
-    private static double ReadOrNaN(ISensorBackend backend, string id)
+    internal static double ReadOrNaN(ISensorBackend backend, string id)
     {
         try
         {

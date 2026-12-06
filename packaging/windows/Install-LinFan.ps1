@@ -4,22 +4,21 @@
   Installs LinFan as a Windows service (daemon, LocalSystem) + GUI Start-menu entry.
 
 .DESCRIPTION
-  Counterpart to packaging/install.sh. Expects a FINISHED cross-published, self-contained
-  win-x64 build (subfolders Daemon\ + App\) - nothing is built on the target PC: no .NET SDK
-  needed, the runtime is inside the build. Produce the build on the Linux/dev machine:
+  Counterpart to packaging/install.sh. Expects a FINISHED self-contained win-x64 build (subfolder
+  App\ with the daemon and the GUI on one shared runtime) - nothing is built on the target PC: no
+  .NET SDK needed, the runtime is inside the build. Produce the build with bash (Linux, or Git Bash):
 
-    dotnet publish -c Release -r win-x64 --self-contained true src/LinFan.Daemon -o artifacts/LinFan-win-x64/Daemon
-    dotnet publish -c Release -r win-x64 --self-contained true src/LinFan.App    -o artifacts/LinFan-win-x64/App
+    bash packaging/publish-bin.sh artifacts/LinFan-win-x64/App "" win-x64
 
   Call from a PowerShell started as administrator:
     .\Install-LinFan.ps1                      # source: the release ZIP this script came in
     .\Install-LinFan.ps1 -Source C:\path\to\build
 
-  Without -Source the build is taken from next to this script (Daemon\ + App\, the release ZIP
-  layout) or, in a repo checkout, from ..\..\artifacts\LinFan-win-x64 - never from anywhere else.
+  Without -Source the build is taken from next to this script (App\, the release ZIP layout) or,
+  in a repo checkout, from ..\..\artifacts\LinFan-win-x64 - never from anywhere else.
 
 .NOTES
-  The service runs as LocalSystem - writing PWM via LibreHardwareMonitor/WinRing0 needs admin.
+  The service runs as LocalSystem - writing PWM via LibreHardwareMonitor/PawnIO needs admin.
   The GUI runs as a normal user and connects over the named pipe \\.\pipe\linfan; access to it is
   restricted to the local group "LinFan Users", which this script creates and adds the GUI user to
   (counterpart to the 'linfan' socket group on Linux - needs a re-login to take effect).
@@ -45,17 +44,17 @@ $DisplayName = 'LinFan Fan Control'
 # src/LinFan.Ipc/Transport/NamedPipeServerTransport.cs).
 $IpcGroup = 'LinFan Users'
 
-$daemonExe = Join-Path $InstallDir 'Daemon\LinFan.Daemon.exe'
+$daemonExe = Join-Path $InstallDir 'App\LinFan.Daemon.exe'
 $appExe = Join-Path $InstallDir 'App\LinFan.App.exe'
 
 # --- Check the source (manual mode only; Inno has already placed the files) ---
 if (-not $InstallerManaged) {
     if (-not $Source) {
-        # Only two places qualify: the release ZIP (script next to Daemon\ + App\) or a repo checkout.
+        # Only two places qualify: the release ZIP (script next to App\) or a repo checkout.
         # A bare ..\..\artifacts used to resolve to C:\artifacts\... when the ZIP was unpacked directly
         # under C:\ - a folder any user may create, whose content would then run as LocalSystem.
         $repoRoot = Join-Path $PSScriptRoot '..\..'
-        if (Test-Path (Join-Path $PSScriptRoot 'Daemon')) {
+        if (Test-Path (Join-Path $PSScriptRoot 'App')) {
             $Source = $PSScriptRoot
         }
         elseif (Test-Path (Join-Path $repoRoot 'LinFan.sln')) {
@@ -68,17 +67,17 @@ if (-not $InstallerManaged) {
     if (Test-Path -LiteralPath $Source) { $Source = (Resolve-Path -LiteralPath $Source).Path }
     Write-Host "==> source: $Source"
 
-    foreach ($sub in @('Daemon', 'App')) {
-        $p = Join-Path $Source $sub
-        if (-not (Get-ChildItem -Path $p -Filter '*.exe' -ErrorAction SilentlyContinue)) {
-            throw "No build found under '$p'. Cross-publish first (see the script header)."
+    foreach ($exe in @('LinFan.Daemon.exe', 'LinFan.App.exe')) {
+        $p = Join-Path $Source "App\$exe"
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+            throw "No build found: '$p' is missing. Publish first (see the script header)."
         }
     }
 
     # The source becomes a LocalSystem service: refuse a folder another non-admin account owns.
     $trustedOwners = @(
         'S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
-    foreach ($dir in @($Source, (Join-Path $Source 'Daemon'), (Join-Path $Source 'App'))) {
+    foreach ($dir in @($Source, (Join-Path $Source 'App'))) {
         $owner = (Get-Acl -LiteralPath $dir).GetOwner([Security.Principal.SecurityIdentifier]).Value
         if ($trustedOwners -notcontains $owner) {
             throw ("'$dir' belongs to $owner, not to you or the administrators - refusing to install " +
@@ -87,13 +86,57 @@ if (-not $InstallerManaged) {
     }
 }
 
+# A daemon started by hand from this installation (run, set, calibrate - up to 0.5 from Daemon\, now from App\)
+# survives the service stop. It is not terminated: a kill skips its restore and leaves the fans on its last manual PWM.
+# The service's own process is left out by its PID; reading .Path throws for processes of other accounts.
+$servicePid = 0
+$serviceInfo = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+if ($serviceInfo) { $servicePid = [int]$serviceInfo.ProcessId }
+# Mirrored in Uninstall-LinFan.ps1 - change both together. Throws when WMI fails, so no caller reads that as "none".
+function Get-HandStartedDaemon([string[]]$folders, [int]$excludePid) {
+    # Win32_Process names the path of every account's process (Get-Process cannot open SYSTEM's); a prefix compare,
+    # because -like would read brackets in the install path as wildcards. A daemon whose path WMI cannot read counts as
+    # one from here: it may be.
+    @(Get-CimInstance Win32_Process -Filter "Name='LinFan.Daemon.exe'" -ErrorAction Stop | Where-Object {
+            $exe = $_.ExecutablePath
+            [int]$_.ProcessId -ne $excludePid -and (-not $exe -or @($folders | Where-Object {
+                        $exe.StartsWith((Join-Path $InstallDir $_) + '\', [StringComparison]::OrdinalIgnoreCase)
+                    }).Count -gt 0)
+        })
+}
+
+# Manual mode copies into App\ below: a running daemon there would end up on a half-replaced folder. Checked before
+# the service stops, so a refusal changes nothing.
+if (-not $InstallerManaged) {
+    try { $handStarted = @(Get-HandStartedDaemon @('App', 'Daemon') $servicePid) }
+    catch {
+        throw ("Could not check for a LinFan daemon started by hand ($($_.Exception.Message)). Nothing was changed; " +
+            'run the script again.')
+    }
+    if ($handStarted) {
+        $daemon = $handStarted[0]
+        if (-not $daemon.ExecutablePath) {
+            throw ("A LinFan daemon is running whose path could not be read (PID $($daemon.ProcessId)) - it may run from " +
+                "$InstallDir. Stop it and run the script again.")
+        }
+        throw ("A LinFan daemon started by hand from $InstallDir is still running (PID $($daemon.ProcessId)). " +
+            'Stop it (Ctrl+C in its console) and run the script again.')
+    }
+}
+
 # --- Stop a running service first: overwriting an in-use LinFan.Daemon.exe would abort with a
-#     sharing error. The stop ramps the fans cleanly back to hardware auto. ---
+#     sharing error. The stop ramps the fans cleanly back to hardware auto. The SCM reports Stopped
+#     a moment before the process has exited and released its files - wait for that too. ---
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($existing -and $existing.Status -ne 'Stopped') {
+# Read now: the ServiceController below refreshes its Status while waiting for the stop.
+$serviceWasRunning = $existing -and $existing.Status -ne 'Stopped'
+if ($serviceWasRunning) {
     Write-Host '==> stopping the existing service (safe upgrade path)'
     Stop-Service -Name $ServiceName -Force
     $existing.WaitForStatus('Stopped', '00:00:30')
+}
+if ($servicePid -ne 0) {
+    Wait-Process -Id $servicePid -Timeout 10 -ErrorAction SilentlyContinue
 }
 
 # --- Close a running GUI: it holds App\*.dll, and Windows refuses to overwrite a file in use (the
@@ -127,19 +170,76 @@ if (-not $InstallerManaged) {
     }
 }
 
-# --- Copy the files (manual mode) ---
+# --- Copy the files (manual mode). The old App\ is moved aside as a whole instead of being overwritten file by file:
+#     a file a just-ended process still holds for a moment (live: Avalonia.Base.dll a second after the GUI was killed)
+#     makes the move fail before anything was replaced, so it is retried; a copy that fails halfway puts the old folder
+#     back. Either way a failure leaves the previous build in place and its service running again, instead of a stopped
+#     service on a half-replaced folder. 'rd' does not follow a junction, unlike Windows PowerShell 5.1's Remove-Item. ---
+function Restore-PreviousService {
+    if ($serviceWasRunning) {
+        Write-Host '==> starting the previous service again'
+        try { Start-Service -Name $ServiceName }
+        catch { Write-Warning "The previous service could not be started again: $($_.Exception.Message)" }
+    }
+}
+
 if (-not $InstallerManaged) {
     Write-Host "==> copying the build to $InstallDir"
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    Copy-Item -Recurse -Force (Join-Path $Source 'Daemon') $InstallDir
-    Copy-Item -Recurse -Force (Join-Path $Source 'App') $InstallDir
+    $appDir = Join-Path $InstallDir 'App'
+    $previousDir = Join-Path $InstallDir 'App.previous'
+    if (Test-Path -LiteralPath $previousDir) { & cmd.exe /c rd /s /q "`"$previousDir`"" | Out-Null }
+    if (Test-Path -LiteralPath $appDir) {
+        $moveError = $null
+        foreach ($attempt in 1..20) {
+            try { [IO.Directory]::Move($appDir, $previousDir); $moveError = $null; break }
+            catch {
+                # The IOException itself, not PowerShell's 'Exception calling "Move"' wrapper around it.
+                $moveError = if ($_.Exception.InnerException) { $_.Exception.InnerException } else { $_.Exception }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        if ($moveError) {
+            Restore-PreviousService
+            throw ("'$appDir' is still in use ($($moveError.Message)). Nothing was replaced. Close whatever runs from " +
+                'it (an Explorer window, a LinFan process) and run the script again.')
+        }
+    }
+    try {
+        Copy-Item -Recurse -Force (Join-Path $Source 'App') $InstallDir
+    }
+    catch {
+        $copyError = $_.Exception.Message
+        $putBack = 'The previous build was put back.'
+        try {
+            if (Test-Path -LiteralPath $appDir) { & cmd.exe /c rd /s /q "`"$appDir`"" | Out-Null }
+            if (Test-Path -LiteralPath $previousDir) { [IO.Directory]::Move($previousDir, $appDir) }
+        }
+        catch {
+            $putBack = "Putting the previous build back failed as well ($($_.Exception.Message)): it is in '$previousDir'."
+        }
+        Restore-PreviousService
+        throw "Copying the build failed ($copyError). $putBack"
+    }
+    if (Test-Path -LiteralPath $previousDir) {
+        & cmd.exe /c rd /s /q "`"$previousDir`"" | Out-Null
+        if (Test-Path -LiteralPath $previousDir) {
+            Write-Warning "'$previousDir' (the replaced build) could not be removed completely - delete it manually."
+        }
+    }
 }
 
 # --- Register the service or update its path ---
 # binPath: quotes because of spaces in the path; 'run' starts the generic-host control loop.
 if ($existing) {
     Write-Host '==> updating the service'
-    & sc.exe config $ServiceName binPath= "`"$daemonExe`" run" start= auto obj= LocalSystem | Out-Null
+    # Through WMI, not 'sc.exe config binPath= ...': Windows PowerShell 5.1 hands an argument that starts with a quote to
+    # a native program unescaped, so sc.exe saw the path split at its spaces, failed with 1639 and left the old path.
+    $change = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" | Invoke-CimMethod -MethodName Change -Arguments @{
+        PathName = "`"$daemonExe`" run"; StartMode = 'Automatic'; StartName = 'LocalSystem'; StartPassword = '' }
+    if ($change.ReturnValue -ne 0) {
+        throw "Updating the service failed (Win32_Service.Change returned $($change.ReturnValue)) - the service path is unchanged."
+    }
 }
 else {
     Write-Host '==> registering the service (LocalSystem, autostart)'
@@ -154,6 +254,11 @@ else {
 #     The restart is what ends a hard kill: Windows has no firmware auto-reversion like thinkpad_acpi, so
 #     the fans stay at the dead daemon's manual PWM until the next start takes them over. ---
 & sc.exe failure $ServiceName reset= 60 actions= restart/3000/restart/3000/restart/3000 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Setting the service's failure restart failed (sc.exe exited with $LASTEXITCODE)." }
+# A stop with a non-zero exit code counts as a failure too: the service that waited for a daemon started by hand
+# stops with exit code 4 once that one ends, to be started again freshly (EndpointHolderWait in LinFan.Daemon).
+& sc.exe failureflag $ServiceName 1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Setting the service's failure flag failed (sc.exe exited with $LASTEXITCODE)." }
 
 # --- Start-menu shortcut for the GUI (in Inno mode this is handled by Inno via [Icons]) ---
 if (-not $InstallerManaged) {
@@ -198,6 +303,11 @@ catch {
     Write-Warning ("IPC access group '$IpcGroup' could not be set up: $($_.Exception.Message)`n" +
         "The GUI cannot connect to the service until the group exists. " +
         "Create the group manually, add your GUI user, then restart the service.")
+}
+# Best effort: a marker that cannot be written only costs the installer's restart prompt.
+if ($needRelogin -and $ReloginMarker) {
+    try { Set-Content -LiteralPath $ReloginMarker -Value '1' -Encoding ascii }
+    catch { Write-Warning "The relogin marker could not be written: $($_.Exception.Message)" }
 }
 
 # --- Lock down the data folder (config, logs, LHM restore markers). A new folder under %ProgramData%
@@ -249,7 +359,9 @@ try {
     $logDir = Join-Path $dataDir 'logs'
     if (Test-Path -LiteralPath $logDir) {
         foreach ($item in @(Get-ChildItem -LiteralPath $logDir -Force)) {
-            if ((Test-Link $item) -or $item.PSIsContainer -or $item.Name -notlike 'linfan.log*') {
+            # linfan.log* is the service's log, plausibility.log* the calibration check's trace (development builds).
+            if ((Test-Link $item) -or $item.PSIsContainer -or
+                ($item.Name -notlike 'linfan.log*' -and $item.Name -notlike 'plausibility.log*')) {
                 Remove-Entry $item
             }
         }
@@ -269,8 +381,47 @@ catch {
 
 # --- Start the service ---
 Write-Host '==> starting the service'
-Start-Service -Name $ServiceName
+# Start-Service waits without a limit: a service stuck in START_PENDING would hang setup with no way to cancel it.
+$service = Get-Service -Name $ServiceName
+# Start() throws for a running service - one the SCM restarted after a crash in the meantime.
+if ($service.Status -eq 'Stopped') {
+    $service.Start()
+}
+try {
+    $service.WaitForStatus('Running', '00:01:00')
+}
+catch {
+    throw ("The LinFan service did not reach 'Running' within 60 seconds (state: " +
+        "$((Get-Service -Name $ServiceName).Status)): $($_.Exception.Message)")
+}
 Get-Service -Name $ServiceName | Format-Table -AutoSize
+
+# --- Up to 0.5 the daemon ran from its own Daemon\ folder with a second copy of the runtime. Removed only now that the
+#     service runs from App\: a cancelled or failed install before this point leaves the old service runnable. Both
+#     modes - the Inno installer leaves it to this script. A daemon started by hand from there keeps the folder (its
+#     files would be deleted underneath it). 'rd' does not follow a junction, unlike Windows PowerShell 5.1's Remove-Item. ---
+$oldDaemonDir = Join-Path $InstallDir 'Daemon'
+if (Test-Path -LiteralPath $oldDaemonDir) {
+    # The service already runs from App\ here; failing the install now would only undo that, so keep the folder instead.
+    # Its PID is new since the start of the script.
+    $serviceInfo = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+    if ($serviceInfo) { $servicePid = [int]$serviceInfo.ProcessId }
+    $keepReason = $null
+    try {
+        if (Get-HandStartedDaemon @('Daemon') $servicePid) { $keepReason = 'a LinFan daemon started by hand still runs from it' }
+    }
+    catch { $keepReason = "the running processes could not be checked ($($_.Exception.Message))" }
+    if ($keepReason) {
+        Write-Warning "'$oldDaemonDir' is no longer used but kept: $keepReason. Stop such a daemon, then delete the folder."
+    }
+    else {
+        Write-Host "==> removing the old daemon folder $oldDaemonDir"
+        & cmd.exe /c rd /s /q "`"$oldDaemonDir`"" | Out-Null
+        if (Test-Path -LiteralPath $oldDaemonDir) {
+            Write-Warning "'$oldDaemonDir' could not be removed completely - it is no longer used, delete it manually."
+        }
+    }
+}
 
 Write-Host ''
 Write-Host 'Done.'

@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using LinFan.App.Services;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Tests;
 
 /// <summary>
-/// The GUI's error log: one record per error on its own line (foreign text escaped), owner-only, never through a link,
-/// capped with one rolled file, and quiet about repeats - an error on every tick must not fill it. The record of an
-/// error that ends the process gets through regardless.
+/// The GUI's error log: one record per error on its own line (foreign text escaped), a header naming the build atop
+/// each file, and quiet about repeats - an error on every tick must not fill it. The record of an error that ends the
+/// process gets through regardless. The file itself (roll, owner-only, links) is <see cref="CappedLogFile"/>'s.
 /// </summary>
 public sealed class GuiErrorLogTests : IDisposable
 {
-    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"linfan-guilog-{Guid.NewGuid():N}");
     private readonly ManualClock _clock = new();
 
@@ -76,6 +75,19 @@ public sealed class GuiErrorLogTests : IDisposable
     }
 
     [Fact]
+    public void AHugeText_IsCut_SoOneRecordCannotOutgrowTheFile()
+    {
+        GuiErrorLog log = NewLog();
+
+        log.Error("Snapshot", new string('m', 100_000), Thrown(new string('x', 100_000)));
+
+        string text = File.ReadAllText(LogPath);
+        string record = text[text.IndexOf(" [ERR] ", StringComparison.Ordinal)..];
+        Assert.True(record.Length < CappedLogFile.MaxRecordChars + 100, $"record has {record.Length} chars");
+        Assert.Contains("characters cut]", Assert.Single(ErrorLines())); // the message says it was cut
+    }
+
+    [Fact]
     public void ForeignText_CannotStartARecordOfItsOwn()
     {
         GuiErrorLog log = NewLog();
@@ -86,50 +98,6 @@ public sealed class GuiErrorLogTests : IDisposable
         Assert.DoesNotContain(Lines(), l => l.StartsWith("2026-01-01 12:00:00.000 [ERR] forged", StringComparison.Ordinal));
         Assert.DoesNotContain(Lines(), l => l.Contains('\u001b'));
         Assert.Contains("\\u000A", File.ReadAllText(LogPath)); // escaped, still readable
-    }
-
-    [Fact]
-    public void TheFile_IsOwnerOnly()
-    {
-        if (OperatingSystem.IsWindows())
-            return; // ACLs there; the profile folder is the user's own
-
-        NewLog().Error("Snapshot", "x");
-
-        Assert.Equal(OwnerOnly, File.GetUnixFileMode(LogPath));
-    }
-
-    [Fact]
-    public void AnOlderFile_WithAWiderMode_IsNarrowedOnTheFirstWrite()
-    {
-        if (OperatingSystem.IsWindows())
-            return;
-        // E.g. left by a GUI started through sudo with a wider umask.
-        Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-        File.WriteAllText(LogPath, "old\n");
-        File.WriteAllText(LogPath + ".1", "older\n");
-        File.SetUnixFileMode(LogPath, OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-        File.SetUnixFileMode(LogPath + ".1", OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-
-        NewLog().Error("Snapshot", "x");
-
-        Assert.Equal(OwnerOnly, File.GetUnixFileMode(LogPath));
-        Assert.Equal(OwnerOnly, File.GetUnixFileMode(LogPath + ".1"));
-    }
-
-    [Fact]
-    public void ALinkWhereTheLogShouldBe_IsNotFollowed()
-    {
-        if (OperatingSystem.IsWindows())
-            return; // creating links needs a privilege there
-        Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-        string target = Path.Combine(_dir, "someone-elses-file");
-        File.WriteAllText(target, "untouched\n");
-        File.CreateSymbolicLink(LogPath, target);
-
-        Assert.True(NewLog().Error("Snapshot", "x")); // still new - the user is told all the same
-
-        Assert.Equal("untouched\n", File.ReadAllText(target));
     }
 
     [Fact]
@@ -208,8 +176,6 @@ public sealed class GuiErrorLogTests : IDisposable
         string[] lines = Lines();
         Assert.Contains(" [INF] LinFan GUI ", lines[0]); // the new file names the build as well
         Assert.EndsWith("[ERR] Snapshot: second", Assert.Single(ErrorLines()));
-        if (!OperatingSystem.IsWindows())
-            Assert.Equal(OwnerOnly, File.GetUnixFileMode(LogPath));
     }
 
     [Fact]

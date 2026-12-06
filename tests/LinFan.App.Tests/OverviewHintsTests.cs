@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using LinFan.App.Controllers;
+using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
 using LinFan.Core.Services;
@@ -23,12 +24,21 @@ public sealed class OverviewHintsTests
         Points = new[] { new CurvePoint(30, 20), new CurvePoint(80, 100) },
     };
 
-    private static readonly FanCalibration Calibrated = new() { StartPwm = 51, MinRpm = 300, MaxRpm = 1800 }; // 20 %
+    /// <summary>Starts at 51 (20 %), stands below: the daemon's calibration check judges it from 49 on.</summary>
+    private static readonly FanCalibration Calibrated = new()
+    {
+        StartPwm = 51,
+        MinRpm = 300,
+        MaxRpm = 1800,
+        Samples = [new(0, 0), new(32, 0), new(51, 300), new(96, 800), new(160, 1400), new(255, 1800)],
+        Revision = CalibrationService.CurrentRevision, // current: no "recalibrate" hint unless a test asks for one
+    };
 
     private static MonitorSnapshot Snap(
         SensorReading[]? sensors = null, FanReading[]? fans = null,
         SensorConfig[]? sensorConfigs = null, FanConfig[]? fanConfigs = null, CurveConfig[]? curves = null,
-        bool dryRun = false, FailSafeState? failSafe = null, CalibrationStatus? calibration = null) =>
+        bool dryRun = false, FailSafeState? failSafe = null, CalibrationStatus? calibration = null,
+        double? failSafeTempC = null) =>
         new("ok",
             sensors ?? Array.Empty<SensorReading>(),
             fans ?? Array.Empty<FanReading>(),
@@ -38,7 +48,7 @@ public sealed class OverviewHintsTests
                 Fans = fanConfigs ?? Array.Empty<FanConfig>(),
                 Curves = curves ?? Array.Empty<CurveConfig>(),
             },
-            Connected: true, Calibration: calibration, DryRun: dryRun, FailSafe: failSafe);
+            Connected: true, Calibration: calibration, DryRun: dryRun, FailSafe: failSafe, FailSafeTempC: failSafeTempC);
 
     private static SensorReading Temp(string id, double value, string? name = null) =>
         new(id, name ?? id, SensorKind.Temperature, "°C", value);
@@ -50,8 +60,9 @@ public sealed class OverviewHintsTests
     private static FanConfig Cfg(string id, string? curve = null, bool hidden = false, FanCalibration? calibration = null) =>
         new() { FanId = id, AssignedCurveId = curve, Hidden = hidden, Calibration = calibration ?? Calibrated };
 
-    private static IReadOnlyList<OverviewHint> Build(MonitorSnapshot snapshot, ConnectionProblem problem = ConnectionProblem.None) =>
-        OverviewHints.Build(snapshot, problem);
+    private static IReadOnlyList<OverviewHint> Build(MonitorSnapshot snapshot, ConnectionProblem problem = ConnectionProblem.None,
+                                                     params string[] nearLimit) =>
+        OverviewHints.Build(snapshot, problem, nearLimit.ToHashSet());
 
     [Fact]
     public void NothingToSay_NoHints()
@@ -62,14 +73,15 @@ public sealed class OverviewHintsTests
     // --- connection, dry run, fail-safe -----------------------------------------------------------
 
     [Theory]
-    [InlineData(ConnectionProblem.Unreachable)]
-    [InlineData(ConnectionProblem.AccessDenied)]
-    public void Offline_IsCritical(ConnectionProblem problem)
+    [InlineData(ConnectionProblem.Unreachable, "Hintergrunddienst nicht erreichbar - Steuerung und Speichern sind gesperrt.")]
+    // Denied, the service runs (the banner says so): not "unreachable".
+    [InlineData(ConnectionProblem.AccessDenied, "Kein Zugriff auf den Hintergrunddienst - Steuerung und Speichern sind gesperrt.")]
+    public void Offline_IsCritical(ConnectionProblem problem, string text)
     {
         OverviewHint hint = Assert.Single(Build(Snap(), problem));
 
         Assert.Equal(HintSeverity.Critical, hint.Severity);
-        Assert.Equal("Hintergrunddienst nicht erreichbar - Steuerung und Speichern sind gesperrt.", hint.Text);
+        Assert.Equal(text, hint.Text);
         Assert.False(hint.HasAction);
     }
 
@@ -161,6 +173,84 @@ public sealed class OverviewHintsTests
         Assert.Contains("fan_control=1", hint.Text);
     }
 
+    private static MonitorSnapshot WithDriverHint(SensorDriverProblem? problem, string? driver = null) =>
+        Snap() with { SensorDriver = new SensorDriverReading(problem, driver, null) };
+
+    /// <summary>After the assistant the card lives only in Settings › Diagnostics - the overview leads there.</summary>
+    [Fact]
+    public void ASensorDriverToSetUp_IsAnInfo_ThatLeadsToDiagnostics()
+    {
+        OverviewHint hint = Assert.Single(OverviewHints.Build(WithDriverHint(SensorDriverProblem.NotLoaded),
+            ConnectionProblem.None, sensorDriverSetup: true));
+
+        Assert.Equal(("sensorDriver", HintSeverity.Info, HintAction.OpenSensorDriver), (hint.Key, hint.Severity, hint.Action));
+        Assert.False(hint.NeedsDaemon);
+    }
+
+    /// <summary>Hidden, given up or nothing on offer: the card says no setup is due.</summary>
+    [Fact]
+    public void ASensorDriverWithNothingToSetUp_IsNoOverviewHint() =>
+        Assert.Empty(Build(WithDriverHint(SensorDriverProblem.NotLoaded)));
+
+    [Fact]
+    public void AMissingPawnIo_IsANotice_ThatLeadsToDiagnostics()
+    {
+        OverviewHint hint = Assert.Single(OverviewHints.Build(WithDriverHint(SensorDriverProblem.NotInstalled, "PawnIO"),
+            ConnectionProblem.None, sensorDriverSetup: true));
+
+        Assert.Equal(("sensorDriver", HintSeverity.Notice, HintAction.OpenSensorDriver), (hint.Key, hint.Severity, hint.Action));
+        Assert.Equal(Localizer.Instance["Overview.HintPawnIo"], hint.Text);
+    }
+
+    /// <summary>A driver to install this GUI does not know: no line, nothing to link.</summary>
+    [Fact]
+    public void AnotherDriverToInstall_IsNoOverviewHint() =>
+        Assert.Empty(OverviewHints.Build(WithDriverHint(SensorDriverProblem.NotInstalled, "Other"), ConnectionProblem.None,
+            sensorDriverSetup: true));
+
+    /// <summary>
+    /// While the overview names the missing driver, the entries of hardware it hides are no news - "Review" would only
+    /// invite deleting the curves and calibrations of fans that come back with the driver.
+    /// </summary>
+    [Theory]
+    [InlineData(SensorDriverProblem.NotInstalled, "PawnIO")]
+    [InlineData(SensorDriverProblem.NotLoaded, null)]
+    public void HardwareMissing_GivesWayToTheDriverLine(SensorDriverProblem problem, string? driver)
+    {
+        MonitorSnapshot snapshot = WithDriverHint(problem, driver) with
+        {
+            HardwareChanges = [Missing("m1", fans: ["/lpc/nct6797d/0/control/0"])],
+        };
+
+        IReadOnlyList<OverviewHint> hints = OverviewHints.Build(snapshot, ConnectionProblem.None, sensorDriverSetup: true);
+
+        Assert.Equal("sensorDriver", Assert.Single(hints).Key);
+    }
+
+    /// <summary>
+    /// The driver line gone - hidden by the user, a load that gave up, a conflict LinFan only explains: the overview is the
+    /// only way to the hardware dialog, so the entries are listed again.
+    /// </summary>
+    [Theory]
+    [InlineData(SensorDriverProblem.NotInstalled, "PawnIO")]
+    [InlineData(SensorDriverProblem.NotLoaded, null)]
+    [InlineData(SensorDriverProblem.LoadedWithoutChip, "it87")]
+    public void HardwareMissing_IsListed_WithoutTheDriverLine(SensorDriverProblem problem, string? driver)
+    {
+        MonitorSnapshot snapshot = WithDriverHint(problem, driver) with
+        {
+            HardwareChanges = [Missing("m1", fans: ["/lpc/nct6797d/0/control/0"])],
+        };
+
+        Assert.Equal("hardwareMissing", Assert.Single(OverviewHints.Build(snapshot, ConnectionProblem.None)).Key);
+    }
+
+    [Theory]
+    [InlineData(SensorDriverProblem.LoadedWithoutChip)]
+    [InlineData(null)]
+    public void ASensorDriverHint_WithNothingToLoad_IsNoOverviewHint(SensorDriverProblem? problem) =>
+        Assert.Empty(OverviewHints.Build(WithDriverHint(problem), ConnectionProblem.None, sensorDriverSetup: true));
+
     [Fact]
     public void ConfigSetAside_IsANotice_ThatSaysWhereTheFileWent()
     {
@@ -199,7 +289,7 @@ public sealed class OverviewHintsTests
     // --- sensors ----------------------------------------------------------------------------------
 
     [Fact]
-    public void HotSensor_IsCritical_AndOpensItsGroup()
+    public void HotSensor_IsANotice_AndOpensItsGroup()
     {
         IReadOnlyList<OverviewHint> hints = Build(Snap(
             new[] { Temp("t1", 85.25, "Tctl"), Temp("t2", 90, "Edge") },
@@ -207,7 +297,7 @@ public sealed class OverviewHintsTests
 
         Assert.Equal(2, hints.Count);
         Assert.Equal("Tctl ist heiß (85.3 °C).", hints[0].Text);
-        Assert.Equal(HintSeverity.Critical, hints[0].Severity);
+        Assert.Equal(HintSeverity.Notice, hints[0].Severity);
         Assert.Equal(HintAction.ShowTemperatureGroup, hints[0].Action);
         Assert.Equal("CPU", hints[0].Target);       // trimmed group key
         Assert.Equal("", hints[1].Target);          // ungrouped
@@ -223,6 +313,49 @@ public sealed class OverviewHintsTests
             sensorConfigs: new[] { new SensorConfig { SensorId = "t2", Hidden = true } })));
     }
 
+    [Fact]
+    public void NearTheLimit_IsCritical_WithTheLimitInTheText()
+    {
+        IReadOnlyList<OverviewHint> hints = Build(Snap(
+            new[] { Temp("t1", 85, "Edge"), Temp("t2", 91.04, "Tctl") },
+            sensorConfigs: new[] { new SensorConfig { SensorId = "t2", Group = "CPU" } }, failSafeTempC: 95),
+            nearLimit: "t2");
+
+        Assert.Equal(new[] { "hot:t2", "hot:t1" }, hints.Select(h => h.Key)); // the critical one first
+        Assert.Equal(HintSeverity.Critical, hints[0].Severity);
+        Assert.Equal("Tctl bleibt nahe der Fail-Safe-Grenze (91.0 °C, Fail-Safe ab 95 °C).", hints[0].Text);
+        Assert.Equal(HintAction.ShowTemperatureGroup, hints[0].Action);
+        Assert.Equal("CPU", hints[0].Target);
+        Assert.Equal(HintSeverity.Notice, hints[1].Severity);
+        Assert.Equal(OverviewLevel.Critical, OverviewStatus.From(hints, "").Level);
+    }
+
+    [Fact]
+    public void NearALowLimit_IsCritical_BelowTheHotMark()
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(new[] { Temp("t1", 57, "Tctl") }, failSafeTempC: 60), nearLimit: "t1"));
+
+        Assert.Equal(HintSeverity.Critical, hint.Severity);
+    }
+
+    [Fact]
+    public void HiddenSensor_NearTheLimit_IsNamed_WithoutATileToOpen()
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(
+            new[] { Temp("t1", 92, "Tctl") },
+            sensorConfigs: new[] { new SensorConfig { SensorId = "t1", Hidden = true } }, failSafeTempC: 95),
+            nearLimit: "t1"));
+
+        Assert.Equal(HintSeverity.Critical, hint.Severity);
+        Assert.Equal(HintAction.None, hint.Action);
+    }
+
+    [Fact]
+    public void OnlyHotSensors_AreANoticeStatus()
+    {
+        Assert.Equal(OverviewLevel.Notice, OverviewStatus.From(Build(Snap(new[] { Temp("t1", 88) }, failSafeTempC: 95)), "").Level);
+    }
+
     // --- fans -------------------------------------------------------------------------------------
 
     [Fact]
@@ -232,6 +365,15 @@ public sealed class OverviewHintsTests
 
         Assert.Equal(HintSeverity.Critical, hint.Severity);
         Assert.Equal("f1 meldet 0 RPM bei 50 % - steht der Lüfter?", hint.Text);
+    }
+
+    [Fact]
+    public void Standstill_OfAPump_SpeaksOfThePump()
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(fans: new[] { Fan("p1", rpm: 0, pwm: 255) },
+            fanConfigs: new[] { Cfg("p1") with { IsPump = true } })));
+
+        Assert.Equal("p1 meldet 0 RPM bei 100 % - steht die Pumpe?", hint.Text);
     }
 
     [Theory]
@@ -244,7 +386,7 @@ public sealed class OverviewHintsTests
     [Fact]
     public void Standstill_UsesTheCalibratedStartPoint_WhenHigher()
     {
-        var late = new FanCalibration { StartPwm = 128, MinRpm = 300, MaxRpm = 1800 }; // starts at 50 %
+        var late = new FanCalibration { StartPwm = 128, MinRpm = 300, MaxRpm = 1800, Revision = CalibrationService.CurrentRevision }; // starts at 50 %
         Assert.Empty(Build(Snap(fans: new[] { Fan("f1", 0, pwm: 102) }, fanConfigs: new[] { Cfg("f1", calibration: late) }))); // 40 %
         Assert.Single(Build(Snap(fans: new[] { Fan("f1", 0, pwm: 153) }, fanConfigs: new[] { Cfg("f1", calibration: late) }))); // 60 %
         Assert.Equal(50, OverviewHints.StandstillThreshold(Cfg("f1", calibration: late)));
@@ -329,6 +471,30 @@ public sealed class OverviewHintsTests
             Assert.Single(Build(Snap(fans: new[] { Fan("f1") }, fanConfigs: new[] { new FanConfig { FanId = "f1" } }))).Text);
     }
 
+    /// <summary>
+    /// A fan without a speed sensor to measure with is skipped by every calibration - counted, the hint would never go.
+    /// The rule is the one that locks the fan's calibrate button (<see cref="DeviceActionBlock.LacksSpeedSensor"/>).
+    /// </summary>
+    [Fact]
+    public void Uncalibrated_LeavesOutFansWithoutASpeedSensor()
+    {
+        MonitorSnapshot snapshot = Snap(
+            sensors: new[] { new SensorReading("tach1", "tach1", SensorKind.FanRpm, "RPM", 1200) },
+            fans: new[]
+            {
+                Fan("f1") with { Tachometer = "tach1" },
+                Fan("f2", rpm: null), // no speed sensor at all
+                Fan("f3", rpm: null) with { Tachometer = "gone" }, // its sensor is not detected right now
+            },
+            fanConfigs: new[] { new FanConfig { FanId = "f1" }, new FanConfig { FanId = "f2" }, new FanConfig { FanId = "f3" } });
+        snapshot = snapshot with { DaemonVersion = "0.5.0+abc1234" }; // the lack is only known from a daemon that reports it
+
+        Assert.Equal("1 Lüfter ist noch nicht kalibriert.", Assert.Single(Build(snapshot), h => h.Key == "uncalibrated").Text);
+
+        MonitorSnapshot noneMeasurable = snapshot with { Fans = snapshot.Fans.Skip(1).ToList() };
+        Assert.DoesNotContain(Build(noneMeasurable), h => h.Key == "uncalibrated");
+    }
+
     // --- curves -----------------------------------------------------------------------------------
 
     [Fact]
@@ -338,14 +504,17 @@ public sealed class OverviewHintsTests
         OverviewHint one = Assert.Single(Build(Snap(new[] { Temp("t1", 40) }, new[] { Fan("f1") },
             fanConfigs: new[] { Cfg("f1", "c1") }, curves: new[] { off })));
         Assert.Equal(HintSeverity.Info, one.Severity);
-        Assert.Equal("Kurve „Quiet“ ist aus - 1 Lüfter läuft auf Hardware-Auto.", one.Text);
+        Assert.Equal("Kurve „Quiet“ ist aus - 1 Lüfter folgt ihr nicht mehr.", one.Text);
         Assert.Equal(HintAction.EnableCurve, one.Action);
         Assert.Equal("c1", one.Target);
         Assert.True(one.NeedsDaemon);
 
-        OverviewHint two = Assert.Single(Build(Snap(new[] { Temp("t1", 40) }, new[] { Fan("f1"), Fan("f2") },
-            fanConfigs: new[] { Cfg("f1", "c1"), Cfg("f2", "c1", hidden: true) }, curves: new[] { off })));
-        Assert.Equal("Kurve „Quiet“ ist aus - 2 Lüfter laufen auf Hardware-Auto.", two.Text);
+        // A fan LinFan leaves to hardware auto is skipped by the curve, on or off: switching it on would not move it.
+        OverviewHint two = Assert.Single(Build(Snap(new[] { Temp("t1", 40) }, new[] { Fan("f1"), Fan("f2"), Fan("f3") },
+            fanConfigs: new[] { Cfg("f1", "c1"), Cfg("f2", "c1"), Cfg("f3", "c1", hidden: true) }, curves: new[] { off })));
+        Assert.Equal("Kurve „Quiet“ ist aus - 2 Lüfter folgen ihr nicht mehr.", two.Text);
+        Assert.Empty(Build(Snap(new[] { Temp("t1", 40) }, new[] { Fan("f3") },
+            fanConfigs: new[] { Cfg("f3", "c1", hidden: true) }, curves: new[] { off })));
 
         Assert.Empty(Build(Snap(new[] { Temp("t1", 40) }, curves: new[] { off }))); // off without fans: nothing runs differently
     }
@@ -374,6 +543,36 @@ public sealed class OverviewHintsTests
         Assert.Equal(HintSeverity.Critical, hint.Severity);
         Assert.Equal("Kurve „Quiet“: kein lesbarer Sensor - Lüfter halten den letzten Wert.", hint.Text);
         Assert.Equal("c1", hint.Target);
+    }
+
+    /// <summary>
+    /// The same fault where the daemon handed the fans back (the curve had not driven them yet): they run safely, so a
+    /// notice - but one that says the curve does not control them, not that they keep a value.
+    /// </summary>
+    [Theory]
+    [InlineData(FanControlState.HardwareAuto)]
+    [InlineData(FanControlState.FullSpeed)]
+    public void CurveUnreadable_WithItsFansHandedBack_IsANotice(FanControlState state)
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(new[] { Temp("t1", double.NaN) },
+            new[] { Fan("f1", state: state, curveId: "c1") },
+            fanConfigs: new[] { Cfg("f1", "c1") }, curves: new[] { Quiet })));
+
+        Assert.Equal("curveHandedBack:c1", hint.Key);
+        Assert.Equal(HintSeverity.Notice, hint.Severity);
+        Assert.Equal("Kurve „Quiet“: kein lesbarer Sensor - ihre Lüfter laufen sicher weiter, aber nicht nach dieser Kurve.", hint.Text);
+        Assert.Equal(HintAction.OpenCurve, hint.Action);
+        Assert.Equal("c1", hint.Target);
+    }
+
+    [Fact]
+    public void CurveUnreadable_OneFanHolding_OneHandedBack_IsOneCriticalHint()
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(new[] { Temp("t1", double.NaN) },
+            new[] { Fan("f1", state: FanControlState.CurveHolding, curveId: "c1"), Fan("f2", state: FanControlState.HardwareAuto, curveId: "c1") },
+            fanConfigs: new[] { Cfg("f1", "c1"), Cfg("f2", "c1") }, curves: new[] { Quiet })));
+
+        Assert.Equal(HintSeverity.Critical, hint.Severity);
     }
 
     [Fact]
@@ -430,7 +629,7 @@ public sealed class OverviewHintsTests
     [InlineData(CalibrationMismatch.Slower,
         "f1 dreht deutlich langsamer, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.")]
     [InlineData(CalibrationMismatch.Faster,
-        "f1 dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.")]
+        "f1 dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht, oder reagiert er nicht mehr auf die Einstellung (Stecker prüfen)? Neu kalibrieren empfohlen.")]
     [InlineData(CalibrationMismatch.OtherSensor,
         "f1: Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.")]
     public void CalibrationMismatch_IsANotice_ThatOffersToRecalibrate(CalibrationMismatch mismatch, string text)
@@ -483,6 +682,24 @@ public sealed class OverviewHintsTests
 
         Assert.Empty(Build(Snap(fans: new[] { Mismatched("f1", CalibrationMismatch.Stalls, rpm: 0, pwm: 51) },
             fanConfigs: new[] { Cfg("f1") }, calibration: running)));
+    }
+
+    /// <summary>
+    /// The fan being calibrated turns at the calibration's steps: its old finding would name a step's PWM ("turns little at
+    /// 31 %"). The new calibration replaces the finding anyway; another fan's notice stays.
+    /// </summary>
+    [Fact]
+    public void CalibrationMismatch_IsSilent_ForTheFanADeviceActionDrives()
+    {
+        var calibratingF1 = new CalibrationStatus("f1", CalibrationPhase.Measuring, 0, 0, Running: true, Done: false, StartPwm: null, FailReason: null);
+        FanReading[] fans = [Mismatched("f1", CalibrationMismatch.Stalls, rpm: 300, pwm: 80), Mismatched("f2", CalibrationMismatch.Slower)];
+        FanConfig[] configs = [Cfg("f1"), Cfg("f2")];
+
+        OverviewHint other = Assert.Single(Build(Snap(fans: fans, fanConfigs: configs, calibration: calibratingF1)));
+        Assert.Equal("calibration:f2", other.Key);
+
+        FanReading identified = Mismatched("f1", CalibrationMismatch.Slower) with { ControlState = FanControlState.Identifying };
+        Assert.Empty(Build(Snap(fans: new[] { identified }, fanConfigs: new[] { Cfg("f1") })));
     }
 
     /// <summary>
@@ -630,15 +847,15 @@ public sealed class OverviewHintsTests
             new[] { Temp("t1", 85, "Tctl") },
             new[] { Fan("f1", manual: true), Fan("f2", rpm: 0, pwm: 200) },
             fanConfigs: new[] { new FanConfig { FanId = "f1" }, Cfg("f2") },
-            curves: new[] { Quiet }, dryRun: true), ConnectionProblem.None);
+            curves: new[] { Quiet }, dryRun: true, failSafeTempC: 88), ConnectionProblem.None, nearLimit: "t1");
 
         Assert.Equal(new[]
         {
-            HintSeverity.Critical, HintSeverity.Critical, // hot, then the standstill
+            HintSeverity.Critical, HintSeverity.Critical, // near the limit, then the standstill
             HintSeverity.Notice, HintSeverity.Notice,     // dry run, then manual
             HintSeverity.Info,                            // curve without fans (a dry run refuses to calibrate)
         }, hints.Select(h => h.Severity));
-        Assert.StartsWith("Tctl ist heiß", hints[0].Text);
+        Assert.StartsWith("Tctl bleibt nahe", hints[0].Text);
         Assert.StartsWith("f2 meldet 0 RPM", hints[1].Text);
         Assert.StartsWith("Dry-Run", hints[2].Text);
         Assert.StartsWith("f1 wird manuell", hints[3].Text);
@@ -648,26 +865,26 @@ public sealed class OverviewHintsTests
 
     private static OverviewHint H(HintSeverity severity, string text) => new(text, severity, text);
 
+    private const string Running = "Dienst aktiv · Kurven steuern";
+
     [Fact]
-    public void Status_NoHints_IsOk_WithinRange()
+    public void Status_NoHints_IsOk_WithTheServiceLine()
     {
-        OverviewStatus status = OverviewStatus.From(Array.Empty<OverviewHint>());
+        OverviewStatus status = OverviewStatus.From(Array.Empty<OverviewHint>(), Running);
 
         Assert.Equal(OverviewLevel.Ok, status.Level);
         Assert.Equal("OK", status.Headline);
-        Assert.Equal("Temperaturen und Lüfter im Rahmen", status.Detail);
-        Assert.Null(status.Tooltip); // nothing to open
+        Assert.Equal(Running, status.Detail);
     }
 
     [Fact]
-    public void Status_OnlyInfo_StaysOk_AndNamesTheFirst()
+    public void Status_OnlyInfo_StaysOk()
     {
-        OverviewStatus status = OverviewStatus.From(new[] { H(HintSeverity.Info, "A."), H(HintSeverity.Info, "B.") });
+        OverviewStatus status = OverviewStatus.From(new[] { H(HintSeverity.Info, "A."), H(HintSeverity.Info, "B.") }, Running);
 
         Assert.Equal(OverviewLevel.Ok, status.Level);
         Assert.Equal("OK", status.Headline);
-        Assert.Equal("A. · +1 weitere", status.Detail);
-        Assert.Equal("Alle Hinweise ein-/ausblenden", status.Tooltip);
+        Assert.Equal(Running, status.Detail); // the hints stand in the strip, the tile does not quote them
         Assert.Equal(0, status.AttentionCount); // no badge in the header
     }
 
@@ -675,21 +892,19 @@ public sealed class OverviewHintsTests
     [Fact]
     public void Status_Notices_CountTheHintsThatNeedALook()
     {
-        OverviewStatus one = OverviewStatus.From(new[] { H(HintSeverity.Notice, "A.") });
+        OverviewStatus one = OverviewStatus.From(new[] { H(HintSeverity.Notice, "A.") }, Running);
         Assert.Equal(OverviewLevel.Notice, one.Level);
         Assert.Equal("1 Hinweis", one.Headline);
-        Assert.Equal("A.", one.Detail);
         Assert.Equal(1, one.AttentionCount);
 
         OverviewStatus withInfos = OverviewStatus.From(new[]
         {
             H(HintSeverity.Notice, "A."), H(HintSeverity.Info, "B."), H(HintSeverity.Info, "C."),
-        });
-        Assert.Equal("1 Hinweis", withInfos.Headline);       // the infos are not counted …
-        Assert.Equal("A. · +2 weitere", withInfos.Detail);   // … but the second line still mentions them
+        }, Running);
+        Assert.Equal("1 Hinweis", withInfos.Headline); // the infos are not counted
         Assert.Equal(1, withInfos.AttentionCount);
 
-        OverviewStatus two = OverviewStatus.From(new[] { H(HintSeverity.Notice, "A."), H(HintSeverity.Notice, "B.") });
+        OverviewStatus two = OverviewStatus.From(new[] { H(HintSeverity.Notice, "A."), H(HintSeverity.Notice, "B.") }, Running);
         Assert.Equal("2 Hinweise", two.Headline);
         Assert.Equal(2, two.AttentionCount);
     }
@@ -697,14 +912,30 @@ public sealed class OverviewHintsTests
     [Fact]
     public void Status_Critical()
     {
-        OverviewStatus status = OverviewStatus.From(new[] { H(HintSeverity.Critical, "Heiß."), H(HintSeverity.Notice, "B.") });
+        OverviewStatus status = OverviewStatus.From(new[] { H(HintSeverity.Critical, "Heiß."), H(HintSeverity.Notice, "B.") }, Running);
 
         Assert.Equal(OverviewLevel.Critical, status.Level);
         Assert.Equal("Kritisch", status.Headline);
         Assert.Equal(2, status.AttentionCount);
-        Assert.Equal("Heiß. · +1 weitere", status.Detail);
-        Assert.Equal("Status: Kritisch, Heiß. · +1 weitere", status.Name);
+        Assert.Equal("Status: Kritisch, Dienst aktiv · Kurven steuern", status.Name);
     }
+
+    [Theory]
+    [InlineData(ConnectionProblem.None, false, null, true, "Dienst aktiv · Kurven steuern")]
+    [InlineData(ConnectionProblem.None, false, FailSafeState.None, true, "Dienst aktiv · Kurven steuern")]
+    [InlineData(ConnectionProblem.None, false, null, false, "Dienst aktiv · keine Kurve steuert")] // connected, but nothing drives
+    [InlineData(ConnectionProblem.None, true, null, true, "Dry-Run · schreibt keine Werte")]
+    [InlineData(ConnectionProblem.None, false, FailSafeState.OverTemperature, false, "Fail-Safe greift ein")]
+    [InlineData(ConnectionProblem.None, false, FailSafeState.PumpStopped, false, "Fail-Safe greift ein")]
+    [InlineData(ConnectionProblem.None, true, FailSafeState.Blind, true, "Dry-Run · Fail-Safe greift nicht")]
+    // Offline the connection wins over the flags of the frozen snapshot.
+    [InlineData(ConnectionProblem.Unreachable, false, FailSafeState.OverTemperature, true, "Dienst nicht erreichbar")]
+    [InlineData(ConnectionProblem.AccessDenied, true, null, true, "Kein Zugriff auf den Dienst")]
+    [InlineData(ConnectionProblem.UnreadableData, false, null, true, "Daten des Dienstes unlesbar")]
+    [InlineData(ConnectionProblem.Connecting, false, null, false, "Verbinde …")]
+    public void ServiceLine_SaysWhatTheServiceDoes(ConnectionProblem problem, bool dryRun, FailSafeState? failSafe, bool curvesDrive,
+                                                   string line) =>
+        Assert.Equal(line, OverviewStatus.ServiceLine(problem, dryRun, failSafe, curvesDrive));
 
     // --- stability over ticks ---------------------------------------------------------------------
 
@@ -748,5 +979,309 @@ public sealed class OverviewHintsTests
         Assert.Equal("Kritisch: Heiß.", H(HintSeverity.Critical, "Heiß.").AccessibleText);
         Assert.Equal("Hinweis: B.", H(HintSeverity.Notice, "B.").AccessibleText);
         Assert.Equal("Info: C.", H(HintSeverity.Info, "C.").AccessibleText);
+    }
+
+    /// <summary>
+    /// A stall the daemon reported stays latched; held below the line its check judges from (its stop value, a Min of 0),
+    /// the fan stands on purpose - no standstill, no notice. From that line on the finding counts again.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0, null)]
+    [InlineData(5, 0, null)]
+    [InlineData(48, 0, null)]
+    [InlineData(48, 60, null)]
+    [InlineData(49, 0, "standstill:f1")]     // the start point read back two low
+    [InlineData(51, 0, "standstill:f1")]
+    [InlineData(51, 60, "calibration:f1")]
+    [InlineData(128, 0, "standstill:f1")]
+    public void ALatchedStall_CountsOnlyFromWhereTheCheckJudges(byte pwm, double rpm, string? key)
+    {
+        FanReading fan = Mismatched("f1", CalibrationMismatch.Stalls, rpm: rpm, pwm: pwm);
+
+        IReadOnlyList<OverviewHint> hints = Build(Snap(fans: new[] { fan }, fanConfigs: new[] { Cfg("f1") }));
+
+        Assert.Equal(key, hints.SingleOrDefault()?.Key);
+    }
+
+    [Fact]
+    public void ALatchedStall_WithoutASeriesToJudgeBy_IsNoStandstillAtTheStartPoint()
+    {
+        FanCalibration noSeries = Calibrated with { Samples = [] };
+
+        Assert.Empty(Build(Snap(fans: new[] { Mismatched("f1", CalibrationMismatch.Stalls, rpm: 0, pwm: 51) },
+            fanConfigs: new[] { Cfg("f1", calibration: noSeries) })));
+    }
+
+    // --- one fan's findings (settings › fans) ------------------------------------------------------
+
+    /// <summary>A fan tested by hand in the settings stands: its row says what the overview says, without a button.</summary>
+    [Fact]
+    public void FanFindings_AreTheOverviewsHints_WithoutAnAction()
+    {
+        FanReading manual = Fan("f1", rpm: 0, pwm: 222, manual: true, state: FanControlState.Manual);
+        MonitorSnapshot snapshot = Snap(fans: new[] { manual }, fanConfigs: new[] { Cfg("f1") });
+
+        OverviewHint finding = Assert.Single(OverviewHints.FanFindings(snapshot, manual, Cfg("f1")));
+
+        OverviewHint overview = Build(snapshot).Single(h => h.Key == "standstill:f1");
+        Assert.Equal((overview.Key, overview.Severity, overview.Text), (finding.Key, finding.Severity, finding.Text));
+        Assert.Equal("f1 meldet 0 RPM bei 87 % - steht der Lüfter?", finding.Text);
+        Assert.False(finding.HasAction);
+    }
+
+    /// <summary>A reported stall at 0 RPM reads as the standstill there too, not as "barely turns".</summary>
+    [Fact]
+    public void FanFindings_AStallAtZeroRpm_IsTheStandstill()
+    {
+        FanReading stalls = Mismatched("f1", CalibrationMismatch.Stalls, rpm: 0, pwm: 51);
+
+        OverviewHint finding = Assert.Single(OverviewHints.FanFindings(Snap(fans: new[] { stalls }), stalls, Cfg("f1")));
+
+        Assert.Equal("standstill:f1", finding.Key);
+    }
+
+    [Fact]
+    public void FanFindings_NameAFailedDecision_FirstAndEvenForAHiddenFan()
+    {
+        FanReading failed = Fan("f1", rpm: 0, pwm: 222, state: FanControlState.Failed);
+        MonitorSnapshot snapshot = Snap(fans: new[] { failed });
+
+        Assert.Equal(new[] { "failed:f1", "standstill:f1" }, OverviewHints.FanFindings(snapshot, failed, Cfg("f1")).Select(h => h.Key));
+        Assert.Equal("failed:f1", Assert.Single(OverviewHints.FanFindings(snapshot, failed, Cfg("f1", hidden: true))).Key);
+    }
+
+    [Fact]
+    public void FanFindings_FollowTheDeviceActionRules()
+    {
+        var calibratingF2 = new CalibrationStatus("f2", CalibrationPhase.Measuring, 0, 0, Running: true, Done: false, StartPwm: null, FailReason: null);
+        FanReading standing = Fan("f1", rpm: 0, pwm: 222);
+        FanReading slower = Mismatched("f1", CalibrationMismatch.Slower);
+        FanReading identified = slower with { ControlState = FanControlState.Identifying };
+
+        Assert.Empty(OverviewHints.FanFindings(Snap(fans: new[] { standing }, calibration: calibratingF2), standing, Cfg("f1")));
+        Assert.Equal("calibration:f1",
+            Assert.Single(OverviewHints.FanFindings(Snap(fans: new[] { slower }, calibration: calibratingF2), slower, Cfg("f1"))).Key);
+        Assert.Empty(OverviewHints.FanFindings(Snap(fans: new[] { identified }), identified, Cfg("f1")));
+    }
+
+    [Fact]
+    public void FanFindings_LeaveOutAFanLinFanDoesNotControl_ButNotAHiddenPump()
+    {
+        FanReading standing = Fan("f1", rpm: 0, pwm: 222);
+        MonitorSnapshot snapshot = Snap(fans: new[] { standing });
+
+        Assert.Empty(OverviewHints.FanFindings(snapshot, standing with { CanControl = false }, Cfg("f1")));
+        Assert.Empty(OverviewHints.FanFindings(snapshot, standing, Cfg("f1", hidden: true)));
+        Assert.Equal("standstill:f1",
+            Assert.Single(OverviewHints.FanFindings(snapshot, standing, Cfg("f1", hidden: true) with { IsPump = true })).Key);
+    }
+    // --- the fan row's calibration warning -------------------------------------------------------
+
+    [Fact]
+    public void CalibrationNotice_IsTheShownFinding_ForAStallAtZeroRpmTheStandstill()
+    {
+        FanReading slower = Mismatched("f1", CalibrationMismatch.Slower);
+        FanReading stalls = Mismatched("f1", CalibrationMismatch.Stalls, rpm: 0, pwm: 128);
+        FanReading fits = Fan("f1");
+
+        Assert.Equal(OverviewHints.FanFindings(Snap(fans: new[] { slower }), slower, Cfg("f1")).Single().Text,
+            OverviewHints.CalibrationNotice(slower, OverviewHints.FanFindings(Snap(fans: new[] { slower }), slower, Cfg("f1"))));
+        Assert.Equal("f1 meldet 0 RPM bei 50 % - steht der Lüfter?",
+            OverviewHints.CalibrationNotice(stalls, OverviewHints.FanFindings(Snap(fans: new[] { stalls }), stalls, Cfg("f1"))));
+        Assert.Equal("", OverviewHints.CalibrationNotice(fits, []));
+    }
+
+    /// <summary>
+    /// No finding shown - a stall latched below where the check judges, or the standstill held back while another fan is
+    /// calibrated: the warning still says what the daemon found.
+    /// </summary>
+    [Fact]
+    public void CalibrationNotice_WithoutAShownFinding_SaysWhatTheDaemonFound()
+    {
+        FanReading stallsAtStop = Mismatched("f1", CalibrationMismatch.Stalls, rpm: 0, pwm: 5);
+        FanReading other = Mismatched("f1", CalibrationMismatch.OtherSensor);
+
+        Assert.Equal("f1 ist zuvor bei einer Einstellung stehen geblieben, bei der er laut Kalibrierung drehen sollte - neu kalibrieren empfohlen.",
+            OverviewHints.CalibrationNotice(stallsAtStop, []));
+        Assert.Equal("f1: Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.",
+            OverviewHints.CalibrationNotice(other, []));
+    }
+    // --- silent stop --------------------------------------------------------------------------------
+
+    /// <summary>A fan the curve stops on purpose stands at its stop value: no standstill, also with a stall latched before.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(CalibrationMismatch.Stalls)]
+    public void AFanTheCurveStops_IsNoStandstill(CalibrationMismatch? latched)
+    {
+        FanReading stopped = Fan("f1", rpm: 0, pwm: 5, state: FanControlState.Stopped) with { CalibrationMismatch = latched };
+        MonitorSnapshot snapshot = Snap(fans: new[] { stopped }, fanConfigs: new[] { Cfg("f1", "c1") }, curves: new[] { Quiet },
+            sensors: new[] { Temp("t1", 35) });
+
+        Assert.Empty(Build(snapshot));
+        Assert.Empty(OverviewHints.FanFindings(snapshot, stopped, Cfg("f1", "c1")));
+    }
+
+    /// <summary>
+    /// The kick tick's snapshot pairs the kick's PWM, far above the start point, with the speed read before it (0): no
+    /// standstill by the threshold while the fan starts. A stall the daemon reported still counts, and so does a failed
+    /// restart.
+    /// </summary>
+    [Fact]
+    public void AFanStartingFromAStop_IsNoStandstill_UnlessTheDaemonFoundAStall()
+    {
+        FanReading kicked = Fan("f1", rpm: 0, pwm: 140, state: FanControlState.Curve) with { SilentStop = SilentStopPhase.Starting };
+        FanReading stalled = kicked with { CalibrationMismatch = CalibrationMismatch.Stalls };
+        FanReading failed = kicked with { SilentStop = SilentStopPhase.RestartFailed, Pwm = 255 };
+
+        Assert.Empty(Build(Snap(fans: new[] { kicked }, fanConfigs: new[] { Cfg("f1") })));
+        Assert.Equal("standstill:f1", Assert.Single(Build(Snap(fans: new[] { stalled }, fanConfigs: new[] { Cfg("f1") }))).Key);
+        OverviewHint restart = Assert.Single(Build(Snap(fans: new[] { failed }, fanConfigs: new[] { Cfg("f1") })));
+        Assert.Equal(("restartFailed:f1", HintSeverity.Critical), (restart.Key, restart.Severity));
+    }
+
+    /// <summary>
+    /// A kick did not start the fan: one hint for it, in place of the standstill - critical while the fan still stands,
+    /// a notice once it turns (the daemon reports it until the config changes).
+    /// </summary>
+    [Fact]
+    public void AFailedRestart_IsOneHint_CriticalWhileTheFanStands()
+    {
+        FanReading standing = Fan("f1", rpm: 0, pwm: 255, state: FanControlState.Curve) with { SilentStop = SilentStopPhase.RestartFailed };
+        FanReading turning = standing with { Rpm = 1600 };
+
+        OverviewHint hint = Assert.Single(Build(Snap(fans: new[] { standing }, fanConfigs: new[] { Cfg("f1") })));
+        Assert.Equal(("restartFailed:f1", HintSeverity.Critical), (hint.Key, hint.Severity));
+        Assert.Equal("f1 ist nach dem Anhalten nicht wieder angelaufen, deshalb hat LinFan ihn auf volle Drehzahl gesetzt, bis er "
+            + "dreht. Bis du ihn neu kalibrierst, hält er bei 0 % nicht mehr an - nach einem Neustart des Computers versucht LinFan es "
+            + "erneut. Lüfter und Kabel prüfen, dann neu kalibrieren.", hint.Text);
+        Assert.Equal(HintAction.ShowFans, hint.Action);
+
+        OverviewHint later = Assert.Single(Build(Snap(fans: new[] { turning }, fanConfigs: new[] { Cfg("f1") })));
+        Assert.Equal(("restartFailed:f1", HintSeverity.Notice), (later.Key, later.Severity));
+    }
+
+    /// <summary>
+    /// A failed restart stays reported whoever drives the fan: standing at a manual value or during a device action is no
+    /// sign the fan is broken - only a notice then.
+    /// </summary>
+    [Fact]
+    public void AFailedRestart_IsOnlyANotice_WhileSomethingElseSetsTheSpeed()
+    {
+        FanReading manual = Fan("f1", rpm: 0, pwm: 20, manual: true, state: FanControlState.Manual) with { SilentStop = SilentStopPhase.RestartFailed };
+        FanReading other = Fan("f2", rpm: 0, pwm: 255, state: FanControlState.Curve) with { SilentStop = SilentStopPhase.RestartFailed };
+        var calibratingF3 = new CalibrationStatus("f3", CalibrationPhase.Measuring, 0, 0, Running: true, Done: false, StartPwm: null, FailReason: null);
+
+        Assert.Equal(HintSeverity.Notice,
+            Build(Snap(fans: new[] { manual }, fanConfigs: new[] { Cfg("f1") })).Single(h => h.Key == "restartFailed:f1").Severity);
+        Assert.Equal(HintSeverity.Notice,
+            Build(Snap(fans: new[] { other }, fanConfigs: new[] { Cfg("f2") }, calibration: calibratingF3))
+                .Single(h => h.Key == "restartFailed:f2").Severity);
+    }
+
+    [Fact]
+    public void AFailedRestart_IsAFinding_InTheFansRowWithoutAButton()
+    {
+        FanReading standing = Fan("f1", rpm: 0, pwm: 255) with { SilentStop = SilentStopPhase.RestartFailed };
+
+        OverviewHint finding = Assert.Single(OverviewHints.FanFindings(Snap(fans: new[] { standing }), standing, Cfg("f1")));
+
+        Assert.Equal("restartFailed:f1", finding.Key);
+        Assert.False(finding.HasAction);
+    }
+
+    // --- outdated calibrations ----------------------------------------------------------------------
+
+    private static FanConfig Outdated(string id, int revision = 0) =>
+        Cfg(id, calibration: Calibrated with { Revision = revision });
+
+    private static IReadOnlyList<OverviewHint> BuildAt(MonitorSnapshot snapshot, int? current, int? dismissed = null) =>
+        OverviewHints.Build(snapshot, ConnectionProblem.None, dismissedCalibrationRevision: dismissed,
+            currentCalibrationRevision: current);
+
+    [Fact]
+    public void OutdatedCalibrations_AreOneInfoHint_ToTheFans_ThatCanBeHidden()
+    {
+        MonitorSnapshot snapshot = Snap(fans: new[] { Fan("f1"), Fan("f2") }, fanConfigs: new[] { Outdated("f1"), Outdated("f2") });
+
+        OverviewHint hint = Assert.Single(BuildAt(snapshot, current: 1));
+
+        Assert.Equal((OverviewHints.CalibrationOutdatedKey, HintSeverity.Info), (hint.Key, hint.Severity));
+        Assert.Equal("Neu: Lüfter können bei 0 % ganz anhalten. Ob 2 deiner Lüfter das können, prüft eine neue Kalibrierung. "
+            + "Bis dahin läuft alles wie bisher.", hint.Text);
+        Assert.Equal((HintAction.RecalibrateOutdated, "Jetzt kalibrieren …"), (hint.Action, hint.ActionLabel));
+        Assert.False(hint.NeedsDaemon); // it only opens the question
+        Assert.Equal(["f1", "f2"], OverviewHints.OutdatedCalibrationFanIds(snapshot, 1)); // the fans the question names
+        Assert.False(hint.HasSecondAction); // not the assistant: its finish replaces profiles and curves
+        Assert.True(hint.CanDismiss);
+        Assert.True(hint.HasExtraControls);
+    }
+
+    /// <summary>The service's revision decides: one that does not report it (older) gets no hint at all.</summary>
+    [Fact]
+    public void OutdatedCalibrations_NeedTheServicesRevision()
+    {
+        MonitorSnapshot snapshot = Snap(fans: new[] { Fan("f1") }, fanConfigs: new[] { Outdated("f1") });
+
+        Assert.Empty(BuildAt(snapshot, current: null));
+        Assert.Empty(BuildAt(snapshot, current: 0)); // an older service stamps revision 0 itself
+    }
+
+    [Fact]
+    public void OutdatedCalibrations_CountOnlyFansANewCalibrationCouldReplace()
+    {
+        FanConfig pump = Outdated("pump") with { IsPump = true };
+        FanConfig leftAlone = Outdated("auto") with { Hidden = true };
+        FanReading[] fans = [Fan("f1"), Fan("ro", canControl: false), Fan("pump"), Fan("auto"), Fan("new")];
+        FanConfig[] configs = [Outdated("f1"), Outdated("ro"), pump, leftAlone, Outdated("new", CalibrationService.CurrentRevision)];
+
+        Assert.Equal(1, OverviewHints.OutdatedCalibrations(Snap(fans: fans, fanConfigs: configs), CalibrationService.CurrentRevision));
+        Assert.Equal("Neu: Lüfter können bei 0 % ganz anhalten. Ob 1 deiner Lüfter das kann, prüft eine neue Kalibrierung. "
+            + "Bis dahin läuft alles wie bisher.", BuildAt(Snap(fans: fans, fanConfigs: configs), current: 1).Single(h => h.Key == "calibrationOutdated").Text);
+        Assert.Equal(0, OverviewHints.OutdatedCalibrations(Snap(fans: fans, fanConfigs: configs, dryRun: true), CalibrationService.CurrentRevision));
+        Assert.Equal(0, OverviewHints.OutdatedCalibrations(Snap(fans: new[] { Fan("new") }, fanConfigs: new[] { configs[^1] }),
+            CalibrationService.CurrentRevision));
+    }
+
+    /// <summary>Hidden for the revision the user saw; a later revision brings it back.</summary>
+    [Fact]
+    public void OutdatedCalibrations_StayHidden_UntilTheRevisionPassesTheHiddenOne()
+    {
+        MonitorSnapshot snapshot = Snap(fans: new[] { Fan("f1") }, fanConfigs: new[] { Outdated("f1", revision: 1) });
+
+        Assert.Empty(BuildAt(snapshot, current: 1, dismissed: 1));
+        Assert.Equal(OverviewHints.CalibrationOutdatedKey, Assert.Single(BuildAt(snapshot, current: 2, dismissed: 1)).Key);
+        Assert.Single(BuildAt(snapshot, current: 2));
+    }
+
+    // --- while a calibration runs -----------------------------------------------------------------
+
+    private static CalibrationStatus Calibration(bool running) => new("f1",
+        running ? LinFan.Ipc.Messages.CalibrationPhase.Measuring : LinFan.Ipc.Messages.CalibrationPhase.Failed, 100, 800,
+        Running: running, Done: false, StartPwm: null, FailReason: null);
+
+    /// <summary>
+    /// The hints to calibrate stay away while a calibration runs - by the service's status, by a fan it still hands back,
+    /// or by this GUI's run between two fans - and come back by themselves once it failed or was cancelled. Identification
+    /// and coupling leave them (short actions, they would only flicker).
+    /// </summary>
+    [Fact]
+    public void TheHintsToCalibrate_WaitWhileACalibrationRuns()
+    {
+        FanReading[] fans = [Fan("f1"), Fan("f2")];
+        FanConfig[] configs = [new FanConfig { FanId = "f1" }, Outdated("f2")];
+        IReadOnlyList<string> Keys(MonitorSnapshot snapshot, bool calibrating = false) =>
+            OverviewHints.Build(snapshot, ConnectionProblem.None, currentCalibrationRevision: 1, calibrating: calibrating)
+                .Select(h => h.Key).ToList();
+        string[] both = ["uncalibrated", OverviewHints.CalibrationOutdatedKey];
+
+        Assert.Equal(both, Keys(Snap(fans: fans, fanConfigs: configs)));
+        Assert.Empty(Keys(Snap(fans: fans, fanConfigs: configs, calibration: Calibration(running: true))));
+        Assert.Empty(Keys(Snap(fans: [Fan("f1", state: FanControlState.Calibrating), Fan("f2")], fanConfigs: configs)));
+        Assert.Empty(Keys(Snap(fans: fans, fanConfigs: configs), calibrating: true));
+
+        Assert.Equal(both, Keys(Snap(fans: fans, fanConfigs: configs, calibration: Calibration(running: false))));
+        Assert.Equal(both, Keys(Snap(fans: [Fan("f1", state: FanControlState.Identifying), Fan("f2")], fanConfigs: configs)));
+        Assert.Equal(both, Keys(Snap(fans: [Fan("f1", state: FanControlState.Coupling), Fan("f2")], fanConfigs: configs)));
     }
 }

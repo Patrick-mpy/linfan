@@ -65,6 +65,17 @@ public class RangeSliderLayoutTests
         Assert.Equal(70, RangeSliderLayout.Constrain(RangeSliderLayout.Thumb.Upper, 70, 20, 60));
     }
 
+    /// <summary>A pump's floor: the lower thumb stops there, the upper one is not affected.</summary>
+    [Fact]
+    public void Constrain_KeepsTheLowerThumbAboveItsMinimum()
+    {
+        Assert.Equal(30, RangeSliderLayout.Constrain(RangeSliderLayout.Thumb.Lower, 10, 40, 80, lowerMinimum: 30));
+        Assert.Equal(50, RangeSliderLayout.Constrain(RangeSliderLayout.Thumb.Lower, 50, 40, 80, lowerMinimum: 30));
+        Assert.Equal(40, RangeSliderLayout.Constrain(RangeSliderLayout.Thumb.Upper, 10, 40, 80, lowerMinimum: 30));
+        // Should the floor lie above the upper thumb, the thumbs still do not cross.
+        Assert.Equal(20, RangeSliderLayout.Constrain(RangeSliderLayout.Thumb.Lower, 10, 15, 20, lowerMinimum: 30));
+    }
+
     [Fact]
     public void ZeroWidthOrEmptyRange_DoesNotDivideByZero()
     {

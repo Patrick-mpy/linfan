@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
+using LinFan.App.Services;
 using LinFan.Core.Models;
 using LinFan.Core.Services;
 
@@ -108,6 +109,7 @@ public partial class CurveEditorController
         OnPropertyChanged(nameof(ActivateProfileHint));
         OnPropertyChanged(nameof(ProfileSwitchBlockedReason));
         NotifyCaseTypeTexts();
+        NotifyCalibrationLanguageChanged();
         RefreshAddCurveRow();
         OnPropertyChanged(nameof(SelectedCurveFanCount));
         foreach (CurveEditRow curve in Curves.Concat(LiveCurves))
@@ -184,7 +186,6 @@ public partial class CurveEditorController
         RefreshFanSelection();
         RefreshDeviceActionsBlocked();
         NotifyHiddenSensors();
-        NotifyHiddenFans();
         OnPropertyChanged(nameof(SensorHitsText));
         OnPropertyChanged(nameof(FanHitsText));
     }
@@ -241,16 +242,22 @@ public partial class CurveEditorController
     /// into the baseline and the history, like <c>RebaselineCurveEnabled</c>: a calibration is no user edit, so it must
     /// neither show as unsaved nor be taken back to the pre-calibration value by discard or undo. MaxPwm is only raised
     /// where it would otherwise lie below MinPwm (the row's own setter rule) - the daemon changes MinPwm only, and an
-    /// unsaved MaxPwm edit stays an edit.
+    /// unsaved MaxPwm edit stays an edit. The same for a pump marking and a silent stop the daemon got from elsewhere
+    /// (<paramref name="isPump"/>, <paramref name="stopAtZero"/>, see <see cref="FanAssignRow.ApplyDaemonIsPump"/>).
     /// </summary>
-    private void RebaselineFanCalibration(
-        IReadOnlyDictionary<string, byte>? minPwm, IReadOnlyDictionary<string, FanCalibration>? calibration)
+    private void RebaselineFanCalibration(IReadOnlyDictionary<string, byte>? minPwm,
+        IReadOnlyDictionary<string, FanCalibration>? calibration, IReadOnlyDictionary<string, bool>? isPump = null,
+        IReadOnlyDictionary<string, bool>? stopAtZero = null)
     {
         RebaselineLive(config => config with
         {
             Fans = config.Fans
                 .Select(f =>
                 {
+                    if (isPump is not null && isPump.TryGetValue(f.FanId, out bool pump))
+                        f = f with { IsPump = pump };
+                    if (stopAtZero is not null && stopAtZero.TryGetValue(f.FanId, out bool stop))
+                        f = f with { StopAtZero = stop };
                     if (minPwm is not null && minPwm.TryGetValue(f.FanId, out byte min))
                         f = f with { MinPwm = min, MaxPwm = Math.Max(f.MaxPwm, min) };
                     if (calibration is not null && calibration.TryGetValue(f.FanId, out FanCalibration? cal))
@@ -371,6 +378,12 @@ public partial class CurveEditorController
         // kept offline must not carry anything the daemon never got.
         if (value)
             _liveCurvesSignature = "";
+    }
+
+    partial void OnConnectionProblemChanged(ConnectionProblem value)
+    {
+        RefreshDeviceActionsBlocked();
+        NotifySwitchAvailability();
     }
 
     [RelayCommand(CanExecute = nameof(CanSave))]
@@ -501,20 +514,12 @@ public partial class CurveEditorController
         Profile? active = profiles.FirstOrDefault(p => p.Id == activeId);
         List<CurveConfig> liveCurves = (active?.Curves ?? editorCurves).ToList();
 
-        // Doppelte Lüfter-Ids in einer (hand-editierten/migrierten) Config nicht in ein ToDictionary werfen
-        // lassen - erster gewinnt, wie im SnapshotBuilder.
-        var liveAssignments = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (ProfileAssignment a in active?.Assignments ?? editorAssignments)
-            liveAssignments.TryAdd(a.FanId, a.CurveId);
+        Dictionary<string, string?> liveAssignments = ByFan(active?.Assignments ?? editorAssignments);
 
         return new AppConfig
         {
             Curves = liveCurves, // laufende Kurven = die des aktiven Profils
-            Fans = Fans.Select(f => f.ToConfig())
-                .Select(f => liveAssignments.TryGetValue(f.FanId, out string? curveId)
-                    ? f with { AssignedCurveId = curveId }
-                    : f)
-                .ToList(),
+            Fans = Fans.Select(f => WithLiveAssignment(f.ToConfig(), liveAssignments)).ToList(),
             Sensors = Sensors.Select(s => s.ToConfig()).ToList(),
             SensorGroups = SensorGroups,
             CaseType = CaseType,
@@ -522,6 +527,19 @@ public partial class CurveEditorController
             ActiveProfileId = activeId,
         };
     }
+
+    /// <summary>The curve per fan of a profile's assignments. Duplicate fan ids (a hand-edited config) do not throw: the first wins, as in the SnapshotBuilder.</summary>
+    private static Dictionary<string, string?> ByFan(IEnumerable<ProfileAssignment> assignments)
+    {
+        var byFan = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (ProfileAssignment a in assignments)
+            byFan.TryAdd(a.FanId, a.CurveId);
+        return byFan;
+    }
+
+    /// <summary>A fan's running curve comes from the running profile (the rule of <see cref="ProfileService.Apply"/>), where it lists the fan.</summary>
+    private static FanConfig WithLiveAssignment(FanConfig fan, IReadOnlyDictionary<string, string?> liveAssignments) =>
+        liveAssignments.TryGetValue(fan.FanId, out string? curveId) ? fan with { AssignedCurveId = curveId } : fan;
 
     /// <summary>
     /// Zieht einen live geschalteten Profilwechsel in die gespeicherte Baseline (und den Verlauf) nach: der Daemon

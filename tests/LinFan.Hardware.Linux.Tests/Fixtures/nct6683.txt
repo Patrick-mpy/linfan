@@ -1,0 +1,10 @@
+# Source-derived (drivers/hwmon/nct6683.c, master 2026-11-22), non-Mitac board: pwmN is 0444 (the driver adds the write
+# bit only for Mitac), no pwmN_enable - the channel takes no writes. temp2_input stands for a sensor that does not read
+# right now.
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=nct6683
+444 pwm1=153
+444 fan1_input=1200
+444 temp1_input=38000
+444 temp1_label=Thermistor 14
+444 temp2_input=!unreadable

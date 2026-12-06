@@ -33,7 +33,7 @@ Environment=LINFAN_SOCKET=/run/linfan/linfan.sock
 # daemon) and the CLI (init/calibrate) too. One shared path instead of /root/.config.
 ConfigurationDirectory=linfan
 Environment=LINFAN_CONFIG=/etc/linfan/config.json
-# Run the net8.0 target on a newer runtime (see Directory.Build.props).
+# A framework-dependent install may run the net10.0 target on a newer runtime (see Directory.Build.props).
 Environment=DOTNET_ROLL_FORWARD=Major
 
 # Sandbox: the root daemon needs sysfs (hwmon), its socket in /run/linfan and its config in /etc/linfan - nothing
@@ -88,10 +88,9 @@ WatchdogSec=30
 NotifyAccess=main
 TimeoutAbortSec=5
 
-# Fail-Safe: beim Stop stellt der Daemon den sicheren Hardware-Auto-Zustand wieder her
-# (RestoreDefaults im finally). Genug Zeit vor einem SIGKILL lassen, damit das garantiert läuft -
-# der StopAsync-Pfad selbst ist bereits eng begrenzt (Coordinator-Stops je ~3 s). Ohne diese Zeile
-# gilt der systemd-Default (90 s), was den Stop unnötig lange offen hielte, falls doch etwas hängt.
+# Fail-safe: on stop the daemon puts the fans back on hardware auto (RestoreDefaults in its finally). Leave it enough
+# time before a SIGKILL for that to run - the StopAsync path itself is tightly bounded (coordinator stops ~3 s each).
+# Without this line the systemd default (90 s) applies, which would keep a stop open needlessly long if something hangs.
 TimeoutStopSec=20
 
 [Install]

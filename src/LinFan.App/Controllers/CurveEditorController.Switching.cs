@@ -2,6 +2,7 @@
 
 using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
+using LinFan.App.Services;
 using LinFan.Core.Models;
 using LinFan.Core.Services;
 
@@ -38,7 +39,8 @@ public partial class CurveEditorController
 
     /// <summary>Why switching is not possible right now; empty while it is (or before anything is loaded).</summary>
     public string ProfileSwitchBlockedReason =>
-        !IsConnected ? Localizer.Instance["MainWindow.ProfileSwitchOffline"]
+        !IsConnected ? Localizer.Instance[OfflineProblem == ConnectionProblem.UnreadableData
+            ? "MainWindow.ProfileSwitchUnreadable" : "MainWindow.ProfileSwitchOffline"]
         : _switchSaveInFlight || _pendingSwitchViaSave ? Localizer.Instance["ProfileSwitch.Pending"]
         : _saveInFlight ? Localizer.Instance["ProfileSwitch.Saving"]
         : "";

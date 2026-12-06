@@ -10,7 +10,7 @@
     Basis + Fixtures, die erst in einem ableitenden Projekt zu laufenden Tests werden.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 

@@ -62,20 +62,12 @@ public sealed class LocalizerTests : IDisposable
     {
         // Were hardcoded German ("Hell"/"Dunkel") before - they showed up in the English UI.
         Localizer.Instance.SetLanguage(LanguageChoice.German);
-        Assert.Equal("Hell", Controllers.ThemeOption.For(ThemeChoice.Light).Display);
-        Assert.Equal("Dunkel", Controllers.ThemeOption.For(ThemeChoice.Dark).Display);
+        Assert.Equal("Hell", Controllers.ThemeOption.DisplayOf(ThemeChoice.Light));
+        Assert.Equal("Dunkel", Controllers.ThemeOption.DisplayOf(ThemeChoice.Dark));
 
         Localizer.Instance.SetLanguage(LanguageChoice.English);
-        Assert.Equal("Light", Controllers.ThemeOption.For(ThemeChoice.Light).Display);
-        Assert.Equal("Dark", Controllers.ThemeOption.For(ThemeChoice.Dark).Display);
+        Assert.Equal("Light", Controllers.ThemeOption.DisplayOf(ThemeChoice.Light));
+        Assert.Equal("Dark", Controllers.ThemeOption.DisplayOf(ThemeChoice.Dark));
     }
 
-    [Fact]
-    public void ThemeOption_For_MatchesAFreshlyBuiltList_ByValueEquality()
-    {
-        // The ComboBox finds its selection in ItemsSource by record equality - that must hold for a
-        // list built after a language switch, otherwise the selection would silently clear.
-        Localizer.Instance.SetLanguage(LanguageChoice.English);
-        Assert.Contains(Controllers.ThemeOption.For(ThemeChoice.Dark), Controllers.ThemeOption.Build());
-    }
 }

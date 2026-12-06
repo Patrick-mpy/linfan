@@ -1,0 +1,125 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:LinFan.App.Localization"
+             x:Class="LinFan.App.Controls.HsvColorPicker"
+             ClipToBounds="False">
+    <UserControl.Styles>
+        <!-- The thumbs: a ring in the text colour with a hairline of the window colour (like the curve editor's handles),
+             so one of the two stands out on any colour below. The field's thumb is round in every theme - a square ring
+             would hide which point it marks. Keyboard focus rings it in Fluent's focus pair, drawn in the template: the
+             hairline and the ring lie outside the thumb, so it must not clip, and Fluent's own focus frame - square, on
+             the thumb's edge, hiding its ring - is replaced by nothing. -->
+        <Style Selector="Thumb.svThumb, Thumb.hueThumb">
+            <Setter Property="ClipToBounds" Value="False" />
+            <Setter Property="FocusAdorner">
+                <FocusAdornerTemplate>
+                    <Panel />
+                </FocusAdornerTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Thumb.svThumb">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <Ellipse Classes="focusRing" Margin="-6" StrokeThickness="1" Stroke="{DynamicResource SystemControlFocusVisualSecondaryBrush}" />
+                        <Ellipse Classes="focusRing main" Margin="-5" StrokeThickness="2" Stroke="{DynamicResource SystemControlFocusVisualPrimaryBrush}" />
+                        <Ellipse Margin="-1" Fill="{DynamicResource BgWindow}" />
+                        <Ellipse Fill="{DynamicResource TextPrimary}" />
+                        <Ellipse Margin="2" Fill="{TemplateBinding Background}" />
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Thumb.hueThumb">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <Border Classes="focusRing" Margin="-5" BorderThickness="1" CornerRadius="{DynamicResource RadiusXs}"
+                                BorderBrush="{DynamicResource SystemControlFocusVisualSecondaryBrush}" />
+                        <Border Classes="focusRing main" Margin="-4" BorderThickness="2" CornerRadius="{DynamicResource RadiusXs}"
+                                BorderBrush="{DynamicResource SystemControlFocusVisualPrimaryBrush}" />
+                        <Border Margin="-1" BorderThickness="1" CornerRadius="{DynamicResource RadiusXs}" BorderBrush="{DynamicResource BgWindow}" />
+                        <Border BorderThickness="2" CornerRadius="{DynamicResource RadiusXxs}" BorderBrush="{DynamicResource TextPrimary}" />
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Thumb /template/ :is(Control).focusRing">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Thumb:focus-visible /template/ :is(Control).focusRing">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <!-- High contrast: the 3 px focus ring of every other control. -->
+        <Style Selector="Window.themeHighContrast Thumb.svThumb /template/ Ellipse.focusRing.main">
+            <Setter Property="StrokeThickness" Value="3" />
+        </Style>
+        <Style Selector="Window.themeHighContrast Thumb.hueThumb /template/ Border.focusRing.main">
+            <Setter Property="BorderThickness" Value="3" />
+        </Style>
+        <Style Selector="Border.pickerFrame">
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- The pointer areas reach 8 px past the field and the bar - a thumb at the edge sticks out that far - and share the
+         gap between the two; the negative margin keeps them out of the control's size, so it lines up by what it shows
+         (no clipping, so they and the thumbs still draw and take the pointer out there). The thumbs take no pointer: a
+         press anywhere in an area moves its thumb there. -->
+    <Grid ColumnDefinitions="Auto,Auto" Margin="-8">
+        <Panel Name="SvArea" Background="Transparent" Cursor="Cross" ToolTip.Tip="{l:Tr ColorPicker.FieldHint}"
+               PointerPressed="OnSvPressed" PointerMoved="OnAreaMoved" PointerReleased="OnAreaReleased"
+               PointerCaptureLost="OnAreaCaptureLost">
+            <!-- Saturation runs from white to the hue (left to right), value from the colour to black (top to bottom):
+                 the hue under a white wash that fades out to the right, under a black one that fades in downwards. -->
+            <Panel Name="SvField" Width="220" Height="132" Margin="8,8,5,8">
+                <Border Name="SvHue" CornerRadius="{DynamicResource RadiusSm}" />
+                <Border CornerRadius="{DynamicResource RadiusSm}">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                            <GradientStop Offset="0" Color="#FFFFFFFF" />
+                            <GradientStop Offset="1" Color="#00FFFFFF" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Border Classes="pickerFrame">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                            <GradientStop Offset="0" Color="#00000000" />
+                            <GradientStop Offset="1" Color="#FF000000" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Canvas>
+                    <Thumb Name="SvThumb" Classes="svThumb" Width="16" Height="16" Focusable="True" IsHitTestVisible="False"
+                           AutomationProperties.HelpText="{l:Tr ColorPicker.FieldHint}" KeyDown="OnSvKeyDown" />
+                </Canvas>
+            </Panel>
+        </Panel>
+        <Panel Grid.Column="1" Name="HueArea" Background="Transparent" Cursor="SizeNorthSouth" ToolTip.Tip="{l:Tr ColorPicker.HueHint}"
+               PointerPressed="OnHuePressed" PointerMoved="OnAreaMoved" PointerReleased="OnAreaReleased"
+               PointerCaptureLost="OnAreaCaptureLost">
+            <Panel Name="HueBar" Width="16" Height="132" Margin="5,8,8,8">
+                <Border Classes="pickerFrame">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                            <GradientStop Offset="0" Color="#FF0000" />
+                            <GradientStop Offset="0.166667" Color="#FFFF00" />
+                            <GradientStop Offset="0.333333" Color="#00FF00" />
+                            <GradientStop Offset="0.5" Color="#00FFFF" />
+                            <GradientStop Offset="0.666667" Color="#0000FF" />
+                            <GradientStop Offset="0.833333" Color="#FF00FF" />
+                            <GradientStop Offset="1" Color="#FF0000" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Canvas>
+                    <Thumb Name="HueThumb" Classes="hueThumb" Width="22" Height="7" Focusable="True" IsHitTestVisible="False"
+                           AutomationProperties.HelpText="{l:Tr ColorPicker.HueHint}" KeyDown="OnHueKeyDown" />
+                </Canvas>
+            </Panel>
+        </Panel>
+    </Grid>
+</UserControl>

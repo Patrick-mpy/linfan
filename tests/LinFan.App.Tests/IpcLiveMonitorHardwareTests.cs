@@ -17,6 +17,42 @@ public sealed class IpcLiveMonitorHardwareTests
     private static IpcSnapshot Snapshot(IReadOnlyList<IpcHardwareChange>? changes = null, params IpcFan[] fans) =>
         new(DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(), fans, HardwareChanges: changes);
 
+    // --- answers to imports and resets --------------------------------------------------------------
+
+    /// <summary>
+    /// Unlike the other lists, an empty one stays empty: <c>null</c> means the daemon does not answer at all. An answer
+    /// without an id is nobody's; an outcome this GUI does not know reads as <c>null</c>.
+    /// </summary>
+    [Fact]
+    public void ConfigResults_KeepEmptyApartFromAbsent_AndAreReadDefensively()
+    {
+        IpcSnapshot With(IReadOnlyList<IpcConfigResult>? results) => Snapshot() with { ConfigResults = results };
+
+        Assert.Null(IpcLiveMonitor.Convert(With(null)).ConfigResults);
+        Assert.Empty(IpcLiveMonitor.Convert(With(Array.Empty<IpcConfigResult>())).ConfigResults!);
+        IReadOnlyList<ConfigResultReading> read = IpcLiveMonitor.Convert(With(new[]
+        {
+            new IpcConfigResult("r1", "Corrected", 2),
+            new IpcConfigResult("", "Applied"),
+            new IpcConfigResult("r3", "Exploded", -1),
+        })).ConfigResults!;
+
+        Assert.Equal(new[]
+        {
+            new ConfigResultReading("r1", ConfigChangeOutcome.Corrected, 2),
+            new ConfigResultReading("r3", null, 0),
+        }, read);
+    }
+
+    [Fact]
+    public void AFansPairing_IsRead()
+    {
+        FanReading fan = Assert.Single(IpcLiveMonitor.Convert(Snapshot(null,
+            new IpcFan("f1", "Fan", null, 64, "Manual", true, PairedTachometer: "hwmon7/fan1"))).Fans);
+
+        Assert.Equal(("hwmon7/fan1", (string?)null), (fan.PairedTachometer, fan.Tachometer));
+    }
+
     // --- hardware changes ---------------------------------------------------------------------------
 
     [Fact]
@@ -83,6 +119,46 @@ public sealed class IpcLiveMonitorHardwareTests
 
         Assert.Equal(read, Assert.Single(IpcLiveMonitor.Convert(Snapshot(null, fan)).Fans).CalibrationMismatch);
     }
+
+    [Theory]
+    [InlineData("Starting", SilentStopPhase.Starting)]
+    [InlineData("RestartFailed", SilentStopPhase.RestartFailed)]
+    [InlineData(null, null)]        // nothing, or an older daemon
+    [InlineData("Resting", null)]   // a phase of a newer daemon
+    [InlineData("1", null)]         // names only, never a number
+    public void SilentStop_IsReadByName(string? sent, SilentStopPhase? read)
+    {
+        var fan = new IpcFan("f1", "CPU", 900, 128, "Curve", CanControl: true, SilentStop: sent);
+
+        Assert.Equal(read, Assert.Single(IpcLiveMonitor.Convert(Snapshot(null, fan)).Fans).SilentStop);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(null)] // a daemon from before calibration revisions: no "recalibrate" hint
+    public void TheCalibrationRevision_IsTheDaemons(int? sent) =>
+        Assert.Equal(sent, IpcLiveMonitor.Convert(Snapshot() with { CalibrationRevision = sent }).CalibrationRevision);
+
+    /// <summary>A newer reason comes by name; the enum field (what a GUI up to 0.5.0 reads) is only the fallback.</summary>
+    [Theory]
+    [InlineData("Busy", CalibrationFailReason.Unknown, CalibrationFailReason.Busy)]
+    [InlineData(null, CalibrationFailReason.NoTacho, CalibrationFailReason.NoTacho)]       // a daemon before 0.6
+    [InlineData("Jammed", CalibrationFailReason.Unknown, CalibrationFailReason.Unknown)]   // a reason of a newer daemon
+    public void ACalibrationFailReason_IsReadByName_BeforeTheEnum(
+        string? name, CalibrationFailReason sent, CalibrationFailReason read)
+    {
+        var calibration = new IpcCalibration("f1", CalibrationPhase.Failed, 0, 0, Running: false, Done: false,
+            StartPwm: null, FailReason: sent, FailReasonName: name);
+
+        Assert.Equal(read, IpcLiveMonitor.Convert(Snapshot() with { Calibration = calibration }).Calibration!.FailReason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)] // an older daemon, or one without a log folder
+    public void ThePlausibilityTrace_IsTakenAsTheDaemonReportsIt(bool? sent) =>
+        Assert.Equal(sent, IpcLiveMonitor.Convert(Snapshot() with { PlausibilityTrace = sent }).PlausibilityTrace);
 
     // --- calibration: measuring sensor and series ---------------------------------------------------
 
@@ -192,5 +268,32 @@ public sealed class IpcLiveMonitorHardwareTests
         Assert.False(await monitor.SendAcceptHardwareAsync("k", resetSensorNames: false));
         Assert.False(await monitor.SendForgetHardwareAsync("k"));
         Assert.Empty(client.Sent);
+    }
+
+    // --- the sensor driver hint ----------------------------------------------------------------------
+
+    /// <summary>
+    /// The cause by name (an unknown one - a newer daemon - reads as <c>null</c>), the driver name stripped for display,
+    /// the command exactly as sent: it is what runs.
+    /// </summary>
+    [Fact]
+    public void SensorDriver_IsReadByName_TheDriverStripped_TheCommandAsSent()
+    {
+        IpcSnapshot With(IpcSensorDriver? driver) => Snapshot() with { SensorDriver = driver };
+
+        Assert.Null(IpcLiveMonitor.Convert(With(null)).SensorDriver);
+
+        SensorDriverReading notLoaded = IpcLiveMonitor.Convert(With(
+            new IpcSensorDriver("NotLoaded", null, ["/usr/bin/dotnet", "/opt/linfan/LinFan.Daemon.dll", "load-driver"]))).SensorDriver!;
+        Assert.Equal(SensorDriverProblem.NotLoaded, notLoaded.Problem);
+        Assert.Equal(["/usr/bin/dotnet", "/opt/linfan/LinFan.Daemon.dll", "load-driver"], notLoaded.LoadCommand!);
+
+        SensorDriverReading withoutChip = IpcLiveMonitor.Convert(With(new IpcSensorDriver("LoadedWithoutChip", "it87\u001b[2J"))).SensorDriver!;
+        Assert.Equal(SensorDriverProblem.LoadedWithoutChip, withoutChip.Problem);
+        Assert.Equal("it87[2J", withoutChip.Driver);
+        Assert.Null(withoutChip.LoadCommand);
+
+        SensorDriverReading unknown = IpcLiveMonitor.Convert(With(new IpcSensorDriver("SomethingNew"))).SensorDriver!;
+        Assert.Null(unknown.Problem);
     }
 }

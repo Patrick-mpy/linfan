@@ -169,7 +169,7 @@ internal sealed class LhmRestoreMarker
                 try { File.Delete(OwnPath); Owned = false; }
                 catch { /* kept and owned: a later clean dispose removes it */ }
             }
-            throw new IOException($"Absturz-Marker {OwnPath} nicht schreibbar - der Lüfter bleibt auf Firmware-Auto.", ex);
+            throw new IOException($"Crash marker {OwnPath} not writable - the fan stays on firmware auto.", ex);
         }
     }
 

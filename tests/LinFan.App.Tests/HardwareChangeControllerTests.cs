@@ -84,7 +84,7 @@ public sealed class HardwareChangeControllerTests
     {
         var harness = new Harness();
         HardwareChangeController controller = harness.Controller();
-        controller.Apply(Snap(changes));
+        controller.Apply(Snap(changes), fresh: true);
         return (controller, harness);
     }
 
@@ -143,14 +143,14 @@ public sealed class HardwareChangeControllerTests
         FanRow gpuFan = harness.Row("amdgpu/pwm1");
         harness.Row("it87/pwm3"); // a row from before it went missing
         HardwareChangeController controller = harness.Controller();
-        controller.Apply(Snap(GpuReplaced, NvmeMissing));
+        controller.Apply(Snap(GpuReplaced, NvmeMissing), fresh: true);
 
         Assert.Same(gpuFan, Assert.Single(controller.Cards[0].Fans).Fan);
         Assert.Equal("Lüfter 2 neu kalibrieren", controller.Cards[0].Fans[0].RecalibrateName);
         Assert.Null(Assert.Single(controller.Cards[1].Fans).Fan);
 
         harness.Row("amdgpu/pwm1", canControl: false);
-        controller.Apply(Snap(GpuReplaced, NvmeMissing));
+        controller.Apply(Snap(GpuReplaced, NvmeMissing), fresh: true);
         Assert.Null(Assert.Single(controller.Cards[0].Fans).Fan);
     }
 
@@ -160,14 +160,14 @@ public sealed class HardwareChangeControllerTests
         var (controller, harness) = Open(GpuReplaced, NvmeMissing);
         HardwareChangeCard nvme = controller.Cards[1];
 
-        controller.Apply(Snap(NvmeMissing));
+        controller.Apply(Snap(NvmeMissing), fresh: true);
         Assert.Same(nvme, Assert.Single(controller.Cards)); // kept, with its checkbox and focus
         Assert.Equal(0, harness.CloseRequests);
 
-        controller.Apply(Snap());
+        controller.Apply(Snap(), fresh: true);
         Assert.Empty(controller.Cards);
         Assert.Equal(1, harness.CloseRequests);
-        controller.Apply(Snap());
+        controller.Apply(Snap(), fresh: true);
         Assert.Equal(1, harness.CloseRequests);
     }
 
@@ -176,7 +176,7 @@ public sealed class HardwareChangeControllerTests
     {
         var (controller, _) = Open(NvmeMissing);
 
-        controller.Apply(Snap(GpuReplaced, NvmeMissing, GpuReplaced with { Key = "future", Kind = null }));
+        controller.Apply(Snap(GpuReplaced, NvmeMissing, GpuReplaced with { Key = "future", Kind = null }), fresh: true);
 
         Assert.Equal(new[] { "Replaced:gpu", "Missing:nvme" }, controller.Cards.Select(c => c.Key));
     }
@@ -187,16 +187,22 @@ public sealed class HardwareChangeControllerTests
         var (controller, _) = Open(GpuReplaced, NvmeMissing);
         HardwareChangeCard gpu = controller.Cards[0];
 
-        controller.Apply(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable));
+        controller.Apply(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable), fresh: true);
 
         Assert.True(controller.IsOffline);
         Assert.Equal(2, controller.Cards.Count);
         Assert.False(gpu.AcceptCommand.CanExecute(null));
         Assert.False(gpu.ForgetCommand.CanExecute(null));
         Assert.False(controller.Cards[1].ForgetCommand.CanExecute(null));
-        Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", gpu.ForgetTooltip);
+        Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", gpu.ForgetTooltip);
+        Assert.Equal(gpu.ForgetTooltip, controller.OfflineText);
 
-        controller.Apply(Snap(GpuReplaced, NvmeMissing));
+        // Data this GUI cannot read is no unreachable service - the lock says so.
+        controller.Apply(MonitorSnapshot.Unavailable("unlesbar", ConnectionProblem.UnreadableData), fresh: true);
+        Assert.Equal("Gesperrt, weil der Hintergrunddienst Daten sendet, die diese App nicht lesen kann.", gpu.ForgetTooltip);
+        Assert.Equal(gpu.ForgetTooltip, controller.OfflineText);
+
+        controller.Apply(Snap(GpuReplaced, NvmeMissing), fresh: true);
         Assert.False(controller.IsOffline);
         Assert.True(gpu.AcceptCommand.CanExecute(null));
         Assert.True(gpu.ForgetCommand.CanExecute(null));
@@ -219,14 +225,14 @@ public sealed class HardwareChangeControllerTests
         {
             Sensors = Snap().Sensors.Select(s => s with { Label = null }).ToList(),
         };
-        controller.Apply(noLabels);
+        controller.Apply(noLabels, fresh: true);
         Assert.True(controller.Cards[0].CanResetSensorNames);
 
         MonitorSnapshot blankName = Snap(GpuReplaced) with
         {
             Config = Snap().Config with { Sensors = [new SensorConfig { SensorId = "amdgpu/temp1", Name = "  " }] },
         };
-        controller.Apply(blankName);
+        controller.Apply(blankName, fresh: true);
         Assert.False(controller.Cards[0].CanResetSensorNames);  // the shown „GPU-Kern" alone is no own name
     }
 
@@ -249,14 +255,14 @@ public sealed class HardwareChangeControllerTests
             _ => reporting with { TachMapping = new TachMappingStatus("other", TachMappingPhase.Running, Running: true) },
         };
 
-        controller.Apply(running);
+        controller.Apply(running, fresh: true);
 
         Assert.False(controller.Cards[0].ForgetCommand.CanExecute(null));
-        Assert.Equal("Gesperrt - gerade läuft eine Kalibrierung, Identifikation oder Tacho-Kopplung.", controller.Cards[0].ForgetTooltip);
+        Assert.Equal("Gesperrt, weil gerade eine Kalibrierung, Identifizierung oder Tacho-Kopplung läuft.", controller.Cards[0].ForgetTooltip);
         Assert.True(controller.Cards[0].AcceptCommand.CanExecute(null)); // the daemon refuses only a removal
         Assert.True(controller.Cards[1].ForgetCommand.CanExecute(null)); // sensors only: nothing to refuse
 
-        controller.Apply(reporting); // the action ended
+        controller.Apply(reporting, fresh: true); // the action ended
         Assert.True(controller.Cards[0].ForgetCommand.CanExecute(null));
     }
 
@@ -401,7 +407,7 @@ public sealed class HardwareChangeControllerTests
         var (controller, harness) = Open(GpuReplaced);
         controller.Cards[0].ForgetCommand.Execute(null);
 
-        controller.Apply(Snap()); // resolved elsewhere while the user was asked
+        controller.Apply(Snap(), fresh: true); // resolved elsewhere while the user was asked
         await controller.ConfirmedAsync(Assert.Single(harness.Asked));
 
         Assert.Empty(harness.Forgotten);
@@ -455,14 +461,14 @@ public sealed class HardwareChangeControllerTests
 
         MonitorSnapshot repeated = Snap(GpuReplaced);
         for (int i = 0; i < HardwareChangeController.PendingTicks * 2; i++)
-            controller.Apply(repeated); // one tick, applied again and again: counts once
+            controller.Apply(repeated, fresh: i == 0); // one tick, applied again and again: counts once
         Assert.True(gpu.IsPending);
 
         for (int i = 2; i < HardwareChangeController.PendingTicks; i++)
-            controller.Apply(Snap(GpuReplaced));
+            controller.Apply(Snap(GpuReplaced), fresh: true);
         Assert.True(gpu.IsPending); // one fresh tick short of the grace
 
-        controller.Apply(Snap(GpuReplaced));
+        controller.Apply(Snap(GpuReplaced), fresh: true);
         Assert.False(gpu.IsPending);
         Assert.Equal("Der Hintergrunddienst hat die Änderung nicht übernommen - Details im Dienst-Log.", gpu.Note);
         Assert.True(gpu.AcceptCommand.CanExecute(null));
@@ -474,10 +480,10 @@ public sealed class HardwareChangeControllerTests
         var (controller, _) = Open(GpuReplaced);
         await controller.Cards[0].AcceptCommand.ExecuteAsync(null);
 
-        controller.Apply(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable));
+        controller.Apply(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable), fresh: true);
         Assert.False(controller.Cards[0].IsPending);
 
-        controller.Apply(Snap(GpuReplaced));
+        controller.Apply(Snap(GpuReplaced), fresh: true);
         Assert.True(controller.Cards[0].AcceptCommand.CanExecute(null));
     }
 
@@ -489,7 +495,7 @@ public sealed class HardwareChangeControllerTests
         var (controller, harness) = Open(GpuReplaced, NvmeMissing);
 
         controller.Cards[1].KeepCommand.Execute(null);
-        controller.Apply(Snap(GpuReplaced, NvmeMissing)); // still reported - still kept out
+        controller.Apply(Snap(GpuReplaced, NvmeMissing), fresh: true); // still reported - still kept out
 
         Assert.Equal(new[] { "Replaced:gpu" }, controller.Cards.Select(c => c.Key));
         Assert.Empty(harness.Forgotten);

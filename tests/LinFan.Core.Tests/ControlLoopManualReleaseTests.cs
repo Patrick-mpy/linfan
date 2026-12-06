@@ -134,4 +134,41 @@ public class ControlLoopManualReleaseTests
         Assert.Equal(FanControlState.IdentifyThrottled, a.State);
         Assert.Empty(hw.ModeWrites);                    // the owner restores firmware auto when it ends
     }
+
+    [Fact]
+    public void ClearAllManualOverrides_TellsWhetherThereWasOne()
+    {
+        var (hw, loop) = ManualUnconfiguredFan();
+
+        Assert.True(loop.ClearAllManualOverrides());
+        Assert.Empty(loop.ManualFanIds());
+        Assert.False(loop.ClearAllManualOverrides());   // nothing left: the daemon reports a release only once
+
+        loop.Tick(NoFans);
+        Assert.Equal(("u", FanMode.Auto), Assert.Single(hw.ModeWrites));
+    }
+
+    /// <summary>
+    /// A calibration takes the fan and clears its manual value in one step each (<see cref="ControlLoop.ClearManualOverride"/>
+    /// says whether there was one). Handed back, a fan without a config entry goes to firmware auto - not to its old manual
+    /// value.
+    /// </summary>
+    [Fact]
+    public void ClearedWhileSuspended_UnconfiguredFan_GoesBackToAuto_OnResume()
+    {
+        var (hw, loop) = ManualUnconfiguredFan();
+        loop.Suspend("u", FanControlState.Calibrating);
+
+        Assert.True(loop.ClearManualOverride("u"));
+        Assert.False(loop.ClearManualOverride("u")); // nothing left to clear
+        Assert.Empty(loop.ManualFanIds());
+        loop.Tick(NoFans);
+        Assert.Empty(hw.ModeWrites); // the owner drives it meanwhile
+
+        loop.Resume("u");
+        loop.Tick(NoFans);
+
+        Assert.Equal(("u", FanMode.Auto), Assert.Single(hw.ModeWrites));
+        Assert.Equal(("u", (byte)200), Assert.Single(hw.Writes)); // the manual value is not written again
+    }
 }

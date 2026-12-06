@@ -119,4 +119,40 @@ public class ChipKeyTests
             LinuxHwmonBackend.ResolveChipKeys(a)["hwmon2"],
             LinuxHwmonBackend.ResolveChipKeys(b)["hwmon2"]);
     }
+
+    // --- NewChipKey: a chip that appears after the start ---------------------
+
+    private static LinuxHwmonBackend.KnownChip Known(string hwmon, string chip, string key, string? bus = null,
+        bool present = true) => new(Dir(hwmon, chip, bus), key, present);
+
+    [Fact]
+    public void NewChipKey_UnseenChipName_UsesBareName()
+    {
+        string key = LinuxHwmonBackend.NewChipKey(Dir("hwmon9", "corsaircpro", "0003:1B1C:0C10.0005"),
+            new[] { Known("hwmon3", "nct6797", "nct6797") });
+
+        Assert.Equal("corsaircpro", key);
+    }
+
+    /// <summary>The known chip keeps its bare name; the newcomer takes the address form a fresh start gives both.</summary>
+    [Fact]
+    public void NewChipKey_SecondChipOfAKnownName_TakesTheAddressForm_AndLeavesTheKnownKey()
+    {
+        var known = new[] { Known("hwmon2", "nvme", "nvme", "nvme0") };
+
+        Assert.Equal("nvme@nvme1", LinuxHwmonBackend.NewChipKey(Dir("hwmon7", "nvme", "nvme1"), known));
+    }
+
+    [Fact]
+    public void NewChipKey_WithoutAddress_FallsBackToHwmonName_AndNeverReusesAKey()
+    {
+        var known = new[]
+        {
+            Known("hwmon2", "fan", "fan"),
+            Known("hwmon8", "other", "hwmon8", present: false), // a detached chip still holds its key
+        };
+
+        Assert.Equal("hwmon7", LinuxHwmonBackend.NewChipKey(Dir("hwmon7", "fan"), known));
+        Assert.Equal("hwmon8#2", LinuxHwmonBackend.NewChipKey(Dir("hwmon8", "fan"), known));
+    }
 }

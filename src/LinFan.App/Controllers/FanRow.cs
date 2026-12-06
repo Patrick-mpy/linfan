@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Controllers;
 
@@ -21,7 +22,7 @@ public partial class FanRow : ObservableObject
     public string FanId { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MoreName), nameof(ChipTooltip))]
+    [NotifyPropertyChangedFor(nameof(MoreName), nameof(ChipTooltip), nameof(NameTooltip))]
     private string _name;
 
     [ObservableProperty] private string _rpm = "-";
@@ -54,8 +55,38 @@ public partial class FanRow : ObservableObject
     public string ReadOnlyNote => ReadOnlyReasonText.Note(Localizer.Instance["Overview.ReadOnlyNote"], ReadOnlyReason);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowOverrideNote), nameof(CanMoveSlider), nameof(ChipTooltip))]
+    [NotifyPropertyChangedFor(nameof(ShowOverrideNote), nameof(CanMoveSlider), nameof(ChipTooltip), nameof(CanOperate),
+        nameof(ManualBusyTooltip))]
     private bool _isManual;
+
+    /// <summary>
+    /// The editor marks some fan as a pump the service does not run as one yet: no fan takes manual control meanwhile,
+    /// as in Settings › Fans - a manual value already set on another fan stays and can be let go.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperate), nameof(ManualBusyTooltip))]
+    private bool _pumpMarkingUnsaved;
+
+    /// <summary>
+    /// The editor marks this fan as a pump the service does not run as one yet: a manual value would reach it without the
+    /// pump floor. Taking manual control is not offered meanwhile, and a manual value already set lets go.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperate), nameof(CanMoveSlider))]
+    private bool _pumpPending;
+
+    partial void OnPumpPendingChanged(bool value)
+    {
+        if (value)
+            LetGo();
+    }
+
+    /// <summary>The ordinary let-go of a manual override, while the service is reachable: back to the curve or hardware auto.</summary>
+    public void LetGo()
+    {
+        if (IsManual && !IsOffline)
+            IsManual = false;
+    }
 
     [ObservableProperty] private double _sliderPercent;
 
@@ -67,8 +98,32 @@ public partial class FanRow : ObservableObject
     /// <summary>True, solange für diesen Lüfter gerade eine Kalibrierung läuft - zeigt einen Lauf-Indikator und
     /// sperrt den Kalibrier-Button (der Gesamtfortschritt erscheint im Kalibrier-Banner über den Tabs).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCalibrate), nameof(CalibrationState))]
+    [NotifyPropertyChangedFor(nameof(CanCalibrate), nameof(CalibrationState), nameof(CanOperate), nameof(CanMoveSlider),
+        nameof(ManualBusyTooltip), nameof(ManualPowerTooltip))]
     private bool _isCalibrating;
+
+    /// <summary>
+    /// The daemon reports the fan as calibrated, identified or coupled, or throttled for one of those (its control state):
+    /// a manual value would do nothing until that ends.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOperate), nameof(CanMoveSlider), nameof(ManualBusyTooltip), nameof(ManualPowerTooltip))]
+    private bool _isDrivenByDeviceAction;
+
+    private bool DeviceActionDrives => IsCalibrating || IsDrivenByDeviceAction;
+
+    /// <summary>
+    /// Why the switch stays as it is while a device action drives the fan, or why it cannot be switched on while a pump
+    /// marking is unsaved; none otherwise.
+    /// </summary>
+    public string? ManualBusyTooltip =>
+        DeviceActionDrives ? Localizer.Instance["MainWindow.ManualBusyTooltip"]
+        : PumpMarkingUnsaved && !IsManual ? Localizer.Instance["FanSections.BlockedPumpUnsaved"]
+        : null;
+
+    /// <summary>The slider's tooltip: what it does, or why it is locked while a device action drives the fan.</summary>
+    public string ManualPowerTooltip =>
+        Localizer.Instance[DeviceActionDrives ? "MainWindow.ManualBusyTooltip" : "MainWindow.ManualPowerTooltip"];
 
     /// <summary>
     /// Offline the row shows the last state it knew, frozen: nothing can be sent, so the switch, the slider and
@@ -77,6 +132,25 @@ public partial class FanRow : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanOperate), nameof(CanMoveSlider))]
     private bool _isOffline;
+
+    /// <summary>The fan is marked as a water pump (mirrored from the config every tick) - the table shows a badge.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SliderMinimum))]
+    private bool _isPump;
+
+    /// <summary>
+    /// Lowest manual value the slider offers: a pump's floor exactly (its PWM, not the rounded percent) - the daemon never
+    /// writes a pump lower, so a lower slider would show a value the pump does not get.
+    /// </summary>
+    public double SliderMinimum => IsPump ? PumpProtection.MinPwm * 100.0 / 255 : 0;
+
+    /// <summary>
+    /// The daemon holds this pump at full speed after it stood still, until the user acknowledges it: its curve does not
+    /// drive it meanwhile, which its chip in the control loop says.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChipTooltip))]
+    private bool _pumpHeld;
 
     /// <summary>The row's controls (the "…" button) are open.</summary>
     [ObservableProperty] private bool _isExpanded;
@@ -92,9 +166,9 @@ public partial class FanRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowOverrideNote), nameof(OverrideNote))]
     private string? _overriddenCurveName;
 
-    // Calibrate waits for the service and for any calibration, identification or tach coupling to end, and needs a
-    // speed sensor to measure with - the same rules as in Settings › Fans (DeviceActionBlock.CalibrateReason). The reason
-    // is the tooltip.
+    // Calibrate waits for the service, for any calibration, identification or tach coupling to end and for a pump the
+    // editor marked to reach the service, and needs a speed sensor to measure with - the same rules as in Settings › Fans
+    // (DeviceActionBlock.CalibrateReason). The reason is the tooltip.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCalibrate), nameof(CalibrateTooltip))]
     private string _calibrateBlockedReason = "";
@@ -113,10 +187,15 @@ public partial class FanRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanOperate), nameof(CanMoveSlider))]
     private bool _isDryRun;
 
-    /// <summary>Switch and slider are usable: a controllable fan while the daemon is reachable and writes.</summary>
-    public bool CanOperate => CanControl && !IsOffline && !IsDryRun;
+    /// <summary>
+    /// Switch and slider are usable: a controllable fan while the daemon is reachable and writes - and, while a pump
+    /// marking is unsaved or a device action drives the fan, only to let go (as in Settings › Fans).
+    /// </summary>
+    public bool CanOperate => CanControl && !IsOffline && !IsDryRun
+                              && (IsManual || !PumpPending && !PumpMarkingUnsaved && !DeviceActionDrives);
 
-    public bool CanMoveSlider => CanOperate && IsManual;
+    /// <summary>A device action drives the fan meanwhile: a value set now would do nothing until it ends.</summary>
+    public bool CanMoveSlider => CanOperate && IsManual && !PumpPending && !DeviceActionDrives;
 
     public bool IsReadOnly => !CanControl;
 
@@ -152,9 +231,16 @@ public partial class FanRow : ObservableObject
     /// <summary>The position in the UI language; empty without one.</summary>
     public string Location => FanLocationOption.DisplayFor(_placement);
 
-    /// <summary>Tooltip of the fan's chip in a control loop: name, PWM and whether a manual value overrides the curve.</summary>
-    public string ChipTooltip => IsManual
-        ? $"{Name} · {Pwm} · {Localizer.Instance["Overview.ManualOverridden"]}"
+    /// <summary>Tooltip of the name in the fan table: the whole name (a long one is trimmed there) and the hardware id.</summary>
+    public string NameTooltip => $"{Name} · {FanId}";
+
+    /// <summary>
+    /// Tooltip of the fan's chip in a control loop: name, PWM and whether the curve does not drive it - a pump held after a
+    /// standstill (which beats a manual value too), or a manual value that overrides the curve.
+    /// </summary>
+    public string ChipTooltip =>
+        PumpHeld ? $"{Name} · {Pwm} · {Localizer.Instance["Overview.ChipPumpLatched"]}"
+        : IsManual ? $"{Name} · {Pwm} · {Localizer.Instance["Overview.ManualOverridden"]}"
         : $"{Name} · {Pwm}";
 
     /// <summary>Accessible name of the "…" button.</summary>
@@ -242,6 +328,8 @@ public partial class FanRow : ObservableObject
         PercentText = $"{percent} %";
         CanControl = f.CanControl;
         ReadOnlyReason = f.ReadOnlyReason;
+        IsDrivenByDeviceAction = f.ControlState is FanControlState.Calibrating or FanControlState.Identifying
+            or FanControlState.IdentifyThrottled or FanControlState.Coupling or FanControlState.CouplingThrottled;
 
         bool applyMode = true;
         if (_pendingManual is { } expected)
@@ -312,6 +400,8 @@ public partial class FanRow : ObservableObject
         OnPropertyChanged(nameof(OverrideNote));
         OnPropertyChanged(nameof(MoreName));
         OnPropertyChanged(nameof(CalibrateTooltip));
+        OnPropertyChanged(nameof(ManualBusyTooltip));
+        OnPropertyChanged(nameof(ManualPowerTooltip));
         OnPropertyChanged(nameof(ChipTooltip));
         OnPropertyChanged(nameof(CalibrationState));
         OnPropertyChanged(nameof(CalibrationBadgeHint));

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using LinFan.App.Localization;
 using LinFan.App.Services;
 
@@ -7,43 +8,39 @@ namespace LinFan.App.Controllers;
 
 /// <summary>
 /// A tile of the theme grid for <see cref="ThemeChoice"/> (enum + translated label and hint). Unlike
-/// <see cref="LanguageOption"/> (endonyms, deliberately untranslated) the texts follow the UI language, so
-/// they have to be rebuilt on a language change - that is what <see cref="Build"/> is for.
+/// <see cref="LanguageOption"/> (endonyms, deliberately untranslated) the texts follow the UI language, and the hints of
+/// the themes a chosen accent tints all over follow the accent colour (<see cref="Relabel"/>). The tiles are made once
+/// and relabelled in place: the grid always has a selection, and a list whose items are replaced selects its first tile
+/// and writes it back as the theme.
 /// </summary>
-public sealed record ThemeOption(ThemeChoice Value, string Display, string Hint)
+public sealed partial class ThemeOption(ThemeChoice value) : ObservableObject
 {
-    /// <summary>Fresh options, labelled in the current UI language.</summary>
-    public static IReadOnlyList<ThemeOption> Build() => new[]
+    public ThemeChoice Value { get; } = value;
+
+    [ObservableProperty] private string _display = "";
+
+    [ObservableProperty] private string _hint = "";
+
+    /// <summary>The tiles in grid order - the order of the enum - labelled in the current UI language.</summary>
+    public static IReadOnlyList<ThemeOption> Build()
     {
-        new ThemeOption(ThemeChoice.System, Localizer.Instance["Theme.System"], Localizer.Instance["Theme.SystemHint"]),
-        new ThemeOption(ThemeChoice.Light, Localizer.Instance["Theme.Light"], Localizer.Instance["Theme.LightHint"]),
-        new ThemeOption(ThemeChoice.Dark, Localizer.Instance["Theme.Dark"], Localizer.Instance["Theme.DarkHint"]),
-        new ThemeOption(ThemeChoice.Terminal, Localizer.Instance["Theme.Terminal"], Localizer.Instance["Theme.TerminalHint"]),
-        new ThemeOption(ThemeChoice.HighContrast, Localizer.Instance["Theme.HighContrast"], Localizer.Instance["Theme.HighContrastHint"]),
-    };
+        ThemeOption[] all = Enum.GetValues<ThemeChoice>().Select(v => new ThemeOption(v)).ToArray();
+        foreach (ThemeOption option in all)
+            option.Relabel(accentChosen: false);
+        return all;
+    }
 
-    // The preview has one fixed ThemeVariantScope per theme and shows the ones these flags pick: a scope whose variant is
-    // bound and equals the one it inherits keeps its dynamic resources unresolved (Avalonia 12.0.4).
-
-    /// <summary>The preview shows the light variant - alone, or as the left half of "System".</summary>
-    public bool ShowsLight => Value is ThemeChoice.System or ThemeChoice.Light;
-
-    /// <summary>The preview shows the dark variant - alone, or as the right half of "System".</summary>
-    public bool ShowsDark => Value is ThemeChoice.System or ThemeChoice.Dark;
-
-    public bool ShowsTerminal => Value == ThemeChoice.Terminal;
-
-    public bool ShowsHighContrast => Value == ThemeChoice.HighContrast;
+    /// <summary>A theme's name in the current UI language.</summary>
+    public static string DisplayOf(ThemeChoice value) => Localizer.Instance[$"Theme.{value}"];
 
     /// <summary>
-    /// Option for an enum value. Deliberately returns a fresh instance from <see cref="Build"/>: records
-    /// compare by value, so the list still finds its selection in the equally freshly built list -
-    /// including right after a language change.
+    /// Labels in the current UI language. A chosen accent colour (<paramref name="accentChosen"/>) tints terminal,
+    /// cockpit and blueprint all over (<see cref="ThemeTint"/>), and their hints say so.
     /// </summary>
-    public static ThemeOption For(ThemeChoice value)
+    public void Relabel(bool accentChosen)
     {
-        IReadOnlyList<ThemeOption> all = Build();
-        return all.FirstOrDefault(o => o.Value == value) ?? all[0];
+        Display = DisplayOf(Value);
+        Hint = Localizer.Instance[accentChosen && ThemeTint.Tints(Value) ? $"Theme.{Value}TintedHint" : $"Theme.{Value}Hint"];
     }
 
     public override string ToString() => Display;

@@ -8,7 +8,10 @@ using LinFan.App.Views;
 
 namespace LinFan.App.UiTests;
 
-/// <summary>The version footer under the settings menu, fed by the real window's snapshot loop.</summary>
+/// <summary>
+/// The version in Settings › Program and the footer under the settings menu (the project link, and a development build's
+/// version), fed by the real window's snapshot loop.
+/// </summary>
 public class VersionFooterUiTests
 {
     private const int TabSettings = 2;
@@ -17,10 +20,11 @@ public class VersionFooterUiTests
     {
         var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { DaemonVersion = daemonVersion });
         var ctrl = UiTestHelpers.NewController(monitor);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => UiTestHelpers.Applied(ctrl));
         Assert.Single(window.Find<TabControl>()).SelectedIndex = TabSettings;
+        ctrl.Settings.OpenSection(SettingsSection.Program);
         UiTestHelpers.PumpUntil(() => window.Find<Control>().Any(c => c.Name == "AppVersionText"));
         return (ctrl, window, monitor);
     }
@@ -40,5 +44,14 @@ public class VersionFooterUiTests
         UiTestHelpers.PumpUntil(() => !ctrl.Version.ShowServiceMismatch);
 
         Assert.False(Named(window, "ServiceVersionMismatch").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public void TheMenuFooter_NamesADevelopmentBuildOnly()
+    {
+        var (ctrl, window, _) = Show(AppVersion.InformationalRaw);
+
+        Assert.Equal(ctrl.Version.IsDevBuild, Named(window, "DevBuildText").IsEffectivelyVisible);
+        Assert.True(Named(window, "RepositoryLink").IsEffectivelyVisible);
     }
 }

@@ -70,6 +70,16 @@ public sealed partial class HardwareChangeCard : ObservableObject
     /// <summary>The fans of a replaced device keep a calibration that was measured on the old one.</summary>
     public bool ShowStartPointNote => IsReplaced && HasFans;
 
+    /// <summary>
+    /// Fans of the change are marked as water pumps: removing their entries drops the marking with them, so the floor and
+    /// the never-auto rule go - hardware auto may stop the pump. Empty when none is.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPumpWarning))]
+    private string _pumpWarning = "";
+
+    public bool HasPumpWarning => PumpWarning.Length > 0;
+
     /// <summary>A sensor of the replaced device has an own name, so resetting them to the hardware names does something.</summary>
     [ObservableProperty] private bool _canResetSensorNames;
 
@@ -80,6 +90,11 @@ public sealed partial class HardwareChangeCard : ObservableObject
     [NotifyPropertyChangedFor(nameof(ForgetTooltip))]
     [NotifyCanExecuteChangedFor(nameof(AcceptCommand), nameof(ForgetCommand))]
     private bool _isOffline;
+
+    /// <summary>Why there is no live data while <see cref="IsOffline"/> - for the lock text.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ForgetTooltip))]
+    private ConnectionProblem _offlineProblem = ConnectionProblem.Unreachable;
 
     /// <summary>Sent; the card waits for the daemon to stop reporting the change.</summary>
     [ObservableProperty]
@@ -106,7 +121,7 @@ public sealed partial class HardwareChangeCard : ObservableObject
     internal int PendingTicks { get; set; }
 
     /// <summary>The remove button's tooltip: why it is locked, else what it does.</summary>
-    public string ForgetTooltip => IsOffline ? Localizer.Instance["FanSections.BlockedOffline"]
+    public string ForgetTooltip => IsOffline ? DeviceActionBlock.Offline(OfflineProblem)
         : ForgetBlocked ? Localizer.Instance["FanSections.BlockedBusy"]
         : Localizer.Instance[IsReplaced ? "HardwareDialog.ForgetReplacedTooltip" : "HardwareDialog.ForgetMissingTooltip"];
 
@@ -152,6 +167,16 @@ public sealed partial class HardwareChangeCard : ObservableObject
             .ToList();
         if (!fans.SequenceEqual(Fans))
             Fans = fans;
+        List<string> pumps = change.FanIds.Zip(fans, (id, entry) => (Id: id, entry.Name))
+            .Where(f => PumpProtection.IsPump(snapshot.Config.Fans, f.Id))
+            .Select(f => f.Name)
+            .ToList();
+        PumpWarning = pumps.Count switch
+        {
+            0 => "",
+            1 => Localizer.Instance.Format("HardwareDialog.PumpWarningOne", pumps[0]),
+            _ => Localizer.Instance.Format("HardwareDialog.PumpWarning", pumps.Count),
+        };
         Sensors = string.Join(", ", change.SensorIds.Select(id =>
             Name(snapshot.Sensors.FirstOrDefault(s => s.Id == id)?.Name, OwnSensorName(id, snapshot), id)));
         // The daemon clears a name that is just the hardware label: whatever name the config holds is the user's own.

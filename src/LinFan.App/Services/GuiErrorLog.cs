@@ -10,9 +10,9 @@ namespace LinFan.App.Services;
 /// <summary>
 /// The GUI's error log: errors the GUI caught - an exception nobody handled, a snapshot it could not read - as plain
 /// lines in <c>&lt;ApplicationData&gt;/linfan/logs/gui.log</c>, next to <c>ui.json</c>. Errors only, nothing per tick.
-/// Native like the daemon's file log: capped at <see cref="DefaultMaxBytes"/> plus one rolled file (<c>gui.log.1</c>),
-/// owner-only on Unix, never written through a link, foreign text escaped onto its record's line
-/// (<see cref="UntrustedText.Escape"/>).
+/// The file is a <see cref="CappedLogFile"/> like the daemon's: capped at <see cref="DefaultMaxBytes"/> plus one rolled
+/// file (<c>gui.log.1</c>), owner-only on Unix, never written through a link; foreign text is escaped onto its record's
+/// line (<see cref="UntrustedText.Escape"/>).
 /// <para>
 /// The same error within <see cref="RepeatWindow"/> is counted, not written again, and at most
 /// <see cref="MaxRecordsPerWindow"/> records go out per window: a failure on every tick must neither fill the log nor
@@ -28,34 +28,34 @@ public sealed class GuiErrorLog
 
     private const string ContinuationIndent = "    ";
     private const int MaxTrackedErrors = 256;
-    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    private static readonly Lazy<GuiErrorLog> LazyDefault = new(() => new GuiErrorLog(DefaultPath()));
+    private static readonly Lazy<GuiErrorLog> LazyDefault = new(() => new GuiErrorLog(DefaultPath(), book: LogBook.Default));
 
-    private readonly string _rolled;
-    private readonly long _maxBytes;
+    private readonly CappedLogFile _file;
     private readonly TimeProvider _clock;
     private readonly object _gate = new();
+    private readonly LogBook? _book;
     private readonly Dictionary<string, Repeat> _repeats = new(StringComparer.Ordinal);
     private long? _windowStart; // monotonic timestamps: a clock change must not reopen or stall the windows
     private int _windowCount;
     private int _heldBack; // records the budget kept out since the last one written
-    private bool _fileReady; // folder created and an older file restricted, once per process
-    private bool _sessionNoted; // the current file starts with this process' header line
 
     /// <param name="clock">Time source of the repeat window and the timestamps (tests advance it by hand).</param>
-    public GuiErrorLog(string filePath, TimeProvider? clock = null, long maxBytes = DefaultMaxBytes)
+    /// <param name="book">The live log that also gets each recorded error (Settings › Diagnostics); none in most tests.</param>
+    public GuiErrorLog(string filePath, TimeProvider? clock = null, long maxBytes = DefaultMaxBytes, LogBook? book = null)
     {
-        FilePath = filePath;
-        _rolled = filePath + ".1";
+        _book = book;
         _clock = clock ?? TimeProvider.System;
-        _maxBytes = maxBytes;
+        // At the top of every file this process writes, so each record can be matched to the build behind it.
+        _file = new CappedLogFile(filePath, maxBytes, () =>
+            $"{Now()} [INF] LinFan GUI {UntrustedText.Escape(AppVersion.InformationalRaw)} on "
+            + UntrustedText.Escape(RuntimeInformation.OSDescription));
     }
 
     /// <summary>This user's GUI log (<see cref="DefaultPath"/>); nothing is created before the first error.</summary>
     public static GuiErrorLog Default => LazyDefault.Value;
 
-    public string FilePath { get; }
+    public string FilePath => _file.FilePath;
 
     /// <summary>
     /// Beside the UI settings (<see cref="UiSettingsStore.DefaultPath"/>): the GUI runs as the user, not as the service.
@@ -100,7 +100,8 @@ public sealed class GuiErrorLog
                     _repeats.Remove(old);
             }
             _repeats[key] = new Repeat(now);
-            Append(Record("ERR", source, message, exception, Notes(repeat?.Suppressed ?? 0)));
+            _file.Append(Record("ERR", source, message, exception, Notes(repeat?.Suppressed ?? 0)));
+            _book?.AddWindow(LogSeverity.Error, source, exception is null ? message : $"{message} – {exception.Message}");
             return true;
         }
     }
@@ -112,7 +113,7 @@ public sealed class GuiErrorLog
     public void Fatal(string source, string message, Exception? exception = null)
     {
         lock (_gate)
-            Append(Record("FTL", source, message, exception, Notes(0)));
+            _file.Append(Record("FTL", source, message, exception, Notes(0)));
     }
 
     private string Notes(int repeats)
@@ -131,7 +132,7 @@ public sealed class GuiErrorLog
         // One record starts one line and nothing else does: exception messages may quote what the daemon sent.
         var sb = new StringBuilder()
             .Append(Now()).Append(" [").Append(level).Append("] ").Append(UntrustedText.Escape(source)).Append(": ")
-            .Append(UntrustedText.Escape(message)).Append(notes);
+            .Append(UntrustedText.Cap(UntrustedText.Escape(message), CappedLogFile.MaxRecordChars / 2)).Append(notes);
         if (exception is not null)
         {
             foreach (string line in exception.ToString().Split('\n'))
@@ -140,101 +141,10 @@ public sealed class GuiErrorLog
                   .Append(UntrustedText.Escape(line.TrimEnd('\r')));
             }
         }
-        return sb.ToString();
+        return sb.ToString(); // CappedLogFile caps the whole record
     }
 
     private string Now() => _clock.GetLocalNow().ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-
-    private void Append(string record)
-    {
-        try
-        {
-            if (!_fileReady)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                RestrictExistingFiles();
-                _fileReady = true;
-            }
-            if (RollIfTooLarge())
-                _sessionNoted = false;
-            if (IsLink(FilePath))
-                return;
-
-            var text = new StringBuilder();
-            if (!_sessionNoted)
-            {
-                // At the top of every file this process writes, so each record can be matched to the build behind it.
-                text.Append(Now()).Append(" [INF] LinFan GUI ").Append(UntrustedText.Escape(AppVersion.InformationalRaw))
-                    .Append(" on ").Append(UntrustedText.Escape(RuntimeInformation.OSDescription)).Append(Environment.NewLine);
-            }
-            text.Append(record).Append(Environment.NewLine);
-            using var stream = new FileStream(FilePath, OwnerOnlyAppend());
-            stream.Write(Encoding.UTF8.GetBytes(text.ToString()));
-            _sessionNoted = true;
-        }
-        catch
-        {
-            // best effort: a log that cannot be written must not become the next error
-        }
-    }
-
-    /// <summary>Stack traces and what the daemon sent are nobody else's business - like the daemon's log.</summary>
-    private static FileStreamOptions OwnerOnlyAppend()
-    {
-        var options = new FileStreamOptions { Mode = FileMode.Append, Access = FileAccess.Write, Share = FileShare.Read };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = OwnerOnly;
-        return options;
-    }
-
-    /// <summary>
-    /// A file from before - an older build, or a GUI started through sudo with this user's HOME and a wider umask - keeps
-    /// its mode until it rolls over: narrow it once.
-    /// </summary>
-    private void RestrictExistingFiles()
-    {
-        if (OperatingSystem.IsWindows())
-            return;
-        foreach (string file in new[] { FilePath, _rolled })
-        {
-            try
-            {
-                if (File.Exists(file) && !IsLink(file) && File.GetUnixFileMode(file) != OwnerOnly)
-                    File.SetUnixFileMode(file, OwnerOnly);
-            }
-            catch
-            {
-                // best effort, like every other step here
-            }
-        }
-    }
-
-    /// <summary>
-    /// A link where the log should be is never followed: a GUI started through sudo with this user's HOME writes into a
-    /// folder the user owns, and a planted link would let it append to any file. The log then stays silent instead.
-    /// </summary>
-    private static bool IsLink(string path)
-    {
-        try { return new FileInfo(path).LinkTarget is not null; }
-        catch { return true; } // cannot tell - do not risk it
-    }
-
-    /// <summary>Moves a full log to <c>.1</c> (a link there is replaced, not followed). Returns whether it did.</summary>
-    private bool RollIfTooLarge()
-    {
-        try
-        {
-            var file = new FileInfo(FilePath);
-            if (!file.Exists || file.Length < _maxBytes)
-                return false;
-            File.Move(FilePath, _rolled, overwrite: true);
-            return true;
-        }
-        catch
-        {
-            return false; // keep writing to the current file rather than lose the record
-        }
-    }
 
     private sealed class Repeat(long writtenAt)
     {

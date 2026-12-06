@@ -12,9 +12,10 @@ namespace LinFan.App.Controllers;
 public sealed class CaseFan
 {
     public CaseFan(string fanId, string name, FanLocation location, ManualControl live, ICommand? open = null,
-                   string tooltip = "", bool isSelf = false, string tag = "", string arrow = "")
+                   string tooltip = "", bool isSelf = false, string tag = "", string arrow = "", bool isHardwareAuto = false)
     {
         Arrow = arrow;
+        IsHardwareAuto = isHardwareAuto;
         FanId = fanId;
         Name = name;
         Location = location;
@@ -51,6 +52,9 @@ public sealed class CaseFan
 
     public string Tooltip { get; }
 
+    /// <summary>LinFan leaves the fan to hardware auto: the airflow page says so where the power bar would be.</summary>
+    public bool IsHardwareAuto { get; }
+
     /// <summary>The fan whose position is being chosen (the dialog's preview in the picked zone).</summary>
     public bool IsSelf { get; }
 
@@ -60,9 +64,10 @@ public sealed class CaseFan
     public bool HasTag => Tag.Length > 0;
 
     /// <summary>The same fan as the dialog's preview at the picked <paramref name="location"/>, with its tag.</summary>
-    public CaseFan AsSelf(FanLocation location, string tag) => new(FanId, Name, location, Live, Open, Tooltip, isSelf: true, tag);
+    public CaseFan AsSelf(FanLocation location, string tag) =>
+        new(FanId, Name, location, Live, Open, Tooltip, isSelf: true, tag, isHardwareAuto: IsHardwareAuto);
 
     /// <summary>The same fan with its own arrow, as <paramref name="caseType"/>'s schema draws it (see <see cref="Arrow"/>).</summary>
     public CaseFan WithArrow(CaseType caseType) =>
-        new(FanId, Name, Location, Live, Open, Tooltip, IsSelf, Tag, CaseSchema.Arrow(Location, caseType));
+        new(FanId, Name, Location, Live, Open, Tooltip, IsSelf, Tag, CaseSchema.Arrow(Location, caseType), IsHardwareAuto);
 }

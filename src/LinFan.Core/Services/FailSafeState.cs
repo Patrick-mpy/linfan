@@ -26,4 +26,12 @@ public enum FailSafeState
     /// firmware auto. Set by the daemon, never by <see cref="ControlLoop.Tick"/>.
     /// </summary>
     Error,
+
+    /// <summary>
+    /// A pump (<see cref="Models.FanConfig.IsPump"/>) reported a standstill or no readable speed for longer than
+    /// <see cref="PumpProtection"/> allows; every controllable fan, the pump included, was set to full speed. Unlike the
+    /// states above it does not clear with a readable temperature: it holds until the pump has turned again for
+    /// <see cref="PumpProtection.RecoveryTicks"/> ticks.
+    /// </summary>
+    PumpStopped,
 }

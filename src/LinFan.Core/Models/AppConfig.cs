@@ -12,8 +12,10 @@ public sealed record AppConfig
     /// Aktuelle Schema-Version. 3 = stabile <c>chip/channel</c>-Hardware-Ids (vorher <c>hwmonN/…</c>,
     /// instabil über Reboots). Older schemas only existed before the first release; their migration is gone - an
     /// <c>hwmonN/…</c> id today is the fallback key of a chip the backend cannot tell apart otherwise.
+    /// 4 = a hidden fan is not controlled (<see cref="FanConfig.Hidden"/>); <see cref="Services.SchemaMigration"/> lifts a
+    /// schema-3 config.
     /// </summary>
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -25,6 +27,13 @@ public sealed record AppConfig
 
     /// <summary>Temperatur-Obergrenze: darüber greift der Fail-Safe (Lüfter auf Hardware-Auto/100 %).</summary>
     public double FailSafeTempC { get; init; } = DefaultFailSafeTempC;
+
+    /// <summary>
+    /// Daemon-owned diagnostic switch, set by editing the file (then <c>reload</c> or a restart): every steady fan reading
+    /// of the calibration check goes to a separate, size-capped trace file next to the log, so its tolerances can be
+    /// tuned against a fan over a long time. Off by default, never changed by a GUI save, import or reset.
+    /// </summary>
+    public bool PlausibilityTrace { get; init; }
 
     public IReadOnlyList<SensorConfig> Sensors { get; init; } = [];
 

@@ -64,8 +64,19 @@ internal sealed class FakeHardware : ISensorBackend, IFanController
     /// <summary>Makes <see cref="SetMode"/> throw <see cref="IOException"/> - a transient failure on a channel that has the mode.</summary>
     public bool FailSetModeTransiently { get; set; }
 
+    /// <summary>
+    /// Makes <see cref="SetMode"/> to auto set full speed and throw <see cref="KeptAtFullSpeedException"/>, like a
+    /// dell_smm mode-group member another member keeps manual.
+    /// </summary>
+    public bool KeepAtFullSpeedOnAuto { get; set; }
+
     public void SetMode(FanId id, FanMode mode)
     {
+        if (KeepAtFullSpeedOnAuto && mode == FanMode.Auto)
+        {
+            Pwm[id.Value] = byte.MaxValue;
+            throw new KeptAtFullSpeedException($"{id}: kept at full speed (simulated)");
+        }
         if (ThrowOnSetMode)
             throw new NotSupportedException($"{id}: no auto mode (simulated)");
         if (FailSetModeTransiently)
@@ -78,11 +89,18 @@ internal sealed class FakeHardware : ISensorBackend, IFanController
     /// <summary>Makes <see cref="SetPwm"/> throw - a write the hardware rejects right now.</summary>
     public bool ThrowOnSetPwm { get; set; }
 
+    /// <summary>Makes <see cref="SetPwm"/> throw for the values it returns <c>true</c> for.</summary>
+    public Func<byte, bool>? RejectPwm { get; set; }
+
+    /// <summary>Every <see cref="SetPwm"/> call, failed ones included.</summary>
+    public int PwmAttempts { get; private set; }
+
     public void SetPwm(FanId id, byte value)
     {
+        PwmAttempts++;
         if (!CanControl(id))
             throw new NotSupportedException($"{id} nicht steuerbar");
-        if (ThrowOnSetPwm)
+        if (ThrowOnSetPwm || RejectPwm?.Invoke(value) == true)
             throw new IOException($"{id}: write failed (simulated)");
 
         Pwm[id.Value] = value;

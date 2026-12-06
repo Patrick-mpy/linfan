@@ -6,13 +6,27 @@ namespace LinFan.App.Services;
 
 /// <summary>
 /// Marks every window with the theme it shows when that theme differs from light and dark in more than colours:
-/// <see cref="Terminal"/> or <see cref="HighContrast"/>. Theme/Layout.axaml hangs what a resource value cannot express
-/// on these classes - frames around cards and chips, the wider focus ring, square switches.
+/// <see cref="Terminal"/>, <see cref="HighContrast"/>, <see cref="Blueprint"/>, <see cref="Brutal"/> or
+/// <see cref="Cockpit"/>. Theme/Layout.axaml (and MainWindow for its own classes) hangs what a resource value cannot
+/// express on these classes - frames, shadows and corner marks around cards, the wider focus ring, square switches.
+/// The same handler themes the native title bar on Windows (<see cref="WindowFrameTheme"/>).
 /// </summary>
 public static class WindowThemeClasses
 {
     public const string Terminal = "themeTerminal";
     public const string HighContrast = "themeHighContrast";
+    public const string Blueprint = "themeBlueprint";
+    public const string Brutal = "themeBrutal";
+    public const string Cockpit = "themeCockpit";
+
+    private static readonly (string Class, ThemeChoice Theme)[] ThemeClasses =
+    [
+        (Terminal, ThemeChoice.Terminal),
+        (HighContrast, ThemeChoice.HighContrast),
+        (Blueprint, ThemeChoice.Blueprint),
+        (Brutal, ThemeChoice.Brutal),
+        (Cockpit, ThemeChoice.Cockpit),
+    ];
 
     private static bool _attached;
 
@@ -45,7 +59,8 @@ public static class WindowThemeClasses
     private static void Apply(Window window)
     {
         ThemeChoice shown = ThemeVariantMap.Concrete(window.ActualThemeVariant);
-        window.Classes.Set(Terminal, shown == ThemeChoice.Terminal);
-        window.Classes.Set(HighContrast, shown == ThemeChoice.HighContrast);
+        foreach ((string name, ThemeChoice theme) in ThemeClasses)
+            window.Classes.Set(name, shown == theme);
+        WindowFrameTheme.Apply(window);
     }
 }

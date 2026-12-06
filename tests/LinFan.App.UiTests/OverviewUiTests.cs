@@ -35,7 +35,7 @@ public class OverviewUiTests
                     new FanConfig
                     {
                         FanId = "hwmon0/pwm1", Name = "CPU Fan", AssignedCurveId = "c1",
-                        Calibration = new FanCalibration { StartPwm = 60, MinRpm = 400, MaxRpm = 1800 },
+                        Calibration = new FanCalibration { StartPwm = 60, MinRpm = 400, MaxRpm = 1800, Revision = CalibrationService.CurrentRevision },
                     },
                 },
             },
@@ -51,7 +51,7 @@ public class OverviewUiTests
     {
         var monitor = new FakeLiveMonitor(snapshot);
         var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         return (ctrl, monitor, window);
     }
@@ -62,25 +62,47 @@ public class OverviewUiTests
     [AvaloniaFact]
     public void Tiles_SummariseTheRunningState()
     {
-        var (ctrl, _, _) = Show(Driven());
+        var (ctrl, _, window) = Show(Driven());
         try
         {
             UiTestHelpers.PumpUntil(() => ctrl.Loops.Count == 1 && ctrl.Fans.Count == 1 && ctrl.Tiles.FanDetail.Contains("Kurven"));
 
             Assert.Equal("OK", ctrl.OverviewStatus.Headline);
-            Assert.Equal("Temperaturen und Lüfter im Rahmen", ctrl.OverviewStatus.Detail);
+            Assert.Equal("Dienst aktiv · Kurven steuern", ctrl.OverviewStatus.Detail);
             Assert.False(ctrl.ToggleHintsCommand.CanExecute(null)); // nothing to open
+            // The strip stays: without hints it says so.
+            Assert.True(Named<Border>(window, "HintStrip").IsEffectivelyVisible);
+            Assert.True(Named<TextBlock>(window, "NoHintsText").IsEffectivelyVisible);
+            Assert.Equal("Keine Hinweise - Temperaturen und Lüfter im Rahmen", Named<TextBlock>(window, "NoHintsText").Text);
+            Assert.False(Named<ContentControl>(window, "FirstHintRow").IsEffectivelyVisible);
             Assert.Equal("45.0 °C", ctrl.Tiles.HottestValue);
             Assert.Equal("CPU · Ungruppiert", ctrl.Tiles.HottestName);
             Assert.Equal("Ø 47 % · 1200 RPM", ctrl.Tiles.FanHeadline);
             Assert.Equal("1 steuerbar · 1 über Kurven", ctrl.Tiles.FanDetail);
             Assert.Equal("Standard", ctrl.Tiles.ProfileName);
-            Assert.Equal("1 Kurve aktiv", ctrl.Tiles.ProfileDetail);
+            Assert.Equal("45.0 °C", ctrl.Tiles.AverageValue);
             Assert.Equal("Sensor → Kurve → Lüfter · Profil „Standard“", ctrl.Tiles.LoopsSubtitle);
 
             FanRow fan = ctrl.Fans.Single();
             Assert.Equal("Quiet", fan.ControlLabel);
             Assert.True(fan.ControlOpensCurve);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>Without a single readable sensor "temperatures within range" would claim what nothing measures.</summary>
+    [AvaloniaFact]
+    public void NoReadableSensor_TheStripSaysLinFanFindsNone()
+    {
+        var (ctrl, _, window) = Show(Driven() with { Sensors = Array.Empty<SensorReading>() });
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Fans.Count == 1);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(ctrl.Hints);
+            Assert.False(ctrl.NoHintsAllGood);
+            Assert.StartsWith("LinFan findet keine Temperatursensoren", Named<TextBlock>(window, "NoHintsText").Text);
         }
         finally { ctrl.Dispose(); }
     }
@@ -119,7 +141,7 @@ public class OverviewUiTests
             Assert.True(fan.IsOffline);
             Assert.False(fan.CanOperate);
             Assert.False(fan.CanCalibrate);
-            Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", fan.CalibrateTooltip);
+            Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", fan.CalibrateTooltip);
             Assert.False(loop.CanToggle);
             Assert.Equal("Kritisch", ctrl.OverviewStatus.Headline);
             Assert.Equal(HintSeverity.Critical, ctrl.Hints[0].Severity);
@@ -172,7 +194,7 @@ public class OverviewUiTests
     }
 
     [AvaloniaFact]
-    public void HotSensor_StatusOpensTheHints_AndShowOpensTheTileAcrossItsRow()
+    public void HotSensor_TheStripShowsItsHint_AndShowOpensTheTileAcrossItsRow()
     {
         MonitorSnapshot hot = Driven() with
         {
@@ -181,18 +203,21 @@ public class OverviewUiTests
         var (ctrl, _, window) = Show(hot);
         try
         {
-            UiTestHelpers.PumpUntil(() => ctrl.OverviewStatus.Level == OverviewLevel.Critical);
-            Assert.Equal("Kritisch", ctrl.OverviewStatus.Headline);
-            Assert.Equal("CPU ist heiß (86.0 °C).", ctrl.OverviewStatus.Detail);
+            UiTestHelpers.PumpUntil(() => ctrl.OverviewStatus.Level == OverviewLevel.Notice);
+            Assert.Equal("1 Hinweis", ctrl.OverviewStatus.Headline);
+            Assert.Equal("Dienst aktiv · Kurven steuern", ctrl.OverviewStatus.Detail); // the hint stands in the strip
             Assert.True(ctrl.Tiles.HottestIsHot);
             Assert.True(ctrl.Temperatures.Single().IsHot);
-            Assert.False(Named<Border>(window, "HintList").IsEffectivelyVisible);
+            // Without a click, and with nothing more to open.
+            Assert.True(Named<ContentControl>(window, "FirstHintRow").IsEffectivelyVisible);
+            Assert.False(Named<TextBlock>(window, "NoHintsText").IsEffectivelyVisible);
+            Assert.False(Named<Button>(window, "MoreHintsToggle").IsEffectivelyVisible);
 
             Button status = Named<Button>(window, "StatusTile");
             Assert.True(status.IsEffectivelyEnabled);
             status.Command!.Execute(null);
             Dispatcher.UIThread.RunJobs();
-            Assert.True(Named<Border>(window, "HintList").IsEffectivelyVisible);
+            Assert.False(ctrl.IsHintsOpen); // one hint: there is no rest to open
 
             OverviewHint hint = ctrl.Hints.Single(h => h.Action == HintAction.ShowTemperatureGroup);
             hint.Command!.Execute(null);
@@ -265,7 +290,7 @@ public class OverviewUiTests
         string path = Path.Combine(Path.GetTempPath(), $"linfan-themegrid-{Guid.NewGuid():N}.json");
         var settings = new SettingsController(new UiSettingsStore(path)); // never the user's real settings
         var ctrl = UiTestHelpers.NewController(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()), settings: settings);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         try
         {
@@ -289,11 +314,11 @@ public class OverviewUiTests
             Press(Key.Right, PhysicalKey.ArrowRight);
             Assert.Equal(ThemeChoice.Light, settings.Theme);
             Press(Key.End, PhysicalKey.End);
-            Assert.Equal(ThemeChoice.HighContrast, settings.Theme);
+            Assert.Equal(ThemeChoice.Cockpit, settings.Theme);
             Press(Key.Home, PhysicalKey.Home);
             Assert.Equal(ThemeChoice.System, settings.Theme);
             Press(Key.Left, PhysicalKey.ArrowLeft); // wraps, like the radio group of the design
-            Assert.Equal(ThemeChoice.HighContrast, settings.Theme);
+            Assert.Equal(ThemeChoice.Cockpit, settings.Theme);
         }
         finally
         {
@@ -421,8 +446,223 @@ public class OverviewUiTests
             UiTestHelpers.PumpUntil(() => hint.Text.Contains("86.4"));
 
             Assert.Same(hint, ctrl.Hints.Single());
-            Assert.Equal("Kritisch", ctrl.OverviewStatus.Headline);
+            Assert.Equal("1 Hinweis", ctrl.OverviewStatus.Headline);
         }
         finally { ctrl.Dispose(); }
+    }
+
+    [AvaloniaFact]
+    public void HotSensor_TurnsCritical_OnlyAfterStayingCloseToTheLimit()
+    {
+        MonitorSnapshot Hot(double value) => Driven() with
+        {
+            Sensors = new[] { new SensorReading("hwmon0/temp1", "CPU", SensorKind.Temperature, "°C", value) },
+            FailSafeTempC = 95,
+        };
+        var clock = new SteppingClock();
+        var monitor = new FakeLiveMonitor(Hot(91.0));
+        var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10), clock: clock);
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Hints.Any(h => h.Key == "hot:hwmon0/temp1"));
+            OverviewHint hint = ctrl.Hints.Single();
+            Assert.Equal(HintSeverity.Notice, hint.Severity);
+
+            clock.Advance(NearLimitWatch.Hold);
+            UiTestHelpers.PumpUntil(() => hint.Severity == HintSeverity.Critical);
+            Assert.Same(hint, ctrl.Hints.Single()); // the same row, now critical
+            Assert.Equal("Kritisch", ctrl.OverviewStatus.Headline);
+            Assert.Equal("CPU bleibt nahe der Fail-Safe-Grenze (91.0 °C, Fail-Safe ab 95 °C).", hint.Text);
+
+            monitor.Current = Hot(88.0);
+            UiTestHelpers.PumpUntil(() => hint.Severity == HintSeverity.Notice);
+            Assert.Equal("1 Hinweis", ctrl.OverviewStatus.Headline);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>A monotonic clock that only moves when the test says so; timers keep running in real time.</summary>
+    private sealed class SteppingClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+    }
+
+    /// <summary>
+    /// Two hints: the heaviest stays on top, "+1" lists the other below it - from the strip's button or the status tile -
+    /// and the list closes by itself once only one hint is left.
+    /// </summary>
+    [AvaloniaFact]
+    public void TwoHints_TheFirstStaysOnTop_AndPlusOneListsTheOther()
+    {
+        MonitorSnapshot two = Driven() with
+        {
+            Sensors = new[] { new SensorReading("hwmon0/temp1", "CPU", SensorKind.Temperature, "°C", 86.0) },
+            LatchedPumps = new[] { "hwmon0/pwm1" },
+        };
+        var (ctrl, monitor, window) = Show(two);
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Hints.Count == 2);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(ctrl.Hints[0], ctrl.FirstHint);
+            Assert.Equal(new[] { ctrl.Hints[1] }, ctrl.MoreHints);
+            Button toggle = Named<Button>(window, "MoreHintsToggle");
+            Assert.True(toggle.IsEffectivelyVisible);
+            Assert.Equal("+1 weiterer", ctrl.MoreHintsText);
+            Assert.Equal("Weitere Hinweise anzeigen", ctrl.ToggleHintsTooltip);
+            Assert.Equal("+1 weiterer - Weitere Hinweise anzeigen", Avalonia.Automation.AutomationProperties.GetName(toggle));
+            Assert.False(Named<ItemsControl>(window, "MoreHintList").IsEffectivelyVisible); // starts closed
+
+            toggle.Command!.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Named<ItemsControl>(window, "MoreHintList").IsEffectivelyVisible);
+            Assert.Equal("Weitere Hinweise ausblenden", ctrl.ToggleHintsTooltip);
+
+            toggle.Command.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(ctrl.IsHintsOpen);
+
+            OverviewSection? requested = null;
+            ctrl.OverviewScrollRequested += (_, s) => requested = s;
+            Named<Button>(window, "StatusTile").Command!.Execute(null);
+            Assert.True(ctrl.IsHintsOpen);
+            Assert.Equal(OverviewSection.Hints, requested);
+
+            // The hot sensor cools down: one hint left, nothing more to list.
+            monitor.Current = two with { Sensors = new[] { new SensorReading("hwmon0/temp1", "CPU", SensorKind.Temperature, "°C", 50.0) } };
+            UiTestHelpers.PumpUntil(() => ctrl.Hints.Count == 1);
+            Assert.False(ctrl.IsHintsOpen);
+            Assert.Empty(ctrl.MoreHints);
+            Assert.False(ctrl.ToggleHintsCommand.CanExecute(null));
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>
+    /// A pump the daemon still holds at full speed after it stood still: its hint's button, through the real list, sends
+    /// the acknowledgement for that pump.
+    /// </summary>
+    [AvaloniaFact]
+    public void ALatchedPump_ItsHintsButton_SendsTheAcknowledgement()
+    {
+        var (ctrl, monitor, window) = Show(Driven() with { LatchedPumps = new[] { "hwmon0/pwm1" } });
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Hints.Any(h => h.Key == "pumpLatched:hwmon0/pwm1"));
+            OverviewHint hint = ctrl.Hints.Single(h => h.Key == "pumpLatched:hwmon0/pwm1");
+            ctrl.ShowHintsCommand.Execute(null); // the status tile: lists the rest, if there is one
+            Dispatcher.UIThread.RunJobs();
+
+            Button button = window.Find<Button>()
+                .Single(b => b.Classes.Contains("hintAction") && b.DataContext == hint && b.IsEffectivelyVisible);
+            Assert.True(button.IsEffectivelyEnabled);
+            Assert.Equal("Bestätigen", button.Content);
+            button.Command!.Execute(null);
+
+            Assert.Equal(new[] { "hwmon0/pwm1" }, monitor.AcknowledgePumpStopCalls);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>
+    /// A pump held after a standstill: its row says so in the warning tone (no red „Fail-Safe“ - the other fans run their
+    /// curves), and its chip in the control loop is marked as not driven by the curve. A dry run holds nothing.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALatchedPump_IsMarkedInItsRowAndChip_ButNotInADryRun(bool dryRun)
+    {
+        MonitorSnapshot driven = Driven();
+        MonitorSnapshot latched = driven with
+        {
+            Config = driven.Config with { Fans = driven.Config.Fans.Select(f => f with { IsPump = true }).ToList() },
+            Fans = new[]
+            {
+                new FanReading("hwmon0/pwm1", "CPU Fan", 3000, 255, CanControl: true, ControlState: FanControlState.FailSafe),
+            },
+            LatchedPumps = new[] { "hwmon0/pwm1" },
+            DryRun = dryRun,
+        };
+        var (ctrl, _, window) = Show(latched);
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Loops.Count == 1 && ctrl.Fans.Count == 1 && ctrl.Fans[0].ControlIsWarning);
+            Dispatcher.UIThread.RunJobs();
+            FanRow pump = ctrl.Fans.Single();
+
+            Assert.Equal(dryRun ? "Stillstand (Dry-Run)" : "Volle Drehzahl (nach Stillstand)", pump.ControlLabel);
+            Assert.False(pump.ControlIsDanger);
+            Assert.Equal(!dryRun, pump.PumpHeld);
+            Assert.Same(pump, Assert.Single(ctrl.Loops.Single().Fans));
+            PathIcon marker = window.Find<PathIcon>().Single(i => i.DataContext == pump && i.Parent is DockPanel);
+            Assert.Equal(!dryRun, marker.IsEffectivelyVisible);
+            Assert.Equal(!dryRun, pump.ChipTooltip.Contains("bis zum Bestätigen auf voller Drehzahl gehalten"));
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>
+    /// Outdated calibrations: the hint leads to the fans and offers „don't show again" below its text; hiding it is
+    /// remembered with the service's revision in the GUI's settings, and Settings › Diagnostics brings it back.
+    /// </summary>
+    [AvaloniaFact]
+    public void OutdatedCalibrationHint_CanBeHidden_AndBroughtBackInTheDiagnostics()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "linfan-uitests", $"ui-{Guid.NewGuid():N}.json");
+        var store = new UiSettingsStore(path);
+        MonitorSnapshot driven = Driven();
+        var monitor = new FakeLiveMonitor(driven with // a calibration from before the service's revision
+        {
+            CalibrationRevision = 1,
+            Config = driven.Config with
+            {
+                Fans = driven.Config.Fans.Select(f => f with { Calibration = f.Calibration! with { Revision = 0 } }).ToArray(),
+            },
+        });
+        var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10),
+            settings: new SettingsController(store));
+        var window = new MainWindow(ctrl);
+        window.Show();
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Hints.Any(h => h.Key == "calibrationOutdated"));
+            ctrl.IsHintsOpen = ctrl.HasMoreHints;
+            Dispatcher.UIThread.RunJobs();
+            OverviewHint hint = ctrl.Hints.Single(h => h.Key == "calibrationOutdated");
+            Button[] buttons = window.Find<Button>().Where(b => b.DataContext == hint && b.IsEffectivelyVisible).ToArray();
+            Assert.Equal(new object?[] { "Jetzt kalibrieren …", "Nicht mehr anzeigen" }, buttons.Select(b => b.Content));
+            Assert.False(ctrl.CalibrationHintHidden);
+
+            // The action opens Settings › Fans with the question; nothing starts before it is confirmed.
+            hint.Command!.Execute(null);
+            Assert.True(ctrl.IsSettingsOpen);
+            Assert.Equal(SettingsSection.Fans, ctrl.Settings.SelectedSection);
+            Assert.True(ctrl.Editor.HasCalibrationRequest);
+            Assert.Empty(monitor.CalibrateCalls);
+            ctrl.Editor.DismissCalibrationRequestCommand.Execute(null);
+
+            hint.DismissCommand!.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.DoesNotContain(ctrl.Hints, h => h.Key == "calibrationOutdated");
+            Assert.Equal(1, store.Load().DismissedCalibrationRevision);
+            Assert.True(ctrl.CalibrationHintHidden);
+
+            ctrl.ShowCalibrationHintAgainCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Contains(ctrl.Hints, h => h.Key == "calibrationOutdated");
+            Assert.Null(store.Load().DismissedCalibrationRevision);
+            Assert.False(ctrl.CalibrationHintHidden);
+        }
+        finally
+        {
+            ctrl.Dispose();
+            File.Delete(path);
+        }
     }
 }

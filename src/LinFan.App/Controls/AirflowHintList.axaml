@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:LinFan.App.Controllers"
+             xmlns:ctrl="clr-namespace:LinFan.App.Controls"
+             x:Class="LinFan.App.Controls.AirflowHintList"
+             x:Name="Root"
+             ClipToBounds="False">
+    <ItemsControl ItemsSource="{Binding #Root.Hints}">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="c:AirflowHintRow">
+                <ctrl:FlexRow Spacing="10" RowSpacing="6">
+                    <Grid ctrl:FlexRow.Basis="200" ctrl:FlexRow.Grow="1" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <Panel Grid.Column="0" VerticalAlignment="Top" Margin="0,1,0,0">
+                            <PathIcon Data="{StaticResource IconAlert}" Width="14" Height="14"
+                                      Foreground="{DynamicResource Warning}" IsVisible="{Binding IsWarn}" />
+                            <PathIcon Data="{StaticResource IconInfo}" Width="14" Height="14"
+                                      Foreground="{DynamicResource InfoAccent}" IsVisible="{Binding !IsWarn}" />
+                        </Panel>
+                        <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                    </Grid>
+                    <Button Content="{Binding ActionLabel}" Command="{Binding Action}" IsVisible="{Binding HasAction}"
+                            ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True"
+                            FontSize="12" Padding="8,3" MinHeight="0" VerticalAlignment="Top" />
+                </ctrl:FlexRow>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

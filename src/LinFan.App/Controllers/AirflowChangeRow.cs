@@ -13,8 +13,10 @@ namespace LinFan.App.Controllers;
 public sealed partial class AirflowChangeRow : ObservableObject
 {
     public AirflowChangeRow(AirflowChange change, string fanName, string positionText, AirflowDirection direction,
-                            string fromText, string toText, bool isNewCurve, bool isCurveOff, bool apply)
+                            string fromText, string toText, bool isNewCurve, bool isCurveOff, bool apply,
+                            bool setsSilentStop)
     {
+        SetsSilentStop = setsSilentStop;
         Change = change;
         FanName = fanName;
         PositionText = positionText;
@@ -47,9 +49,19 @@ public sealed partial class AirflowChangeRow : ObservableObject
     /// </summary>
     public bool IsCurveOff { get; }
 
+    /// <summary>
+    /// Applying the row also switches on the silent stop (<c>SilentStop.Label</c>) for the fan - the suggestion for a case fan that could stop
+    /// (<see cref="LinFan.Core.Services.AirflowTuneService.SuggestsSilentStop"/>), only for the running profile, a curve that
+    /// reaches 0 %, and a switch nobody moved.
+    /// </summary>
+    public bool SetsSilentStop { get; }
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowNew), nameof(ShowCurveOff), nameof(AutomationName))]
+    [NotifyPropertyChangedFor(nameof(ShowNew), nameof(ShowCurveOff), nameof(ShowSilentStop), nameof(AutomationName))]
     private bool _apply;
+
+    /// <summary>The <c>SilentStop.ChangeChip</c> mark, like <see cref="ShowNew"/> only while the row is ticked.</summary>
+    public bool ShowSilentStop => SetsSilentStop && Apply;
 
     /// <summary>The „neu" mark only while the row is ticked (unticked, nothing gets created).</summary>
     public bool ShowNew => IsNewCurve && Apply;

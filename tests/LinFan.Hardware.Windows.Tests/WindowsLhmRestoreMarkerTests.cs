@@ -112,7 +112,7 @@ public sealed class WindowsLhmRestoreMarkerTests : IDisposable
         Assert.Equal(0, control.SetDefaultCalls);
         Assert.Equal(100f, control.RegisterPercent);
         Assert.True(control.RegisterManual);
-        Assert.Contains("Schnellstart", Warning(backend));
+        Assert.Contains("Fast Startup", Warning(backend));
         Assert.True(File.Exists(foreign)); // dead-process markers stay until the next boot
     }
 
@@ -332,7 +332,7 @@ public sealed class WindowsLhmRestoreMarkerTests : IDisposable
         backend.RestoreDefaults();             // SetDefault ignored → 100 % fallback, unverified save
         int setDefaults = control.SetDefaultCalls;
 
-        Assert.Throws<NotSupportedException>(() => backend.SetMode(OnlyFan(backend), FanMode.Auto));
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(OnlyFan(backend), FanMode.Auto));
 
         Assert.Equal(setDefaults, control.SetDefaultCalls);
         Assert.Equal(100f, control.RegisterPercent);
@@ -541,6 +541,38 @@ public sealed class WindowsLhmRestoreMarkerTests : IDisposable
     }
 
     [Fact]
+    public void AtSystemShutdown_AChannelWhoseLastHandBackFailed_StaysAtFullSpeed()
+    {
+        var control = new FakeLhmControl { IgnoreSetDefault = true };
+        var (lhm, _) = OneFan(control);
+        using var backend = new WindowsLhmBackend(lhm, Marker());
+        var id = OnlyFan(backend);
+        backend.SetPwm(id, 51);
+        backend.RestoreDefaults(); // SetDefault ignored → 100 % until the next write
+
+        backend.SystemShuttingDown();
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
+
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+    }
+
+    [Fact]
+    public void UntrustedMode_AtSystemShutdown_StillEndsAtFullSpeed()
+    {
+        WriteForeignMarker(100, 1, "2174");
+        var (lhm, control) = OneFan(FakeLhmControl.LeftManualByCrashedPredecessor(20f));
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(OnlyFan(backend), 50);
+
+        backend.SystemShuttingDown();
+        backend.Dispose();
+
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+    }
+
+    [Fact]
     public void WithoutMarker_RestoreAfterAWrite_ReturnsToThePredecessorsManualValue()
     {
         // The W3 bug the marker exists for: LHM saved the predecessor's 20 % as the "default", and the verification passes.
@@ -564,17 +596,17 @@ public sealed class WindowsLhmRestoreMarkerTests : IDisposable
         using var backend = new WindowsLhmBackend(lhm, Marker());
         var id = OnlyFan(backend);
 
-        Assert.Throws<NotSupportedException>(() => backend.SetMode(id, FanMode.Auto));
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
         Assert.Equal(1, control.SetSoftwareCalls);
         Assert.Equal(100f, control.RegisterPercent);
 
         // The loop asks every tick: no further write while the fan is already at our 100 %.
-        Assert.Throws<NotSupportedException>(() => backend.SetMode(id, FanMode.Auto));
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
         Assert.Equal(1, control.SetSoftwareCalls);
 
         // After a curve drove it lower, the hand-back writes 100 % again.
         backend.SetPwm(id, 60);
-        Assert.Throws<NotSupportedException>(() => backend.SetMode(id, FanMode.Auto));
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
         Assert.Equal(100f, control.RegisterPercent);
         Assert.Equal(0, control.SetDefaultCalls);
     }
@@ -619,7 +651,7 @@ public sealed class WindowsLhmRestoreMarkerTests : IDisposable
         string combined = Warning(backend)!;
         Assert.StartsWith(gpuWarning, combined);
         Assert.Contains(_dir, combined);
-        Assert.Contains("alle LinFan-Prozesse beenden", combined); // deleting a live process marker is unsafe
+        Assert.Contains("stop the LinFan service and every other LinFan process", combined); // deleting a live process marker is unsafe
     }
 
     [Theory]
@@ -631,5 +663,496 @@ public sealed class WindowsLhmRestoreMarkerTests : IDisposable
     public void MarkerNames_AreParsedStrictly(string name, bool valid)
     {
         Assert.Equal(valid, LhmRestoreMarker.TryParseName(name, out _, out _));
+    }
+
+    // --- Held channels (water pump) --------------------------------------------
+
+    private static (FakeLhmComputer Lhm, FakeLhmControl Pump, FakeLhmControl Other) PumpAndFan(FakeLhmControl? pump = null)
+    {
+        pump ??= new FakeLhmControl();
+        var other = new FakeLhmControl();
+        var lhm = new FakeLhmComputer();
+        lhm.Add(FakeLhmSensor.Controllable("io/control/1", "Fan Control #1", "SuperIO", pump));
+        lhm.Add(FakeLhmSensor.Controllable("io/control/2", "Fan Control #2", "SuperIO", other));
+        return (lhm, pump, other);
+    }
+
+    [Fact]
+    public void AHeldChannel_IsNotHandedBack_ByRestoreOrDispose_AndKeepsTheMarkerClean_AndLhmOpen()
+    {
+        var (lhm, pump, other) = PumpAndFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/1"), 255);
+        backend.SetPwm(new FanId("io/control/2"), 40);
+
+        backend.RestoreDefaults();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.Equal(LhmControlMode.Software, pump.Mode);
+        Assert.Equal(100f, pump.SoftwareValue);
+        Assert.Equal(LhmControlMode.Default, other.Mode); // the others are restored as before
+
+        backend.Dispose();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.True(pump.RegisterManual);
+        Assert.Equal(100f, pump.RegisterPercent);          // Close() would have written the saved state back
+        Assert.False(lhm.Disposed);
+        Assert.False(File.Exists(OwnMarker));              // verified for the rest: the marker is not kept for the pump
+    }
+
+    [Fact]
+    public void AHeldChannelThisInstanceNeverWrote_IsNotTouched_ByRestoreOrDispose()
+    {
+        var (lhm, pump, other) = PumpAndFan(FakeLhmControl.LeftManualByCrashedPredecessor(100f));
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/2"), 40);
+
+        backend.RestoreDefaults();
+        backend.Dispose();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.Equal(0, pump.SetSoftwareCalls);
+        Assert.True(pump.RegisterManual);
+        Assert.Equal(100f, pump.RegisterPercent);
+        Assert.Equal(LhmControlMode.Default, other.Mode);
+        Assert.True(lhm.Disposed); // no held channel was written: nothing for Close() to undo
+    }
+
+    [Fact]
+    public void AHeldChannel_AfterACrashedPredecessor_GoesToFullSpeed_AndTheMarkerStaysForTheRest()
+    {
+        WriteForeignMarker(100, 1, "2174"); // a crashed predecessor of this boot
+        var (lhm, pump, other) = PumpAndFan(FakeLhmControl.LeftManualByCrashedPredecessor(20f));
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/1"), 100); // the caller put the pump somewhere below full speed
+        backend.SetPwm(new FanId("io/control/2"), 40);
+
+        backend.Dispose();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.Equal(100f, pump.RegisterPercent);
+        Assert.True(pump.RegisterManual);
+        Assert.Equal(100f, other.RegisterPercent); // untrusted: 100 % for every channel, as before
+        Assert.True(File.Exists(OwnMarker));       // untrusted: the marker stays
+        Assert.False(lhm.Disposed);
+    }
+
+    [Fact]
+    public void ReleasingTheHeldSet_RestoresTheChannelLikeAnyOther()
+    {
+        var (lhm, pump, _) = PumpAndFan();
+        using var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/1"), 255);
+        backend.SetHeldChannels(new HashSet<string>());
+
+        backend.RestoreDefaults();
+
+        Assert.Equal(LhmControlMode.Default, pump.Mode);
+    }
+
+    [Fact]
+    public void AHeldChannelNeverWritten_AfterACrashedPredecessor_GoesToFullSpeed()
+    {
+        WriteForeignMarker(100, 1, "2174"); // a crashed predecessor of this boot
+        var (lhm, pump, _) = PumpAndFan(FakeLhmControl.LeftManualByCrashedPredecessor(20f));
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/2"), 40); // the guard's write to the pump never came
+
+        backend.RestoreDefaults();
+        backend.Dispose();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.True(pump.RegisterManual);
+        Assert.Equal(100f, pump.RegisterPercent); // manual 100 %, not firmware auto
+        Assert.False(lhm.Disposed);               // the pump holds a software value now: no Close() over it
+        Assert.True(File.Exists(OwnMarker));
+    }
+
+    [Fact]
+    public void AForeignMarkerThatAppearsDuringTheRestore_PutsAHeldPumpOnFullSpeed_InTheSecondPass()
+    {
+        var marker = Marker();
+        var (lhm, pump, other) = PumpAndFan();
+        using var backend = new WindowsLhmBackend(lhm, marker);
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/1"), 100); // trusted so far: the pump holds about 39 %
+        backend.SetPwm(new FanId("io/control/2"), 40);
+        // An elevated process starts writing right after the first restore pass: a marker shows up.
+        marker.OnScan = () =>
+        {
+            marker.OnScan = null;
+            _alive.Add((100, 1));
+            WriteForeignMarker(100, 1, "2174");
+        };
+
+        backend.RestoreDefaults();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.Equal(100f, pump.RegisterPercent);
+        Assert.True(pump.RegisterManual);
+        Assert.Equal(100f, other.RegisterPercent); // second pass: untrusted, 100 % for every channel
+    }
+
+    [Fact]
+    public void Dispose_ClosesLhm_OnceTheHeldSetIsEmptied()
+    {
+        var (lhm, pump, _) = PumpAndFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+        backend.SetPwm(new FanId("io/control/1"), 255);
+        backend.SetHeldChannels(new HashSet<string>()); // no pump any more
+
+        backend.Dispose();
+
+        Assert.Equal(LhmControlMode.Default, pump.Mode); // restored like any other channel
+        Assert.True(lhm.Disposed);
+        Assert.False(File.Exists(OwnMarker));
+    }
+
+    [Fact]
+    public void AHeldChannel_ThatEarlierFellBackToFullSpeed_StaysThere()
+    {
+        var pump = new FakeLhmControl { ThrowOnSetDefault = true };
+        var (lhm, _, _) = PumpAndFan(pump);
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(new FanId("io/control/1"), 100);
+        backend.RestoreDefaults(); // SetDefault throws: the 100 % fallback, remembered until the next write
+        backend.SetHeldChannels(new HashSet<string> { "io/control/1" });
+
+        backend.RestoreDefaults();
+        backend.Dispose();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.Equal(100f, pump.RegisterPercent);
+        Assert.True(pump.RegisterManual);
+        Assert.False(lhm.Disposed);
+    }
+
+    // --- Chips whose hand-back LHM 0.9.6 gets wrong (NCT6683D/6686D/6687D) -------------------------
+
+    private const string NctFan = "/lpc/nct6687d/0/control/1";
+
+    private static (FakeLhmComputer Lhm, FakeLhmControl Control) OneNctFan()
+    {
+        var control = new FakeLhmControl { Nct668xRestoreBug = true };
+        var lhm = new FakeLhmComputer();
+        lhm.Add(FakeLhmSensor.Controllable(NctFan, "Fan #1", "Nuvoton NCT6687D", control));
+        return (lhm, control);
+    }
+
+    [Fact]
+    public void TheFakesNct668xBug_LeavesAFanManual_WhenSetDefaultHandsItBack()
+    {
+        // What the workaround is for, on a channel it does not recognise: LHM's flag reads Default, the register stays manual.
+        var control = new FakeLhmControl { Nct668xRestoreBug = true };
+        var (lhm, _) = OneFan(control);
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(OnlyFan(backend), 128);
+
+        backend.RestoreDefaults();
+
+        Assert.Equal(LhmControlMode.Default, control.Mode);
+        Assert.True(control.RegisterManual);
+        Assert.Equal(0f, control.RegisterPercent); // the PWM command saved at the first write
+    }
+
+    [Fact]
+    public void AnAffectedChip_HandsAWrittenFanBack_AtFullSpeed_WithoutSetDefault()
+    {
+        var (lhm, control) = OneNctFan();
+        using var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(OnlyFan(backend), 50);
+
+        backend.RestoreDefaults();
+        backend.RestoreDefaults();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+    }
+
+    [Theory]
+    [InlineData(FanMode.Manual)]
+    [InlineData(null)] // SetPwm
+    public void AnAffectedChip_CleanDispose_EndsAtFullSpeed_DeletesTheMarker_AndLeavesLhmOpen(FanMode? write)
+    {
+        var (lhm, control) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        if (write is { } mode)
+            backend.SetMode(OnlyFan(backend), mode);
+        else
+            backend.SetPwm(OnlyFan(backend), 50);
+
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+        Assert.False(lhm.Disposed);            // Close() would run the faulty restore over the 100 %
+        Assert.False(File.Exists(OwnMarker));  // a successor's saved "default" there is the 100 %
+    }
+
+    [Fact]
+    public void AnAffectedChip_WithoutTheMarkerFeature_AlsoLeavesLhmOpen()
+    {
+        var (lhm, control) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm);
+        backend.SetPwm(OnlyFan(backend), 50);
+
+        backend.Dispose();
+
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+        Assert.False(lhm.Disposed);
+    }
+
+    [Fact]
+    public void AnAffectedChip_WhoseFullSpeedWriteFails_KeepsTheMarker()
+    {
+        var (lhm, control) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(OnlyFan(backend), 50);
+        control.ThrowOnSetSoftware = true;
+
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.True(File.Exists(OwnMarker)); // state unknown: the next start in this boot stays on 100 %
+        Assert.False(lhm.Disposed);
+    }
+
+    [Fact]
+    public void AnAffectedChip_CountsAFirstWriteThatThrew_AsWritten()
+    {
+        // LHM may have saved the register state before the write failed: SetDefault() and Close() are off from then on.
+        var (lhm, control) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        var id = OnlyFan(backend);
+        control.ThrowOnSetSoftware = true;
+        Assert.Throws<InvalidOperationException>(() => backend.SetPwm(id, 50));
+        control.ThrowOnSetSoftware = false;
+
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+        Assert.False(lhm.Disposed);
+    }
+
+    [Fact]
+    public void AnAffectedChip_AfterACrashedPredecessor_EndsAtFullSpeed_AndKeepsTheMarkers()
+    {
+        string foreign = WriteForeignMarker(100, 1, "2174");
+        var (lhm, control) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(OnlyFan(backend), 50);
+
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+        Assert.False(lhm.Disposed);
+        Assert.True(File.Exists(OwnMarker));
+        Assert.True(File.Exists(foreign));
+    }
+
+    [Fact]
+    public void AnAffectedChip_LeavesAFanItNeverWrote_OnFirmwareAuto()
+    {
+        var (lhm, control) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+
+        backend.RestoreDefaults();
+        backend.SetMode(OnlyFan(backend), FanMode.Auto);
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetSoftwareCalls);
+        Assert.False(control.RegisterManual);
+        Assert.True(lhm.Disposed);
+    }
+
+    [Fact]
+    public void AnAffectedChip_SetModeAuto_AfterAWrite_KeepsFullSpeed_AndReportsNoAutoMode()
+    {
+        var (lhm, control) = OneNctFan();
+        using var backend = new WindowsLhmBackend(lhm, Marker());
+        var id = OnlyFan(backend);
+        backend.SetPwm(id, 50);
+
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
+        Assert.Equal(100f, control.RegisterPercent);
+        int writes = control.SetSoftwareCalls;
+
+        // The loop asks every tick: no further write while the fan is already at 100 %.
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
+        Assert.Equal(writes, control.SetSoftwareCalls);
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.Equal(FanMode.Manual, backend.GetMode(id));
+    }
+
+    [Fact]
+    public void AnAffectedChip_SetModeAuto_WritesFullSpeed_EvenWhenLhmsGettersThrow()
+    {
+        var (lhm, control) = OneNctFan();
+        using var backend = new WindowsLhmBackend(lhm, Marker());
+        var id = OnlyFan(backend);
+        backend.SetPwm(id, 50);
+        control.ThrowOnRead = true;
+
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(id, FanMode.Auto));
+        Assert.Equal(100f, control.RegisterPercent);
+        Assert.Equal(0, control.SetDefaultCalls);
+    }
+
+    [Fact]
+    public void AnAffectedChannel_ThatARescanAdded_IsHandedBackAtFullSpeed()
+    {
+        var (lhm, other) = OneFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        var control = new FakeLhmControl { Nct668xRestoreBug = true };
+        lhm.Add(FakeLhmSensor.Controllable(NctFan, "Fan #1", "Nuvoton NCT6687D", control));
+        Assert.NotNull(backend.Rescan());
+        backend.SetPwm(new FanId(NctFan), 50);
+        backend.SetPwm(new FanId("io/control/1"), 50);
+
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.True(control.RegisterManual);
+        Assert.Equal(100f, control.RegisterPercent);
+        Assert.Equal(LhmControlMode.Default, other.Mode); // the unaffected chip is handed back as before
+        Assert.False(other.RegisterManual);
+        Assert.False(lhm.Disposed);
+    }
+
+    [Fact]
+    public void AHeldPumpOnAnAffectedChip_KeepsItsValue_AndOnceReleased_GoesToFullSpeed()
+    {
+        var (lhm, pump) = OneNctFan();
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        var id = OnlyFan(backend);
+        backend.SetHeldChannels(new HashSet<string> { NctFan });
+        backend.SetPwm(id, 128);
+
+        backend.RestoreDefaults();
+        Assert.Equal(WindowsLhmBackend.ToPercent(128, LhmHardwareType.SuperIO), pump.RegisterPercent); // held: keeps its software value
+
+        backend.SetHeldChannels(new HashSet<string>());
+        backend.Dispose();
+
+        Assert.Equal(0, pump.SetDefaultCalls);
+        Assert.True(pump.RegisterManual);
+        Assert.Equal(100f, pump.RegisterPercent);
+        Assert.False(lhm.Disposed);
+    }
+
+    // --- USB fan controllers without an automatic mode, and controls LinFan does not drive ----------
+
+    private const string UsbFan = "/usbhid/1e71/2007/0/control/0";
+
+    private static (FakeLhmComputer Lhm, FakeLhmControl Usb, FakeLhmControl SuperIo) UsbAndSuperIoFan(FakeLhmControl usb)
+    {
+        var superIo = new FakeLhmControl();
+        var lhm = new FakeLhmComputer();
+        lhm.Add(FakeLhmSensor.Controllable(UsbFan, "GRID Fan #1", "NZXT GRID+ V3", usb, LhmHardwareType.Other));
+        lhm.Add(FakeLhmSensor.Controllable("io/control/2", "Fan Control #2", "SuperIO", superIo));
+        return (lhm, usb, superIo);
+    }
+
+    private static FakeLhmControl LeftLowByCrashedPredecessor() =>
+        new(FakeLhmControl.LeftManualByCrashedPredecessor(20f).Register) { FixedDefaultPercent = 40f };
+
+    [Fact]
+    public void AUsbControllerNeverWritten_AfterACrashedPredecessor_GoesToFullSpeed()
+    {
+        WriteForeignMarker(100, 1, "2174"); // a crashed predecessor of this boot may have left it low
+        var (lhm, usb, _) = UsbAndSuperIoFan(LeftLowByCrashedPredecessor());
+        var backend = new WindowsLhmBackend(lhm, Marker());
+
+        backend.RestoreDefaults();
+
+        Assert.Equal(0, usb.SetDefaultCalls);
+        Assert.True(usb.RegisterManual);
+        Assert.Equal(100f, usb.RegisterPercent);
+        Assert.Throws<KeptAtFullSpeedException>(() => backend.SetMode(new FanId(UsbFan), FanMode.Auto));
+
+        backend.Dispose();
+        Assert.Equal(100f, usb.RegisterPercent);
+        Assert.False(lhm.Disposed);
+    }
+
+    [Fact]
+    public void AForeignMarkerThatAppearsDuringTheRestore_PutsANeverWrittenUsbControllerOnFullSpeed_InTheSecondPass()
+    {
+        var marker = Marker();
+        var (lhm, usb, superIo) = UsbAndSuperIoFan(LeftLowByCrashedPredecessor());
+        using var backend = new WindowsLhmBackend(lhm, marker);
+        backend.SetPwm(new FanId("io/control/2"), 40);
+        marker.OnScan = () =>
+        {
+            marker.OnScan = null;
+            _alive.Add((100, 1));
+            WriteForeignMarker(100, 1, "2174");
+        };
+
+        backend.RestoreDefaults();
+
+        Assert.Equal(0, usb.SetDefaultCalls);
+        Assert.Equal(100f, usb.RegisterPercent); // first pass left it alone, the second one is untrusted
+        Assert.Equal(100f, superIo.RegisterPercent);
+    }
+
+    [Fact]
+    public void AUsbControllerInLhmsList_KeepsLhmOpen_InAReadOnlyProcess_WithMarker()
+    {
+        var (lhm, usb, _) = UsbAndSuperIoFan(new FakeLhmControl { FixedDefaultPercent = 40f });
+        var backend = new WindowsLhmBackend(lhm, Marker());
+
+        backend.Dispose();
+
+        Assert.Equal(0, usb.SetDefaultCalls);
+        Assert.False(lhm.Disposed);
+        Assert.False(File.Exists(OwnMarker)); // never armed: no marker either
+    }
+
+    [Fact]
+    public void AUsbControllerNeverWritten_DoesNotKeepTheMarker_ButKeepsLhmOpen()
+    {
+        var (lhm, usb, _) = UsbAndSuperIoFan(new FakeLhmControl { FixedDefaultPercent = 40f });
+        var backend = new WindowsLhmBackend(lhm, Marker());
+        backend.SetPwm(new FanId("io/control/2"), 40);
+
+        backend.Dispose();
+
+        Assert.Equal(0, usb.SetDefaultCalls);
+        Assert.False(File.Exists(OwnMarker)); // left as it was counts as a clean hand-back
+        Assert.False(lhm.Disposed);           // the controller's own Close() may write its fans
+    }
+
+    [Theory]
+    [InlineData(true, "AMD Radeon RX 6600 XT")]
+    [InlineData(false, "ARCTIC Fan Controller")]
+    public void AControlLinFanDoesNotDrive_IsNotTouched_ByTheUntrustedRestore(bool amdGpu, string hardware)
+    {
+        WriteForeignMarker(100, 1, "2174");
+        var control = new FakeLhmControl { FixedDefaultPercent = 30f };
+        var lhm = new FakeLhmComputer();
+        lhm.Add(FakeLhmSensor.Controllable("/x/0/control/0", "Fan", hardware, control,
+            amdGpu ? LhmHardwareType.GpuAmd : LhmHardwareType.Other));
+        var backend = new WindowsLhmBackend(lhm, Marker());
+
+        backend.RestoreDefaults();
+        backend.Dispose();
+
+        Assert.Equal(0, control.SetDefaultCalls);
+        Assert.Equal(0, control.SetSoftwareCalls);
     }
 }

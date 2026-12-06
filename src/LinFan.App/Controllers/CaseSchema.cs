@@ -8,7 +8,7 @@ namespace LinFan.App.Controllers;
 
 /// <summary>
 /// The case schema shared by Settings › Airflow and the position dialog, one layout per <see cref="CaseType"/>: a tower
-/// as a side view on a 4×6 grid (top and bottom edge, front and rear, a side column, the component stack), a server as a
+/// as a side view on a 4×7 grid (top and bottom edge, front and rear, a side column, the component stack), a server as a
 /// top view (front | fan wall | components | rear), a laptop as a top view of its base (rear and side vents, the CPU and
 /// GPU blowers, the keyboard, the underside), an open bench as the components alone. Below sits a tray for „Ohne
 /// Position" / „Sonstige" and, while a fan has a position the type lacks, „Nicht im Schema". Every edge is <b>one</b>
@@ -25,30 +25,32 @@ public static class CaseSchema
 
     // The keys are the mounts (ZoneOf) - for a tower also the conventional direction of each edge. The cells refer to the
     // grids in Controls/CaseSchemaView.axaml, one per case type - keep both in step.
-    // Tower: 4 × 6 (columns 20/15/45/20, rows 14/18/18/18/18/14).
+    // Tower: 4 × 7 (columns 20/15/45/20, rows 12/15/15/15/15/15/13).
     private static readonly Slot[] TowerSlots =
     [
         new(FanLocation.CaseTopExhaust, 0, 0, 1, 4, Flat: true),
-        new(FanLocation.CaseFrontIntake, 1, 0, 4, 1, Flat: false),
-        new(FanLocation.CaseSideIntake, 1, 1, 4, 1, Flat: false),
+        new(FanLocation.CaseFrontIntake, 1, 0, 5, 1, Flat: false),
+        new(FanLocation.CaseSideIntake, 1, 1, 5, 1, Flat: false),
         new(FanLocation.CpuCooler, 1, 2, 1, 1, Flat: true),
+        new(FanLocation.Motherboard, 2, 2, 1, 1, Flat: true),
+        new(FanLocation.GpuCooler, 3, 2, 1, 1, Flat: true),
+        new(FanLocation.Radiator, 4, 2, 1, 1, Flat: true),
+        new(FanLocation.Psu, 5, 2, 1, 1, Flat: true),
+        new(FanLocation.CaseRearExhaust, 1, 3, 5, 1, Flat: false),
+        new(FanLocation.CaseBottomIntake, 6, 0, 1, 4, Flat: true),
+    ];
+
+    // Server, top view: 4 × 5 (columns 19/17/45/19, rows even) - air from the front (left) to the rear (right).
+    private static readonly Slot[] ServerSlots =
+    [
+        new(FanLocation.CaseFrontIntake, 0, 0, 5, 1, Flat: false),
+        new(FanLocation.FanWall, 0, 1, 5, 1, Flat: false),
+        new(FanLocation.CpuCooler, 0, 2, 1, 1, Flat: true),
+        new(FanLocation.Motherboard, 1, 2, 1, 1, Flat: true),
         new(FanLocation.GpuCooler, 2, 2, 1, 1, Flat: true),
         new(FanLocation.Radiator, 3, 2, 1, 1, Flat: true),
         new(FanLocation.Psu, 4, 2, 1, 1, Flat: true),
-        new(FanLocation.CaseRearExhaust, 1, 3, 4, 1, Flat: false),
-        new(FanLocation.CaseBottomIntake, 5, 0, 1, 4, Flat: true),
-    ];
-
-    // Server, top view: 4 × 4 (columns 19/17/45/19, rows even) - air from the front (left) to the rear (right).
-    private static readonly Slot[] ServerSlots =
-    [
-        new(FanLocation.CaseFrontIntake, 0, 0, 4, 1, Flat: false),
-        new(FanLocation.FanWall, 0, 1, 4, 1, Flat: false),
-        new(FanLocation.CpuCooler, 0, 2, 1, 1, Flat: true),
-        new(FanLocation.GpuCooler, 1, 2, 1, 1, Flat: true),
-        new(FanLocation.Radiator, 2, 2, 1, 1, Flat: true),
-        new(FanLocation.Psu, 3, 2, 1, 1, Flat: true),
-        new(FanLocation.CaseRearExhaust, 0, 3, 4, 1, Flat: false),
+        new(FanLocation.CaseRearExhaust, 0, 3, 5, 1, Flat: false),
     ];
 
     // Laptop, top view of the base with the hinge at the top: 3 × 4 (columns 16/42/42, rows 16/30/26/28) - the rear vent
@@ -63,13 +65,14 @@ public static class CaseSchema
         new(FanLocation.CaseBottomIntake, 3, 0, 1, 3, Flat: true),
     ];
 
-    // Open bench: 2 × 2, the components only.
+    // Open bench: 2 × 3, the components only - the PSU across the bottom.
     private static readonly Slot[] OpenSlots =
     [
         new(FanLocation.CpuCooler, 0, 0, 1, 1, Flat: true),
         new(FanLocation.GpuCooler, 0, 1, 1, 1, Flat: true),
         new(FanLocation.Radiator, 1, 0, 1, 1, Flat: true),
-        new(FanLocation.Psu, 1, 1, 1, 1, Flat: true),
+        new(FanLocation.Motherboard, 1, 1, 1, 1, Flat: true),
+        new(FanLocation.Psu, 2, 0, 1, 2, Flat: true),
     ];
 
     private static Slot[] SlotsOf(CaseType caseType) => caseType switch
@@ -82,8 +85,15 @@ public static class CaseSchema
 
     private static readonly FanLocation[] TraySlots = [FanLocation.Unspecified, FanLocation.Other];
 
-    /// <summary>The zones (their keys) of a case type in the order the arrow keys walk them: the grid, then the tray.</summary>
-    public static IReadOnlyList<FanLocation> PickOrder(CaseType caseType) => [.. SlotsOf(caseType).Select(s => s.Key), .. TraySlots];
+    // „Nicht angeschlossen" is no place in the case: its zone joins the tray only to pick it, or while a fan sits there.
+    private static readonly FanLocation[] TraySlotsWithNotConnected = [.. TraySlots, FanLocation.NotConnected];
+
+    /// <summary>
+    /// The zones (their keys) of a case type in the order the arrow keys walk them: the grid, then the tray - as a picking
+    /// schema has them (with „Nicht angeschlossen").
+    /// </summary>
+    public static IReadOnlyList<FanLocation> PickOrder(CaseType caseType) =>
+        [.. SlotsOf(caseType).Select(s => s.Key), .. TraySlotsWithNotConnected];
 
     /// <summary>
     /// Whether a fan at <paramref name="loc"/> has a zone in the case type's schema (else „Nicht im Schema") - the App's
@@ -171,8 +181,10 @@ public static class CaseSchema
             FanLocation.GpuCooler => Localizer.Instance["FanDiagram.Gpu"],
             FanLocation.Radiator => Localizer.Instance["FanDiagram.Radiator"],
             FanLocation.Psu => Localizer.Instance["FanDiagram.Psu"],
+            FanLocation.Motherboard => Localizer.Instance["FanDiagram.Motherboard"],
             FanLocation.FanWall => Localizer.Instance["FanDiagram.FanWall"],
             FanLocation.Other => Localizer.Instance["FanDiagram.Other"],
+            FanLocation.NotConnected => Localizer.Instance["FanDiagram.NotConnected"],
             _ => Localizer.Instance["FanDiagram.Unspecified"],
         };
 
@@ -180,6 +192,8 @@ public static class CaseSchema
     {
         FanLocation.CpuCooler => "FanDiagram.LaptopCpu",
         FanLocation.GpuCooler => "FanDiagram.LaptopGpu",
+        // The assistant's „Beides": a laptop fan that is neither the CPU's nor the GPU's cools both.
+        FanLocation.Other => "FanDiagram.LaptopBoth",
         FanLocation.CaseTopIntake => "FanDiagram.LaptopTopIntake",
         FanLocation.CaseTopExhaust => "FanDiagram.LaptopTopExhaust",
         FanLocation.CaseBottomIntake => "FanDiagram.LaptopBottomIntake",
@@ -211,7 +225,7 @@ public static class CaseSchema
     }];
 
     /// <summary>The zone a fan at <paramref name="loc"/> shows up in.</summary>
-    public static FanLocation ZoneOf(FanLocation loc) => TraySlots.Contains(loc) ? loc : Mount(loc);
+    public static FanLocation ZoneOf(FanLocation loc) => TraySlotsWithNotConnected.Contains(loc) ? loc : Mount(loc);
 
     // ── Zones ──────────────────────────────────────────────────────────────
 
@@ -222,7 +236,9 @@ public static class CaseSchema
     /// <paramref name="selected"/> is the pick - that zone shows the picked direction and <paramref name="self"/> as a
     /// preview („bisher" when unchanged, else „neu"); self's old zone, if it is left, says „bisher hier".
     /// <paramref name="pick"/> makes the zones clickable (a click hands over the edge's usual direction) - all but „Nicht im
-    /// Schema", which is no position to pick.
+    /// Schema", which is no position to pick. „Nicht angeschlossen" joins the tray only with <paramref name="pick"/> (and
+    /// <paramref name="offerNotConnected"/>: the fan read no speed so far) or while a fan sits there - the airflow views
+    /// leave such fans out and so never show it.
     /// </summary>
     public static IReadOnlyList<CaseZone> Build(
         IReadOnlyList<CaseFan> fans,
@@ -231,14 +247,20 @@ public static class CaseSchema
         CaseFan? self = null,
         Action<FanLocation>? pick = null,
         string tagNew = "",
-        string tagUnchanged = "")
+        string tagUnchanged = "",
+        bool offerNotConnected = true)
     {
         Slot[] slots = SlotsOf(caseType);
-        var zones = new List<CaseZone>(slots.Length + TraySlots.Length + 1);
+        FanLocation[] traySlots = pick is not null && offerNotConnected || fans.Any(f => AirflowTuneService.IsNotConnected(f.Location))
+            || self is { } own && AirflowTuneService.IsNotConnected(own.Location)
+            || selected is { } chosen && AirflowTuneService.IsNotConnected(chosen)
+            ? TraySlotsWithNotConnected
+            : TraySlots;
+        var zones = new List<CaseZone>(slots.Length + traySlots.Length + 1);
         foreach (Slot slot in slots)
             zones.Add(Zone(slot.Key, slot.Usual ?? slot.Key, slot.Row, slot.Column, slot.RowSpan, slot.ColumnSpan, slot.Flat, tray: false));
-        for (int i = 0; i < TraySlots.Length; i++)
-            zones.Add(Zone(TraySlots[i], TraySlots[i], 0, i, 1, 1, flat: true, tray: true));
+        for (int i = 0; i < traySlots.Length; i++)
+            zones.Add(Zone(traySlots[i], traySlots[i], 0, i, 1, 1, flat: true, tray: true));
         if (fans.Any(Outside) || self is { } me && (Outside(me) || selected is { } s && !IsInSchema(s, caseType)))
             zones.Add(OutsideZone());
 
@@ -305,7 +327,7 @@ public static class CaseSchema
             return new CaseZone
             {
                 Key = FanLocation.Unspecified,
-                Column = TraySlots.Length,
+                Column = traySlots.Length,
                 IsFlat = true,
                 IsTray = true,
                 IsOutside = true,

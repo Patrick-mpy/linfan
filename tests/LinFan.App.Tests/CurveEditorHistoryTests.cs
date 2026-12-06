@@ -102,7 +102,7 @@ public sealed class CurveEditorHistoryTests
     private static void Settle(CurveEditorController ctrl, ManualClock clock, AppConfig daemonConfig)
     {
         clock.AdvanceMs(1000);
-        ctrl.UpdateLive(Snapshot(daemonConfig));
+        ctrl.UpdateLive(Snapshot(daemonConfig), fresh: true);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class CurveEditorHistoryTests
         var (ctrl, clock, _) = Editor(OneProfile());
 
         clock.AdvanceMs(1000);
-        ctrl.UpdateLive(Snapshot(OneProfile(), temp: 77));
+        ctrl.UpdateLive(Snapshot(OneProfile(), temp: 77), fresh: true);
 
         Assert.False(ctrl.UndoCommand.CanExecute(null));
     }
@@ -163,7 +163,7 @@ public sealed class CurveEditorHistoryTests
         fan.Name = "Vorher"; // a step from before the calibration (its snapshot still says MinPwm 40)
         clock.AdvanceMs(1000);
         AppConfig calibrated = WithMinPwm(OneProfile(), 96);
-        ctrl.UpdateLive(Snapshot(calibrated)); // the daemon calibrated: MinPwm 40 → 96
+        ctrl.UpdateLive(Snapshot(calibrated), fresh: true); // the daemon calibrated: MinPwm 40 → 96
         Assert.Equal(96, fan.MinPwm);
         clock.AdvanceMs(1000);
         ctrl.Curves.Single().Name = "Danach";
@@ -199,7 +199,7 @@ public sealed class CurveEditorHistoryTests
         {
             Fans = OneProfile().Fans.Select(f => f with { Calibration = calibration }).ToList(),
         };
-        ctrl.UpdateLive(Snapshot(calibrated));
+        ctrl.UpdateLive(Snapshot(calibrated), fresh: true);
         Assert.Equal(4200, fan.MaxRpm);
         Assert.Equal("Geändert: 1 Kurve", ctrl.DirtySummary); // the curve edit only, no „Lüfter"
 
@@ -225,7 +225,7 @@ public sealed class CurveEditorHistoryTests
         ctrl.Curves.Single().Name = "Leise";
         clock.AdvanceMs(1000);
 
-        ctrl.UpdateLive(Snapshot(WithMinPwm(OneProfile(), 96))); // the daemon calibrated: 40 → 96
+        ctrl.UpdateLive(Snapshot(WithMinPwm(OneProfile(), 96)), fresh: true); // the daemon calibrated: 40 → 96
 
         ctrl.RevertCommand.Execute(null);
         Assert.Equal(96, fan.MinPwm);
@@ -252,7 +252,7 @@ public sealed class CurveEditorHistoryTests
         ctrl.SaveCommand.Execute(null);
         clock.AdvanceMs(1000);
 
-        ctrl.UpdateLive(Snapshot(WithMinPwm(OneProfile(), 80)));
+        ctrl.UpdateLive(Snapshot(WithMinPwm(OneProfile(), 80)), fresh: true);
         ctrl.UndoCommand.Execute(null);
 
         Assert.Equal(40, fan.MinPwm);
@@ -269,7 +269,7 @@ public sealed class CurveEditorHistoryTests
         fan.MaxPwm = 200;
         clock.AdvanceMs(1000);
 
-        ctrl.UpdateLive(Snapshot(WithMinPwm(OneProfile(), 96)));
+        ctrl.UpdateLive(Snapshot(WithMinPwm(OneProfile(), 96)), fresh: true);
 
         Assert.Equal(96, fan.MinPwm);
         Assert.Equal(200, fan.MaxPwm);

@@ -64,7 +64,7 @@ public class HardwareChangeDialogSmokeTests
             () => { },
             () => false,
             id => id == fan.FanId ? fan : null);
-        controller.Apply(snapshot);
+        controller.Apply(snapshot, fresh: true);
         var dialog = new HardwareChangeDialog(controller);
         dialog.Show();
         Dispatcher.UIThread.RunJobs();
@@ -184,7 +184,7 @@ public class HardwareChangeDialogSmokeTests
     {
         var (dialog, controller, _) = ShowDialog(Reporting(GpuReplaced));
 
-        controller.Apply(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable));
+        controller.Apply(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable), fresh: true);
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(Named<Border>(dialog, "OfflineNote").IsEffectivelyVisible);
@@ -209,15 +209,15 @@ public class HardwareChangeDialogSmokeTests
         {
             Calibration = new CalibrationStatus("hwmon0/pwm1", CalibrationPhase.Measuring, 100, 900, Running: true, Done: false,
                 StartPwm: null, FailReason: null),
-        });
+        }, fresh: true);
         Dispatcher.UIThread.RunJobs();
 
         Assert.False(setUpAsNew.IsEffectivelyEnabled);
         Assert.True(ToolTip.GetShowOnDisabled(setUpAsNew));
-        Assert.Equal("Gesperrt - gerade läuft eine Kalibrierung, Identifikation oder Tacho-Kopplung.", ToolTip.GetTip(setUpAsNew));
+        Assert.Equal("Gesperrt, weil gerade eine Kalibrierung, Identifizierung oder Tacho-Kopplung läuft.", ToolTip.GetTip(setUpAsNew));
         Assert.True(Named<Button>(dialog, "AcceptButton").IsEffectivelyEnabled);
 
-        controller.Apply(reporting);
+        controller.Apply(reporting, fresh: true);
         Dispatcher.UIThread.RunJobs();
         Assert.True(setUpAsNew.IsEffectivelyEnabled);
         dialog.Close();
@@ -230,7 +230,7 @@ public class HardwareChangeDialogSmokeTests
         bool closed = false;
         dialog.Closed += (_, _) => closed = true;
 
-        controller.Apply(Reporting());
+        controller.Apply(Reporting(), fresh: true);
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(closed);
@@ -242,7 +242,7 @@ public class HardwareChangeDialogSmokeTests
     {
         var monitor = new FakeLiveMonitor(snapshot);
         var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady && ctrl.Connected);
         return (ctrl, monitor, window);
@@ -270,7 +270,7 @@ public class HardwareChangeDialogSmokeTests
             monitor.Current = MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable);
             UiTestHelpers.PumpUntil(() => changes.IsOffline && !recalibrate.IsEffectivelyEnabled);
             Assert.False(recalibrate.IsEffectivelyEnabled);
-            Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", ToolTip.GetTip(recalibrate));
+            Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", ToolTip.GetTip(recalibrate));
             Assert.Same(dialog, Assert.Single(window.OwnedWindows));
 
             monitor.Current = Reporting(); // back, and resolved
@@ -367,5 +367,27 @@ public class HardwareChangeDialogSmokeTests
             Assert.Null(opened.Cards.FirstOrDefault()); // and the dialog's card is gone with it
         }
         finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>Setting up a device anew would drop a pump's marking: its card says so above the buttons.</summary>
+    [AvaloniaFact]
+    public void APumpAmongTheEntries_GetsTheWarningBanner()
+    {
+        MonitorSnapshot plain = Reporting(GpuReplaced);
+        MonitorSnapshot pump = plain with
+        {
+            Config = plain.Config with { Fans = new[] { plain.Config.Fans[0] with { IsPump = true } } },
+        };
+
+        var (dialog, controller, _) = ShowDialog(pump);
+        Border warning = Named<Border>(Card(dialog, "Replaced:gpu"), "PumpWarning");
+        Assert.True(warning.IsEffectivelyVisible);
+        Assert.Contains("warning", warning.Classes);
+        Assert.StartsWith("Pumpe „CPU Fan“ verliert ohne ihren Eintrag den Pumpen-Schutz", warning.Find<TextBlock>().Single().Text);
+
+        controller.Apply(plain, fresh: true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(warning.IsEffectivelyVisible);
+        dialog.Close();
     }
 }

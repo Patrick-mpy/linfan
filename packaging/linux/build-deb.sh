@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Builds  linfan_<version>_amd64.deb  from a self-contained linux-x64 publish (no .NET runtime
-# required on the target). Needs: dotnet SDK + dpkg-deb (both present on the CI Debian image).
+# required on the target). Needs: dotnet SDK + dpkg-deb (both present on the CI SDK image).
 #
 #   packaging/linux/build-deb.sh <version> [out-dir]
 #
@@ -16,13 +16,8 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 PKG="$STAGE/pkg"
 
-echo "==> publish self-contained (Daemon + App) into /opt/linfan"
-mkdir -p "$PKG/opt/linfan"
-dotnet publish "$REPO/src/LinFan.Daemon" -c Release -r linux-x64 --self-contained \
-  -p:Version="$VERSION" -p:PublishSingleFile=true -o "$PKG/opt/linfan"
-dotnet publish "$REPO/src/LinFan.App" -c Release -r linux-x64 --self-contained \
-  -p:Version="$VERSION" -p:PublishSingleFile=true -o "$PKG/opt/linfan"
-# Native Debug-Symbole (falls vorhanden) raus - halten das Paket schlank.
+bash "$REPO/packaging/publish-bin.sh" "$PKG/opt/linfan" "$VERSION"
+# Debug symbols out - they keep the package slim.
 find "$PKG/opt/linfan" -name '*.pdb' -delete
 
 echo "==> assets (self-contained unit, GUI launcher, desktop entry, /usr/bin/linfan)"
@@ -44,5 +39,6 @@ done
 echo "==> dpkg-deb build"
 mkdir -p "$OUT"
 DEB="$OUT/linfan_${VERSION}_amd64.deb"
-dpkg-deb --root-owner-group --build "$PKG" "$DEB"
+# xz, not the zstd default of Ubuntu's dpkg (the CI image): the dpkg of Debian 10 and 11 cannot unpack zstd.
+dpkg-deb -Zxz --root-owner-group --build "$PKG" "$DEB"
 echo "built: $DEB"

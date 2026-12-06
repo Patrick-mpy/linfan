@@ -19,77 +19,81 @@ namespace LinFan.App;
 public partial class App : Application
 {
     private SettingsController? _appearance; // whose theme and accent are on screen (ApplyAppearance)
-    private ResourceDictionary? _accentOverride;
+    private readonly ResourceSlot _accentSlot = new(); // the accent override on screen (ApplyAppearance)
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        // After the themes' dictionaries, so its keys win - for good: only its content changes.
+        Resources.MergedDictionaries.Add(_accentSlot);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
-        // Before any window, in every lifetime (the headless UI tests too): windows carry the class of the theme they show.
+        // Before any window, in every lifetime (the headless UI tests too): windows carry the class of the theme they show,
+        // and on Windows a title bar in its variant.
         WindowThemeClasses.AttachAll();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // MVC: die View bekommt ihren Controller als DataContext.
+            // MVC: the view gets its controller as DataContext.
             var controller = new MainController();
             InstallErrorBarrier(controller);
 
-            // Persistierte Sprache, Theme und Akzent anwenden, bevor das Fenster zum ersten Mal zeichnet, und
-            // bei jeder späteren Änderung live nachziehen.
+            // The saved language, theme and accent apply before the window first draws; later changes follow - the
+            // appearance paced: re-theming every window takes some 20-40 ms once all views are built (headless, with
+            // the text laid out again), and a colour dragged through the picker asks for it on nearly every pointer
+            // move. Paced, the colour still follows live and the window stays usable.
             ApplyCulture(controller.Settings.Language);
             ApplyAppearance(controller.Settings);
-
-            // Must run before the first window: the class handler pulls the native title bar of every
-            // window opened afterwards onto the theme variant.
-            WindowFrameTheme.AttachAll();
+            var appearance = new PacedAction(() => ApplyAppearance(controller.Settings));
             controller.Settings.PropertyChanged += (_, e) =>
             {
                 // The own colour only matters while it is the chosen accent.
                 if (e.PropertyName is nameof(SettingsController.Theme) or nameof(SettingsController.Accent)
                     || e.PropertyName == nameof(SettingsController.AccentCustom) && controller.Settings.Accent == AccentChoice.Custom)
-                    ApplyAppearance(controller.Settings);
+                    appearance.Request();
                 else if (e.PropertyName == nameof(SettingsController.Language))
                     ApplyCulture(controller.Settings.Language);
             };
 
-            var window = new MainWindow { DataContext = controller };
-            desktop.MainWindow = window;
-            TrySetupTray(window);
+            // The window comes and goes with the tray; the app ends only through TryShutdown (Program: explicit shutdown).
+            var host = new MainWindowHost(controller, w => desktop.MainWindow = w, () => desktop.TryShutdown());
+            host.TrayAvailable = TrySetupTray(host);
 
-            // --minimized (Login-Autostart): mit Tray das Fenster direkt nach dem ersten Öffnen verstecken -
-            // das Lifetime ruft Show() nach dieser Methode selbst auf, ein früheres Hide() würde überschrieben.
-            // Ohne Tray-Backend wäre ein verstecktes Fenster unerreichbar → dann nur minimiert starten.
-            if (desktop.Args?.Contains("--minimized") == true)
+            // --minimized (the start at login): with a tray no window at all until one is asked for. Without a tray backend
+            // a window in the tray could not be reached again - then it only starts minimized.
+            if (desktop.Args?.Contains(IAutostart.MinimizedArg) == true && host.TrayAvailable)
             {
-                if (window.TrayAvailable)
-                {
-                    EventHandler? hideOnce = null;
-                    hideOnce = (_, _) =>
-                    {
-                        window.Opened -= hideOnce; // nur der Start - spätere Show() (Tray-Klick) nicht wieder verstecken
-                        window.Hide();
-                    };
-                    window.Opened += hideOnce;
-                }
-                else
-                {
+                host.StartInTray();
+            }
+            else
+            {
+                MainWindow window = host.GetOrCreate(); // the lifetime shows it after this method
+                if (desktop.Args?.Contains(IAutostart.MinimizedArg) == true)
                     window.WindowState = WindowState.Minimized;
-                }
             }
 
             // Further launches (desktop icon, start menu, autostart) do not start a second GUI - they
             // reach this instance instead, which shows itself, including back out of the tray.
-            Program.Instance?.ListenForActivation(() => Dispatcher.UIThread.Post(() => ShowWindow(window)));
+            Program.Instance?.ListenForActivation(() => Dispatcher.UIThread.Post(host.Show));
 
-            // Einmaliger, additiver Update-Check (GitHub-Release) - nach dem Fenster-Setup, best-effort/still.
+            // One update check (GitHub release), after the window setup - best effort and quiet.
             controller.BeginUpdateCheck();
 
-            // Beenden auf Wunsch des Systems (Abmelden/Herunterfahren, oder ein Setup, das die App über den
-            // Restart Manager schließt): erst das Fenster wirklich schließen lassen - ins Tray zu minimieren
-            // hieße hier, die Anfrage abzulehnen -, dann den Poll-Loop sauber stoppen.
-            desktop.ShutdownRequested += (_, _) =>
+            // First start of a new user: the start at login, where the installer used to set it up (Windows).
+            controller.ProgramSettings.SeedAutostart();
+
+            // Quitting - asked for by the host (Quit in the tray, or the window closed for good; it calls TryShutdown, which
+            // asks here first - never Shutdown(), which would skip this) or by the system (logoff, shutdown, or a setup
+            // closing the app through the Restart Manager): an open window really closes - going to the tray would refuse
+            // the system's request.
+            desktop.ShutdownRequested += (_, _) => host.PrepareForShutdown();
+            // Only once the app really ends - the lifetime may still refuse after asking: no appearance runs any more and
+            // the controllers wind down - the poll loop stops cleanly, an own colour still waiting for its rest is written.
+            desktop.Exit += (_, _) =>
             {
-                window.PrepareForShutdown();
+                appearance.Dispose();
                 controller.Dispose();
             };
         }
@@ -124,15 +128,15 @@ public partial class App : Application
     /// </summary>
     internal void ApplyAppearance(SettingsController settings)
     {
+        // Built in full before anything changes, so a tint that cannot be built leaves the app as it was, never without
+        // its theme. It starts from the themes' own resources, never from the tint on screen.
+        ResourceDictionary? accentOverride = AccentResources.Build(settings.Accent, settings.AccentCustom,
+            [.. Resources.MergedDictionaries.Where(d => !ReferenceEquals(d, _accentSlot))]);
+
         if (_appearance is null)
             ActualThemeVariantChanged += OnActualThemeVariantChanged;
         _appearance = settings;
-
-        if (_accentOverride is not null)
-            Resources.MergedDictionaries.Remove(_accentOverride);
-        _accentOverride = AccentResources.Build(settings.Accent, settings.AccentCustom);
-        if (_accentOverride is not null)
-            Resources.MergedDictionaries.Add(_accentOverride);
+        _accentSlot.Show(accentOverride);
 
         (Color light, Color dark) = AccentResources.FluentAccents(settings.Theme, settings.Accent, settings.AccentCustom);
         FluentTheme fluent = Styles.OfType<FluentTheme>().Single();
@@ -153,20 +157,20 @@ public partial class App : Application
         Localizer.Instance.SetLanguage(choice);
 
     /// <summary>
-    /// Erstellt das Tray-Icon programmatisch - bewusst nicht in App.axaml, sonst würde die Headless-Test-App
-    /// es mitladen. Auf Desktops ohne Tray-Backend schlägt das Erzeugen fehl; dann läuft die App ohne Tray
-    /// weiter und „In den Tray minimieren" greift nicht (das Fenster schließt normal).
+    /// Creates the tray icon in code - not in App.axaml, which the headless test app loads too. Returns whether there is
+    /// one: on desktops without a tray backend creating it fails, the app runs without a tray and "minimize to tray" does
+    /// not apply (the window closes the app).
     /// </summary>
-    private void TrySetupTray(MainWindow window)
+    private bool TrySetupTray(MainWindowHost host)
     {
         try
         {
             var show = new NativeMenuItem(Localizer.Instance["Tray.ShowWindow"]);
-            show.Click += (_, _) => ShowWindow(window);
+            show.Click += (_, _) => host.Show();
             var quit = new NativeMenuItem(Localizer.Instance["Tray.Quit"]);
-            quit.Click += (_, _) => window.RequestQuit();
+            quit.Click += (_, _) => host.Quit();
 
-            // Das Tray-Menü wird nur einmal erstellt; seine Beschriftungen bei Sprachwechsel live nachziehen.
+            // The tray menu is built once; its labels follow a language change.
             Localizer.Instance.PropertyChanged += (_, _) =>
             {
                 show.Header = Localizer.Instance["Tray.ShowWindow"];
@@ -184,22 +188,15 @@ public partial class App : Application
                 ToolTipText = "LinFan",
                 Menu = menu,
             };
-            tray.Clicked += (_, _) => ShowWindow(window);
+            tray.Clicked += (_, _) => host.Show();
 
             TrayIcon.SetIcons(this, new TrayIcons { tray });
-            window.TrayAvailable = true;
+            return true;
         }
         catch
         {
-            // Kein Tray-Backend (z. B. fehlender StatusNotifier) → ohne Tray weiterlaufen.
+            // No tray backend (e.g. no StatusNotifier) - run on without a tray.
+            return false;
         }
-    }
-
-    private static void ShowWindow(Window window)
-    {
-        window.Show();
-        if (window.WindowState == WindowState.Minimized)
-            window.WindowState = WindowState.Normal;
-        window.Activate();
     }
 }

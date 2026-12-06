@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
@@ -26,16 +27,19 @@ public partial class FanAssignRow : ObservableObject
     private readonly Func<string, string?, Task>? _sendSetTach; // SetFanTachometer(fanId, sensorId|null)
     private readonly Func<Task>? _cancelCalibration;            // CancelCalibration()
     private readonly TimeSpan _calibrationHold;
-    private CancellationTokenSource? _holdCts; // hält die finale Done/Error-Meldung; gecancelt bei neuem Lauf
+    private readonly DelayedAction _hold = new(); // hält die finale Done/Error-Meldung; abgebrochen bei neuem Lauf
     // Eigenes Halten für die Identify-Meldung - unabhängig vom Kalibrier-Halten (kein gegenseitiges Überschreiben).
-    private CancellationTokenSource? _identifyHoldCts;
+    private readonly DelayedAction _identifyHold = new();
     // Eigenes Halten für die Kopplungs-Meldung - unabhängig von Kalibrier-/Identify-Halten.
-    private CancellationTokenSource? _tachHoldCts;
+    private readonly DelayedAction _tachHold = new();
     // Zuletzt vom Daemon gespiegelte Tacho-Zuordnung; verhindert, dass ein Snapshot mit unverändertem
     // Wert eine gerade getätigte (noch nicht bestätigte) Nutzer-Auswahl in der Tacho-Auswahl zurücksetzt.
     private string? _lastDaemonRpmSource;
     private bool _applyingRpmSource; // true, während die Tacho-Auswahl programmatisch aus dem Snapshot gesetzt wird
     private string? _rpmSourceOwnName; // the config's own name for _lastDaemonRpmSource (shown while it is not detected)
+    // New daemon ticks a speed sensor picked here may take to show up as the daemon's value - see RevertRefusedTachPick.
+    private const int TachPickGraceTicks = 5;
+    private int _tachPickTicks;
     // Zuletzt vom Daemon gemeldeter Anlaufpunkt (MinPwm) - gleiches Muster wie _lastDaemonRpmSource: nur eine
     // echte Änderung dort (Kalibrier-Ergebnis) zieht den Wert nach, ein unveränderter Snapshot lässt eine
     // gerade getippte, noch nicht gespeicherte Eingabe in Ruhe.
@@ -53,7 +57,7 @@ public partial class FanAssignRow : ObservableObject
     /// as in the setup assistant. Set by the controller, which knows the other fans' names.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(SelectName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(SelectName), nameof(ControlName), nameof(StopAtZeroName))]
     private string _defaultName = "";
 
     /// <summary>The limit the daemon checks a name against (<see cref="ConfigLimits.MaxTextLength"/>).</summary>
@@ -96,7 +100,7 @@ public partial class FanAssignRow : ObservableObject
         : HardwareName;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(SelectName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(SelectName), nameof(ControlName), nameof(StopAtZeroName))]
     private string _name;
 
     [ObservableProperty] private CurveEditRow? _selected;
@@ -105,7 +109,75 @@ public partial class FanAssignRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(LocationLabel), nameof(PositionChipName))]
     private FanLocationOption _location;
 
-    [ObservableProperty] private bool _visible;
+    /// <summary>
+    /// The inverse of <see cref="FanConfig.Hidden"/>. For a controllable fan it says whether LinFan controls it - off, its
+    /// curve skips it and hardware auto runs it (hardware auto); for a read-only fan whether it is shown outside the
+    /// settings' fan list.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUnmanaged), nameof(IsControlled), nameof(InAirflow), nameof(HasAdvanced),
+        nameof(HasStateChip), nameof(StateChipText), nameof(ControlTooltip), nameof(FindingsInRow), nameof(FindingsInAdvanced))]
+    private bool _visible;
+
+    /// <summary>
+    /// A controllable fan LinFan leaves to hardware auto (<see cref="Visible"/> off) - never a pump, as
+    /// <see cref="FanControlScope.IsLeftAlone"/> decides for the daemon.
+    /// </summary>
+    public bool IsUnmanaged => CanControl && !Visible && !IsPump;
+
+    /// <summary>A curve drives the fan: it is controllable and LinFan controls it.</summary>
+    public bool IsControlled => CanControl && !IsUnmanaged;
+
+    /// <summary>
+    /// The fan moves air the airflow page counts: every shown fan, and a controllable one on hardware auto. A hidden
+    /// read-only fan (typically a dead interface) stays out, and so does an output marked as not connected.
+    /// </summary>
+    public bool InAirflow => (Visible || CanControl) && !AirflowTuneService.IsNotConnected(Location.Value);
+
+    /// <summary>
+    /// The fan read a speed above 0 since its position last changed - latched, so a fan near its stop threshold does not
+    /// make the notice come and go.
+    /// </summary>
+    [ObservableProperty] private bool _hasTurned;
+
+    /// <summary>A fan turns on an output marked as not connected: the airflow page says so instead of changing the position.</summary>
+    public bool TurnsOnEmptyMark => HasTurned && AirflowTuneService.IsNotConnected(Location.Value);
+
+    partial void OnLocationChanged(FanLocationOption value) => HasTurned = false;
+
+    /// <summary>
+    /// The fan read a speed above 0 since the row exists - it is plugged in, so its position menu leaves out „Nicht
+    /// angeschlossen". Unlike <see cref="HasTurned"/> a position change keeps it, and a fan parked at 0 (calibration,
+    /// silent stop) does not make the choice come and go.
+    /// </summary>
+    [ObservableProperty] private bool _speedSeen;
+
+    /// <summary>„Erweitert" is offered: power range, manual control and calibration belong to a fan LinFan runs.</summary>
+    public bool HasAdvanced => !IsUnmanaged;
+
+    /// <summary>The row says why it sits in „Nicht gesteuert": „Hardware-Auto" or „ausgeblendet".</summary>
+    public bool HasStateChip => !Visible;
+
+    public string StateChipText => Localizer.Instance[CanControl ? "FanSections.ChipHardwareAuto" : "FanSections.ChipHidden"];
+
+    /// <summary>
+    /// The „Von LinFan steuern" switch can change - not for a pump, which LinFan always controls, and not while this fan
+    /// is calibrated, identified or coupled: switching it off would fold „Erweitert" away, and with it the progress and
+    /// the cancel button.
+    /// </summary>
+    public bool CanToggleControl => !IsPump && !OwnDeviceActionRuns;
+
+    /// <summary>What the switch does - or why it stays as it is.</summary>
+    public string ControlTooltip => Localizer.Instance[
+        IsPump ? "FanSections.ControlPumpTooltip"
+        : OwnDeviceActionRuns ? "FanSections.BlockedBusy"
+        : Visible ? "FanSections.ControlOnTooltip"
+        : "FanSections.ControlOffTooltip"];
+
+    private bool OwnDeviceActionRuns => IsCalibrating || IsIdentifying || IsTachMapping;
+
+    /// <summary>Accessible name of the switch („Von LinFan steuern: Front oben").</summary>
+    public string ControlName => Localizer.Instance.Format("FanSections.ControlName", DisplayName);
 
     /// <summary>The position as the row's chip shows it: the full name, or „nicht gesetzt".</summary>
     public string LocationLabel => Location.Value == FanLocation.Unspecified
@@ -126,7 +198,7 @@ public partial class FanAssignRow : ObservableObject
 
     /// <summary>
     /// The service is offline, runs dry, or runs a calibration, identification or tach coupling (of any fan) - it would
-    /// refuse another one without a word, so calibrate, identify, couple and the manual test must not pretend they work.
+    /// refuse another one without a word, so calibrate, identify, couple and manual control must not pretend they work.
     /// Fed by the controller through <see cref="BlockDeviceActions"/> (see <see cref="DeviceActionBlock"/>).
     /// </summary>
     public bool DeviceActionsBlocked => _deviceActionsBlockedReason.Length > 0;
@@ -142,6 +214,9 @@ public partial class FanAssignRow : ObservableObject
     // No speed sensor to measure with (DeviceActionBlock.LacksSpeedSensor): locks calibrate only - identify works, and
     // coupling is how the fan gets one.
     private bool _lacksSpeedSensor;
+
+    /// <summary>No speed sensor to measure with: a calibration of this fan is refused (see <see cref="DeviceActionBlock.LacksSpeedSensor"/>).</summary>
+    internal bool LacksSpeedSensor => _lacksSpeedSensor;
 
     /// <summary>Tooltip of the identify chip: what it does - or, while it is locked, why.</summary>
     public string IdentifyTooltip => DeviceActionsBlocked ? _deviceActionsBlockedReason : Localizer.Instance["MainWindow.IdentifyTooltip"];
@@ -166,6 +241,167 @@ public partial class FanAssignRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(MaxPercent), nameof(MaxPwmText))]
     private int _maxPwm;
 
+    /// <summary>
+    /// The channel drives a water pump (<see cref="FanConfig.IsPump"/>): the daemon never writes it below 30 % and never
+    /// hands it to firmware auto, so Min is held at that floor here as well - the GUI shows what the daemon uses.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MinFloorPercent), nameof(CanToggleControl), nameof(ControlTooltip))]
+    [NotifyPropertyChangedFor(nameof(IsUnmanaged), nameof(IsControlled), nameof(HasAdvanced))]
+    [NotifyPropertyChangedFor(nameof(PumpMarkingUnsaved), nameof(DeviceIndex), nameof(DeviceDesc), nameof(PowerRangeDesc))]
+    [NotifyPropertyChangedFor(nameof(ManualHint), nameof(ManualTooltip), nameof(MinTooltip), nameof(CalibrationDesc))]
+    [NotifyPropertyChangedFor(nameof(FindingsInRow), nameof(FindingsInAdvanced))]
+    private bool _isPump;
+
+    /// <summary>What the channel drives, as the "Connected" choice binds it: 0 = fan, 1 = water pump (<see cref="IsPump"/>).</summary>
+    public int DeviceIndex
+    {
+        get => IsPump ? 1 : 0;
+        set
+        {
+            // Only a real pick counts: a list that loses its selection (-1) must not un-mark a pump.
+            if (value is 0 or 1)
+                IsPump = value == 1;
+        }
+    }
+
+    /// <summary>The "Connected" block's line: what a pump marking does, or what it would do.</summary>
+    public string DeviceDesc => Localizer.Instance[IsPump ? "FanAssignRow.DevicePumpDesc" : "FanAssignRow.DeviceFanDesc"];
+
+    /// <summary>The power range's line; a pump's names its 30 % floor.</summary>
+    public string PowerRangeDesc => Localizer.Instance[IsPump ? "FanAssignRow.PowerRangePumpDesc" : "FanAssignRow.PowerRangeDesc"];
+
+    /// <summary>Tooltip of Min: a fan's floor is its start point, a pump's at least 30 %.</summary>
+    public string MinTooltip => Localizer.Instance[IsPump ? "MainWindow.MinPumpTooltip" : "MainWindow.MinTooltip"];
+
+    /// <summary>The "Calibration &amp; tach" block's line, about the pump where it is one.</summary>
+    public string CalibrationDesc => Localizer.Instance[IsPump ? "FanAssignRow.CalibrationPumpDesc" : "FanAssignRow.CalibrationDesc"];
+
+    // The marking the service reported last (its config); the draft's IsPump may differ until a save comes back.
+    private bool _daemonIsPump;
+
+    /// <summary>
+    /// Marked as a pump here, but the service does not run it as one yet (not saved, or not taken over): it does not
+    /// protect it, so device actions and manual control are held back meanwhile. Un-marking locks nothing - until the save
+    /// arrives the service still protects the fan.
+    /// </summary>
+    public bool PumpMarkingUnsaved => IsPump && !_daemonIsPump;
+
+    /// <summary>
+    /// Takes the marking the service reported (<see cref="FanConfig.IsPump"/> of its config). A row whose switch the user
+    /// left alone follows a change made elsewhere (the file edited, a reload, another GUI) - otherwise the next save would
+    /// send the old value back and un-mark the pump. Returns whether the row took it over, so the controller can rebase.
+    /// </summary>
+    internal bool ApplyDaemonIsPump(bool isPump)
+    {
+        if (isPump == _daemonIsPump)
+            return false;
+        bool untouched = IsPump == _daemonIsPump;
+        _daemonIsPump = isPump;
+        RefreshStop(); // a pump at the service never stops, whatever the draft says
+        if (!untouched)
+        {
+            // The echo of the user's own marking, or an edit that still waits to be saved.
+            OnPropertyChanged(nameof(PumpMarkingUnsaved));
+            return false;
+        }
+        // Follows in one step (the setter raises PumpMarkingUnsaved): never a moment where the row looks unsaved.
+        IsPump = isPump;
+        _minBeforePump = null; // the service's marking is no switch of the user's to take back
+        return true;
+    }
+
+    /// <summary>The lowest Min the stepper and the slider's lower thumb offer: 30 % for a pump, else 0.</summary>
+    public int MinFloorPercent => IsPump ? PwmScale.ToPercent(PumpProtection.MinPwm) : 0;
+
+    // The Min the switch raised to the floor, given back when it is switched off again - null when marking did not raise
+    // it, the row was loaded as a pump, or Min changed while marked (the user's value then stays).
+    private int? _minBeforePump;
+
+    // Why the water-pump switch is locked as the editor sees it (offline, a device action on any fan); empty when not.
+    private string _pumpSwitchBlockedReason = "";
+
+    /// <summary>
+    /// The water-pump switch can change: not while the service is offline, nor while a calibration, identification or
+    /// coupling runs - the daemon cancels those when the pump set changes under them. A dry run does not lock it: the
+    /// marking is a setting, no device action.
+    /// </summary>
+    public bool CanTogglePump => _pumpSwitchBlockedReason.Length == 0 && !OwnDeviceActionRuns;
+
+    /// <summary>Why the water-pump switch is locked (its tooltip); <c>null</c> while it is not.</summary>
+    public string? PumpSwitchTooltip =>
+        _pumpSwitchBlockedReason.Length > 0 ? _pumpSwitchBlockedReason
+        : OwnDeviceActionRuns ? Localizer.Instance["FanSections.BlockedBusy"]
+        : null;
+
+    /// <summary>Locks the water-pump switch with <paramref name="reason"/> as its tooltip, or unlocks it (empty).</summary>
+    internal void BlockPumpSwitch(string reason)
+    {
+        if (reason == _pumpSwitchBlockedReason)
+            return;
+        _pumpSwitchBlockedReason = reason;
+        OnPropertyChanged(nameof(CanTogglePump));
+        OnPropertyChanged(nameof(PumpSwitchTooltip));
+    }
+
+    /// <summary>
+    /// A pump nothing watches: no own coupling and no calibration that measured with a sensor. The backend's pairing does
+    /// not count (see <see cref="PumpProtection.WatchedSensor"/>) - the daemon then only holds the floor.
+    /// </summary>
+    public bool PumpUnwatched =>
+        CanControl && IsPump && !HasOwnTach && !TachMissing && string.IsNullOrWhiteSpace(_calibration?.Tachometer);
+
+    /// <summary>
+    /// The hardware's paired speed sensor can be pinned as the pump's own: it is paired, this list offers it and no other
+    /// fan holds it explicitly. The user sees the live speed on the button and confirms with the click.
+    /// </summary>
+    public bool CanPinPumpTach =>
+        PumpUnwatched && AutoTachId is { } id && AvailableTachSensors.Any(o => o.Id == id)
+        && (TachOwner?.Invoke(this, id) ?? "").Length == 0;
+
+    /// <summary>„Pin „Fan 1" (1200 RPM) as speed sensor" - the paired sensor and the speed the user is about to confirm.</summary>
+    public string PumpPinLabel => AutoTachId is { } id
+        ? Localizer.Instance.Format("FanAssignRow.PumpPinTach", AvailableTachSensors.FirstOrDefault(o => o.Id == id)?.Name ?? id, LiveRpm)
+        : "";
+
+    /// <summary>Pins the paired speed sensor as the pump's own coupling (the existing „SetFanTachometer" path).</summary>
+    [RelayCommand(CanExecute = nameof(CanPinPumpTach))]
+    private void PinPumpTach()
+    {
+        if (AutoTachId is { } id && AvailableTachSensors.FirstOrDefault(o => o.Id == id) is { } option)
+            SelectedTach = option; // OnSelectedTachChanged sends it to the daemon
+    }
+
+    private void RefreshPump()
+    {
+        OnPropertyChanged(nameof(PumpUnwatched));
+        OnPropertyChanged(nameof(CanPinPumpTach));
+        OnPropertyChanged(nameof(PumpPinLabel));
+        PinPumpTachCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsPumpChanged(bool value)
+    {
+        if (value && MinPwm < PumpProtection.MinPwm)
+        {
+            int before = MinPwm;
+            MinPwm = PumpProtection.MinPwm;
+            _minBeforePump = before;
+        }
+        else if (!value && _minBeforePump is { } before)
+        {
+            _minBeforePump = null;
+            MinPwm = before;
+        }
+        // Manual control left on would keep sending its value, unfloored until the service has the marking.
+        if (PumpMarkingUnsaved && Manual.IsActive)
+            Manual.IsActive = false;
+        RefreshPump();
+        RefreshStop();
+    }
+
+    partial void OnLiveRpmChanged(string value) => OnPropertyChanged(nameof(PumpPinLabel));
+
     /// <summary>PWM-Untergrenze als Prozent (0-100). Setzen rundet auf den nächsten rohen PWM-Wert; ein
     /// unangetasteter Wert bleibt beim Speichern exakt der geladene Hardware-Wert (kein stiller Drift).</summary>
     public int MinPercent
@@ -187,6 +423,7 @@ public partial class FanAssignRow : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(CalibrateCommand), nameof(IdentifyCommand), nameof(CoupleSensorCommand))]
     [NotifyPropertyChangedFor(nameof(CalibrationChipText), nameof(CalibrationChipTone), nameof(HasCalibrationResult))]
     [NotifyPropertyChangedFor(nameof(HasCalibrationMismatch), nameof(ShowsCalibratedBadge))]
+    [NotifyPropertyChangedFor(nameof(CanTogglePump), nameof(PumpSwitchTooltip), nameof(CanToggleControl), nameof(ControlTooltip))]
     private bool _isCalibrating;
 
     /// <summary>Kurzer Inline-Fortschrittstext während/nach der Kalibrierung dieses Lüfters.</summary>
@@ -209,6 +446,7 @@ public partial class FanAssignRow : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCalibrate), nameof(CanIdentify), nameof(CanCoupleSensor))]
     [NotifyCanExecuteChangedFor(nameof(CalibrateCommand), nameof(IdentifyCommand), nameof(CoupleSensorCommand))]
+    [NotifyPropertyChangedFor(nameof(CanTogglePump), nameof(PumpSwitchTooltip), nameof(CanToggleControl), nameof(ControlTooltip))]
     private bool _isIdentifying;
 
     /// <summary>Kurzer Inline-Fortschrittstext während/nach der Identifikation dieses Lüfters.</summary>
@@ -219,6 +457,7 @@ public partial class FanAssignRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanCalibrate), nameof(CanIdentify), nameof(CanCoupleSensor))]
     [NotifyCanExecuteChangedFor(nameof(CalibrateCommand), nameof(IdentifyCommand), nameof(CoupleSensorCommand))]
     [NotifyPropertyChangedFor(nameof(TachChipText), nameof(TachChipTone), nameof(HasTachMappingResult))]
+    [NotifyPropertyChangedFor(nameof(CanTogglePump), nameof(PumpSwitchTooltip), nameof(CanToggleControl), nameof(ControlTooltip))]
     private bool _isTachMapping;
 
     /// <summary>Kurzer Inline-Fortschritts-/Ergebnistext während/nach der Tacho-Kopplung dieses Lüfters.</summary>
@@ -259,6 +498,7 @@ public partial class FanAssignRow : ObservableObject
         OnPropertyChanged(nameof(CanIdentify));
         OnPropertyChanged(nameof(CanCoupleSensor));
         OnPropertyChanged(nameof(CalibrateTooltip));
+        OnPropertyChanged(nameof(RecalibrateTooltip));
         OnPropertyChanged(nameof(IdentifyTooltip));
         OnPropertyChanged(nameof(CoupleSensorTooltip));
         CalibrateCommand.NotifyCanExecuteChanged();
@@ -274,21 +514,27 @@ public partial class FanAssignRow : ObservableObject
         _lacksSpeedSensor = lacks;
         OnPropertyChanged(nameof(CanCalibrate));
         OnPropertyChanged(nameof(CalibrateTooltip));
+        OnPropertyChanged(nameof(RecalibrateTooltip));
         CalibrateCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Formatierte Live-Drehzahl für Einstellungen › Lüfter (reine Anzeige, fließt nicht in die Config).</summary>
     [ObservableProperty] private string _liveRpm = "-";
 
-    /// <summary>Ob die „Erweitert"-Sektion (Grenzwerte + Kalibrierung) aufgeklappt ist - reiner View-Zustand pro Zeile.</summary>
-    [ObservableProperty] private bool _showAdvanced;
+    /// <summary>Whether the row's „Advanced" section (limits, manual control, calibration) is open - view state per row.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FindingsInRow), nameof(FindingsInAdvanced))]
+    private bool _showAdvanced;
 
     /// <summary>True, sobald für diesen Lüfter eine Kalibrierung vorliegt (aus der Config geladen oder in dieser
     /// Sitzung erfolgreich gelaufen).</summary>
     public bool IsCalibrated => StartPwm is not null;
 
-    /// <summary>The „calibrated" badge in the row's head - a calibration the fan no longer fits gets the warning instead.</summary>
-    public bool ShowsCalibratedBadge => IsCalibrated && !HasCalibrationMismatch;
+    /// <summary>
+    /// The „calibrated" badge in the row's head - a calibration the fan no longer fits gets the warning instead, and while
+    /// a device action holds that warning back neither shows: the finding is still true.
+    /// </summary>
+    public bool ShowsCalibratedBadge => IsCalibrated && !HasCalibrationMismatch && !MismatchHeldBack;
 
     /// <summary>Tooltip des Kalibrier-Badges - Anlaufpunkt in % (bzw. Hinweis, falls keiner gefunden wurde).</summary>
     public string CalibrationBadgeHint => StartPwm is { } s ? CalibrationBadge.Hint(s) : "";
@@ -335,6 +581,11 @@ public partial class FanAssignRow : ObservableObject
     /// <summary>The speed sensor the daemon reads this fan from (<see cref="FanReading.Tachometer"/>), <c>null</c> = none or unknown.</summary>
     private string? _daemonTach;
 
+    // The hardware's pairing (FanReading.PairedTachometer) and the fan coupled to it instead, while that is why the daemon
+    // reads this fan from no sensor; both null otherwise.
+    private string? _takenTach;
+    private string? _takenTachHolder;
+
     // --- Power range -----------------------------------------------------------------------------
 
     public string MinPwmText => Localizer.Instance.Format("FanAssignRow.PwmValue", MinPwm);
@@ -353,14 +604,20 @@ public partial class FanAssignRow : ObservableObject
 
     /// <summary>
     /// Min lies between off and the start point: the curve may ask for a power at which the fan stalls. Min 0 is a
-    /// deliberate „may stop" and does not count.
+    /// deliberate „may stop" and does not count, and neither does a fan whose silent stop applies - the daemon never drives
+    /// it below its start point (<see cref="SilentStop.Floor"/>, <see cref="HasStopFloorNote"/>).
     /// </summary>
-    public bool BelowStart => CanControl && HasSafeStart && MinPwm > 0 && MinPwm < StartPwm;
+    public bool BelowStart => CanControl && HasSafeStart && MinPwm > 0 && MinPwm < StartPwm
+        && !(HasStopEvidence && _calibration?.StartPwm == StartPwm); // a fresh run's start point shows before it is stored
 
     /// <summary>Min lies below the start point - the hint under the range says so and offers to raise it.</summary>
     public bool HasStartHint => BelowStart;
 
-    public string StartHintText => Localizer.Instance.Format("FanAssignRow.BelowStart", StartPercent);
+    public string StartHintText => Localizer.Instance.Format(
+        CanAllowStop ? "FanAssignRow.BelowStartMayStop" : "FanAssignRow.BelowStart", StartPercent);
+
+    /// <summary>The start-point hint also offers the silent stop: the fan could stop, and the switch is off.</summary>
+    public bool CanAllowStop => StopEligible && !StopAtZero;
 
     public string StartHintAction => Localizer.Instance.Format("FanAssignRow.SetMinToStart", StartPercent);
 
@@ -374,6 +631,156 @@ public partial class FanAssignRow : ObservableObject
     /// <summary>The Max stepper's minimum: the floor, or Min above it.</summary>
     public int MaxFloorPercent => Math.Max(MinPercent, PwmScale.ToPercent((byte)MaxFloorPwm));
 
+    // --- Silent stop -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// The silent stop's switch (<c>SilentStop.Label</c>, <see cref="FanConfig.StopAtZero"/>): a curve at 0 % stops the fan instead of holding it at
+    /// its minimum - where the daemon allows it (<see cref="SilentStop.IsEligible"/>); otherwise the flag is kept and has no
+    /// effect.
+    /// </summary>
+    [ObservableProperty] private bool _stopAtZero;
+
+    // The value the service reported last (its config) - the base ApplyDaemonStopAtZero compares the draft with.
+    private bool _daemonStopAtZero;
+
+    // The user moved the switch in this session (the row's switch, the header's, the start-point hint, an applied proposal)
+    // - from then on the airflow proposal leaves it alone. Taking the service's value or restoring a state is no move.
+    private bool _stopMoved;
+    private bool _stopFromOutside;
+
+    // The draft as the daemon would judge it, with the switch on: the one place the row asks SilentStop.
+    private FanConfig WithStop => ToConfig() with { StopAtZero = true };
+
+    /// <summary>
+    /// The fan could stop now: the daemon's own check with the switch on - its stored calibration saw it stand, it is no
+    /// pump (here or at the service), and it is read from the sensor its calibration measured with.
+    /// </summary>
+    public bool StopEligible => CanControl && SilentStop.IsEligible(WithStop, _daemonTach, runsAsPump: _daemonIsPump);
+
+    // The calibration allows the stop, whatever the sensor says now - the daemon floors the fan at its start point then.
+    private bool HasStopEvidence => StopAtZero && SilentStop.HasStopEvidence(ToConfig() with { IsPump = IsPump || _daemonIsPump });
+
+    /// <summary>The switch can be moved: on where the fan could stop; off always - an ineligible fan may keep the flag.</summary>
+    public bool CanToggleStopAtZero => CanControl && (StopAtZero || StopEligible);
+
+    /// <summary>Why the switch is locked, or why the stop is not active right now although it is on; empty when it works.</summary>
+    public string StopAtZeroNote => !CanControl || StopEligible
+        ? ""
+        : SilentStopReason.Note(ToConfig(), IsPump || _daemonIsPump, _daemonTach, StopAtZero, _serviceRevision);
+
+    public bool HasStopAtZeroNote => StopAtZeroNote.Length > 0;
+
+    public string StopAtZeroName => Localizer.Instance.Format("SilentStop.SwitchName", DisplayName);
+
+    /// <summary>
+    /// The switch is on and applies: a curve above 0 % drives the fan at its start point at least - the line under the
+    /// range says so where that lies above Min (<see cref="SilentStop.Floor"/>).
+    /// </summary>
+    public bool HasStopFloorNote => CanControl && HasStopEvidence && StopFloorPwm > MinPwm;
+
+    private byte StopFloorPwm => SilentStop.Floor(ToConfig());
+
+    // The floor applies with the evidence alone; that the fan stops at 0 % only while it is eligible as well.
+    public string StopFloorText => Localizer.Instance.Format(
+        StopEligible ? "SilentStop.FloorNote" : "SilentStop.FloorOnlyNote", PwmScale.ToPercent(StopFloorPwm));
+
+    /// <summary>The start-point hint's second way out: let the fan stop at 0 % instead.</summary>
+    [RelayCommand(CanExecute = nameof(CanAllowStop))]
+    private void AllowStop() => StopAtZero = true;
+
+    /// <summary>
+    /// The fan asks for a recalibration (<see cref="SilentStopReason.IsOutdated(MonitorSnapshot, FanReading, FanConfig?)"/>,
+    /// the overview's selection) - set from the live tick.
+    /// </summary>
+    [ObservableProperty] private bool _calibrationOutdated;
+
+    // The revision the service measures with (MonitorSnapshot.CalibrationRevision of the last connected tick).
+    private int? _serviceRevision;
+
+    /// <summary>Takes the service's calibration revision - what „outdated" is judged against.</summary>
+    internal void ApplyServiceRevision(int? revision)
+    {
+        if (revision == _serviceRevision)
+            return;
+        _serviceRevision = revision;
+        RefreshStop();
+    }
+
+    /// <summary>
+    /// The „Neu kalibrieren" chip's tooltip: what recalibrating does here, or - while calibrating cannot start - why not
+    /// (<see cref="CalibrateTooltip"/>).
+    /// </summary>
+    public string RecalibrateTooltip => DeviceActionsBlocked || _lacksSpeedSensor
+        ? CalibrateTooltip
+        : Localizer.Instance["SilentStop.OutdatedChipTooltip"];
+
+    /// <summary>
+    /// Takes the value the service reported (<see cref="FanConfig.StopAtZero"/> of its config), as
+    /// <see cref="ApplyDaemonIsPump"/> does: a row whose switch the user left alone follows a change made elsewhere, else
+    /// the next save would send the old value back.
+    /// </summary>
+    /// <returns>
+    /// Whether the service reported a new value - not whether the row took it over (like <see cref="ApplyDaemonMinPwm"/>):
+    /// the controller rebases the baseline on a new value only. A snapshot still carrying the old value (the service takes
+    /// a save at its next tick) is no news and must not undo the baseline the save has just set.
+    /// </returns>
+    internal bool ApplyDaemonStopAtZero(bool stopAtZero)
+    {
+        if (stopAtZero == _daemonStopAtZero)
+            return false;
+        bool untouched = StopAtZero == _daemonStopAtZero;
+        _daemonStopAtZero = stopAtZero;
+        if (untouched)
+            SetStopFromOutside(stopAtZero);
+        return true;
+    }
+
+    private void SetStopFromOutside(bool on)
+    {
+        _stopFromOutside = true;
+        StopAtZero = on;
+        _stopFromOutside = false;
+    }
+
+    partial void OnStopAtZeroChanged(bool value)
+    {
+        if (!_stopFromOutside)
+            _stopMoved = true;
+        RefreshStop();
+    }
+
+    /// <summary>
+    /// The airflow proposal may switch the silent stop on: the suggestion says so (<see cref="AirflowTuneService.SuggestsSilentStop"/>),
+    /// the switch is off, and nobody moved it since the service's value - a switch moved in this session is the user's.
+    /// </summary>
+    internal bool OffersSilentStop(CaseType caseType) =>
+        !StopAtZero && !_stopMoved
+        && AirflowTuneService.SuggestsSilentStop(ToConfig(), caseType, _daemonTach, runsAsPump: _daemonIsPump);
+
+    private static readonly string[] StopTexts =
+    [
+        nameof(CanToggleStopAtZero), nameof(StopAtZeroNote), nameof(HasStopAtZeroNote),
+        nameof(HasStopFloorNote), nameof(StopFloorText), nameof(CanAllowStop), nameof(BelowStart), nameof(HasStartHint),
+        nameof(StartHintText),
+    ];
+
+    // Everything the switch, its note and the floor depend on: the switch, Min, the calibration, the sensor, the pump.
+    private void RefreshStop()
+    {
+        foreach (string name in StopTexts)
+            OnPropertyChanged(name);
+        // Only a real change: the airflow page and the section headers rebuild on it.
+        bool eligible = StopEligible;
+        if (eligible != _stopEligibleSeen)
+        {
+            _stopEligibleSeen = eligible;
+            OnPropertyChanged(nameof(StopEligible));
+        }
+        AllowStopCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool _stopEligibleSeen;
+
     // --- Calibration -----------------------------------------------------------------------------
 
     /// <summary>The start point as the status grid shows it: „18 % · pwm 46", „none found" or a dash.</summary>
@@ -383,7 +790,7 @@ public partial class FanAssignRow : ObservableObject
 
     public string CalibrationChipText =>
         IsCalibrating ? Localizer.Instance.Format("FanAssignRow.ChipCalibrating", (int)Math.Round(CalibrationFanProgress))
-        : HasCalibrationMismatch ? Localizer.Instance["FanAssignRow.ChipCalibrationMismatch"]
+        : HasCalibrationMismatch || MismatchHeldBack ? Localizer.Instance["FanAssignRow.ChipCalibrationMismatch"]
         : StartPwm is null ? Localizer.Instance["FanAssignRow.ChipNotCalibrated"]
         : !HasSafeStart ? Localizer.Instance["FanAssignRow.ChipNoSafeStart"]
         : Localizer.Instance["FanAssignRow.ChipCalibrated"];
@@ -391,7 +798,7 @@ public partial class FanAssignRow : ObservableObject
     public StatusTone CalibrationChipTone =>
         IsCalibrating ? StatusTone.Busy
         : HasCalibrationMismatch ? StatusTone.Warn
-        : StartPwm is null ? StatusTone.Muted
+        : MismatchHeldBack || StartPwm is null ? StatusTone.Muted
         : !HasSafeStart ? StatusTone.Warn
         : StatusTone.Ok;
 
@@ -408,20 +815,50 @@ public partial class FanAssignRow : ObservableObject
     private CalibrationMismatch? _calibrationMismatch;
 
     /// <summary>
-    /// The daemon finds the fan off its calibration - the overview's hint, here next to the button that recalibrates.
-    /// Not while a calibration runs (it replaces the one the finding is about) and not for a fan that cannot be
-    /// calibrated, which the overview leaves out as well.
+    /// The daemon finds the fan off its calibration - a warning in place of the „calibrated" badge and on the calibration
+    /// chip; the finding is normally in <see cref="Findings"/> too (a stall latched below where the check judges, only
+    /// here). Not while a calibration runs (it replaces the one the
+    /// finding is about), not while another device action drives the fan (<see cref="MismatchHeldBack"/>) and not for a
+    /// fan that cannot be calibrated, which the overview leaves out as well.
     /// </summary>
-    public bool HasCalibrationMismatch => CanControl && !IsCalibrating && _calibrationMismatch is not null;
+    public bool HasCalibrationMismatch => CanControl && !IsCalibrating && !_mismatchHeldBack && _calibrationMismatch is not null;
 
-    public string CalibrationMismatchText => _calibrationMismatch switch
+    /// <summary>
+    /// A device action drives the fan, so the warning waits like the overview's notice (<see cref="OverviewHints.DrivenByDeviceAction"/>);
+    /// the chip still says the calibration no longer fits, muted, and the „calibrated" badge stays away.
+    /// </summary>
+    private bool MismatchHeldBack => CanControl && !IsCalibrating && _mismatchHeldBack && _calibrationMismatch is not null;
+
+    private bool _mismatchHeldBack;
+
+    /// <summary>The warning's tooltip: what the overview says about it (<see cref="OverviewHints.CalibrationNotice"/>).</summary>
+    public string CalibrationMismatchText => _calibrationMismatch is null ? "" : _calibrationNotice;
+
+    private string _calibrationNotice = "";
+
+    /// <summary>
+    /// What the overview reports about this fan (failed, standstill, calibration - <see cref="OverviewHints.FanFindings"/>),
+    /// so a fan driven by hand here says what the overview says.
+    /// </summary>
+    public ObservableCollection<OverviewHint> Findings { get; } = [];
+
+    public bool HasFindings => Findings.Count > 0;
+
+    /// <summary>The findings stand in the row while „Advanced" is closed (or the fan has none).</summary>
+    public bool FindingsInRow => HasFindings && !(ShowAdvanced && HasAdvanced);
+
+    /// <summary>Open, they stand at the top of „Advanced", above the power range where a fan driven by hand is watched.</summary>
+    public bool FindingsInAdvanced => HasFindings && ShowAdvanced && HasAdvanced;
+
+    /// <summary>Follows the overview's findings for this fan; empty while the daemon is not reachable.</summary>
+    internal void ApplyFindings(IReadOnlyList<OverviewHint> findings)
     {
-        CalibrationMismatch.Stalls => Localizer.Instance["FanAssignRow.MismatchStalls"],
-        CalibrationMismatch.Slower => Localizer.Instance["FanAssignRow.MismatchSlower"],
-        CalibrationMismatch.Faster => Localizer.Instance["FanAssignRow.MismatchFaster"],
-        CalibrationMismatch.OtherSensor => Localizer.Instance["FanAssignRow.MismatchOtherSensor"],
-        _ => "",
-    };
+        if (!OverviewHints.Sync(Findings, findings))
+            return;
+        OnPropertyChanged(nameof(HasFindings));
+        OnPropertyChanged(nameof(FindingsInRow));
+        OnPropertyChanged(nameof(FindingsInAdvanced));
+    }
 
     // --- Speed sensor ----------------------------------------------------------------------------
 
@@ -440,16 +877,19 @@ public partial class FanAssignRow : ObservableObject
     internal string? AutoTachId => HasOwnTach || TachMissing ? null : _daemonTach;
 
     /// <summary>
-    /// The coupled speed sensor, a coupled sensor that is not there, „Automatisch: Fan 1" (the hardware's pairing), or
-    /// „Automatisch (Hardware)" while the daemon names none.
+    /// The coupled speed sensor, a coupled sensor that is not there, „Automatisch: Fan 1" (the hardware's pairing),
+    /// „Keiner - Fan 1 ist Front zugeordnet" (the pairing is another fan's coupling), or „Automatisch (Hardware)" while
+    /// the daemon names none.
     /// </summary>
     public string TachName =>
         SelectedTach is { Id: not null } t ? t.Name
         : TachMissing ? Localizer.Instance.Format("FanAssignRow.TachMissing",
             string.IsNullOrWhiteSpace(_rpmSourceOwnName) ? _lastDaemonRpmSource! : _rpmSourceOwnName)
-        : AutoTachId is { } auto ? Localizer.Instance.Format("FanAssignRow.TachAutoNamed",
-            AvailableTachSensors.FirstOrDefault(o => o.Id == auto)?.Name ?? auto)
+        : AutoTachId is { } auto ? Localizer.Instance.Format("FanAssignRow.TachAutoNamed", TachSensorName(auto))
+        : _takenTach is { } taken ? Localizer.Instance.Format("FanAssignRow.TachAutoTaken", TachSensorName(taken), _takenTachHolder)
         : Localizer.Instance["FanAssignRow.TachAuto"];
+
+    private string TachSensorName(string id) => AvailableTachSensors.FirstOrDefault(o => o.Id == id)?.Name ?? id;
 
     private bool TachShared => SelectedTach?.Id is { } id && (TachOwner?.Invoke(this, id) ?? "").Length > 0;
 
@@ -515,14 +955,19 @@ public partial class FanAssignRow : ObservableObject
         _sendSetTach = sendSetTach;
         _cancelCalibration = cancelCalibration;
         Manual = new ManualControl(baseFan.FanId, canControl, sendManual, sendAuto);
+        Manual.PropertyChanged += OnManualChanged; // the row owns it: no handler outlives the pair
         _calibrationHold = calibrationHold ?? TimeSpan.FromSeconds(4);
         _location = FanLocationOption.For(baseFan.Location);
         _visible = !baseFan.Hidden;
         _minPwm = baseFan.MinPwm;
         _maxPwm = baseFan.MaxPwm;
         _lastDaemonMinPwm = baseFan.MinPwm;
+        _isPump = baseFan.IsPump;
+        _daemonIsPump = baseFan.IsPump;
+        _stopAtZero = baseFan.StopAtZero;
+        _daemonStopAtZero = baseFan.StopAtZero;
 
-        // Aktuelle Tacho-Zuordnung aus der Config spiegeln (Feld-Zuweisung → kein SetFanTachometer-Command).
+        // Mirror the config's speed-sensor coupling (a field write, so no SetFanTachometer command).
         _lastDaemonRpmSource = baseFan.RpmSource;
         _selectedTach = AvailableTachSensors.FirstOrDefault(o => o.Id == baseFan.RpmSource);
 
@@ -544,8 +989,9 @@ public partial class FanAssignRow : ObservableObject
     [RelayCommand(CanExecute = nameof(CanCoupleSensor))]
     private Task CoupleSensor() => StartDeviceAction(_sendTachMapping);
 
-    // The daemon keeps a manual override through a device action, so a test value left running (the action can start
-    // from another page, e.g. the airflow hint) would take the fan over again afterwards - let go of it first.
+    // The daemon keeps a manual override through an identification or coupling (a calibration ends it itself), so a
+    // manual value left running (the action can start from another page, e.g. the airflow hint) would take the fan over
+    // again afterwards - let go of it first.
     private Task StartDeviceAction(Func<string, Task>? send)
     {
         if (!CanControl)
@@ -560,8 +1006,56 @@ public partial class FanAssignRow : ObservableObject
 
     // Manual control may not start while the service is offline, dry or busy with a device action, nor while one runs
     // on this fan (see ManualControl.EngageBlocked); letting go stays possible.
-    private void SyncManualBlock() =>
-        Manual.EngageBlocked = DeviceActionsBlocked || IsCalibrating || IsIdentifying || IsTachMapping;
+    private void SyncManualBlock()
+    {
+        Manual.EngageBlocked = DeviceActionsBlocked || OwnDeviceActionRuns;
+        OnPropertyChanged(nameof(ManualTooltip));
+    }
+
+    /// <summary>
+    /// Tooltip of the „Control manually" switch: what it does - or, while it cannot be switched on, why. A switch that is
+    /// on can always be switched off, so it keeps saying what it does.
+    /// </summary>
+    public string ManualTooltip =>
+        Manual.CanToggle ? Localizer.Instance[IsPump ? "FanAssignRow.ManualTooltipPump" : "FanAssignRow.ManualTooltip"]
+        : DeviceActionsBlocked ? _deviceActionsBlockedReason
+        : Localizer.Instance["FanSections.BlockedBusy"];
+
+    /// <summary>The line under the track while the fan runs by hand; a pump's names its floor, which the thumb keeps.</summary>
+    public string ManualHint => IsPump
+        ? Localizer.Instance.Format("FanAssignRow.ManualHintPump", MinFloorPercent)
+        : Localizer.Instance["FanAssignRow.ManualHint"];
+
+    /// <summary>
+    /// Accessible name of the power slider: the power range, or - while it is one thumb for the fan driven by hand - the
+    /// manual power.
+    /// </summary>
+    public string PowerSliderName =>
+        Localizer.Instance[Manual.IsActive ? "FanAssignRow.ManualPower" : "FanAssignRow.PowerRangeTitle"];
+
+    /// <summary>
+    /// Why the silent-stop switch and the start-point hint's buttons hold still: the fan runs by hand, and the range they
+    /// change is read-only meanwhile. <c>null</c> otherwise.
+    /// </summary>
+    public string? ManualLockTooltip => Manual.IsActive ? Localizer.Instance["FanAssignRow.ManualLocksRange"] : null;
+
+    /// <summary>Tooltip of the silent-stop switch: what it does, or that manual control holds it.</summary>
+    public string StopSwitchTooltip => ManualLockTooltip ?? Localizer.Instance["SilentStop.Tooltip"];
+
+    private void OnManualChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ManualControl.IsActive):
+                OnPropertyChanged(nameof(PowerSliderName));
+                OnPropertyChanged(nameof(ManualLockTooltip));
+                OnPropertyChanged(nameof(StopSwitchTooltip));
+                break;
+            case nameof(ManualControl.CanToggle):
+                OnPropertyChanged(nameof(ManualTooltip));
+                break;
+        }
+    }
 
     partial void OnIsCalibratingChanged(bool value) => SyncManualBlock();
 
@@ -581,19 +1075,31 @@ public partial class FanAssignRow : ObservableObject
             MinPwm = s;
     }
 
-    /// <summary>Schaltet die Sichtbarkeit in der Übersicht um (Augen-Button in Einstellungen › Lüfter).</summary>
+    /// <summary>The eye of a read-only fan in Settings › Lüfter: shows or hides it outside that list.</summary>
     [RelayCommand]
     private void ToggleVisible() => Visible = !Visible;
 
+    // „Erweitert" goes away with control: close it like a collapse, which also ends manual control.
+    partial void OnVisibleChanged(bool value)
+    {
+        if (!value && CanControl)
+            ShowAdvanced = false;
+    }
+
     /// <summary>
-    /// Takes the live speed (no tach / unreadable / NaN → „n/a") and power - for the row, the tach status and the test
-    /// slider, which starts manual control from the power the fan runs at.
+    /// Takes the live speed (no tach / unreadable / NaN → „n/a") and power - for the row, the tach status and manual
+    /// control, which starts from the power the fan runs at.
     /// </summary>
     /// <param name="manualOverride">Whether the daemon holds a manual override for the fan; <c>null</c> = not known.</param>
     public void SetLive(double? rpm, byte? pwm, bool? manualOverride = null)
     {
         bool hasRpm = RpmText.IsKnown(rpm);
         LiveRpm = RpmText.Of(rpm);
+        if (rpm > 0)
+        {
+            HasTurned = true;
+            SpeedSeen = true;
+        }
         Manual.SetLiveRpm(rpm);
         Manual.SetLivePwm(pwm);
         if (manualOverride is { } held)
@@ -606,12 +1112,18 @@ public partial class FanAssignRow : ObservableObject
         }
     }
 
-    /// <summary>Follows the daemon's calibration check for this fan; <c>null</c> = it fits (or an older daemon).</summary>
-    internal void ApplyCalibrationMismatch(CalibrationMismatch? mismatch)
+    /// <summary>
+    /// Follows the daemon's calibration check for this fan; <c>null</c> = it fits (or an older daemon).
+    /// <paramref name="notice"/> is the warning's text; <paramref name="heldBack"/>: a device action drives the fan
+    /// (the overview's rule, <see cref="OverviewHints.DrivenByDeviceAction"/>).
+    /// </summary>
+    internal void ApplyCalibrationMismatch(CalibrationMismatch? mismatch, string notice, bool heldBack = false)
     {
-        if (mismatch == _calibrationMismatch)
+        if (mismatch == _calibrationMismatch && notice == _calibrationNotice && heldBack == _mismatchHeldBack)
             return;
         _calibrationMismatch = mismatch;
+        _calibrationNotice = notice;
+        _mismatchHeldBack = heldBack;
         foreach (string property in new[]
                  {
                      nameof(HasCalibrationMismatch), nameof(CalibrationMismatchText), nameof(ShowsCalibratedBadge),
@@ -627,26 +1139,51 @@ public partial class FanAssignRow : ObservableObject
     /// </summary>
     public bool ApplyStoredCalibration(FanCalibration? calibration)
     {
-        if (calibration is null
-            || (_calibration is { } known && known.StartPwm == calibration.StartPwm && known.MinRpm == calibration.MinRpm
-                && known.MaxRpm == calibration.MaxRpm))
+        if (calibration is null || SameCalibration(_calibration, calibration))
             return false;
         _calibration = calibration;
         StartPwm = calibration.StartPwm;
         MaxRpm = calibration.MaxRpm;
+        RefreshPump(); // the calibration's speed sensor watches a pump
+        RefreshStop(); // its stop evidence, revision and sensor decide the silent stop
         return true;
     }
+
+    // By value: a recalibration with the same start and speeds still brings new stop evidence, revision, sensor or series -
+    // record equality compares the series by reference, so that by its samples and the rest by the record.
+    private static bool SameCalibration(FanCalibration? a, FanCalibration b) =>
+        a is not null && a with { Samples = b.Samples } == b && (a.Samples ?? []).SequenceEqual(b.Samples ?? []);
 
     /// <summary>A row's speed sensor changed: who holds which sensor may have changed with it.</summary>
     internal void RefreshTach()
     {
         OnPropertyChanged(nameof(TachChipText));
         OnPropertyChanged(nameof(TachChipTone));
+        RefreshPump();
         foreach (TachChoice choice in TachChoices)
         {
             choice.TakenBy = OwnerOf(choice.Option);
             choice.AutoAt = AutoOwnerOf(choice.Option);
         }
+    }
+
+    /// <summary>
+    /// The daemon detected new speed sensors (the shared list grew): a coupled sensor that was missing may be among them,
+    /// and an open „assign by hand" list is a copy that has to take them in.
+    /// </summary>
+    internal void OnTachSensorsAdded()
+    {
+        // ApplyRpmSource only re-resolves when the daemon's value changes - the coupling stays the same here.
+        if (TachMissing && AvailableTachSensors.FirstOrDefault(o => o.Id == _lastDaemonRpmSource) is { } option)
+        {
+            _applyingRpmSource = true; // the daemon has this coupling already: no SetFanTachometer
+            SelectedTach = option;
+            _applyingRpmSource = false;
+        }
+        if (ShowTachChoices)
+            OnShowTachChoicesChanged(true);
+        OnPropertyChanged(nameof(TachName)); // the hardware's pairing may now resolve to a sensor name
+        RefreshPump();
     }
 
     partial void OnShowTachChoicesChanged(bool value) =>
@@ -662,12 +1199,25 @@ public partial class FanAssignRow : ObservableObject
     /// Follows the speed sensor the daemon reads this fan from. Returns whether it changed - then every row's list may
     /// name another fan for the hardware's pairing.
     /// </summary>
-    internal bool ApplyDaemonTachometer(string? sensorId)
+    /// <param name="takenTach">The hardware's pairing while another fan is coupled to it, so the daemon reads this fan from
+    /// none; <c>null</c> otherwise or when that is not known.</param>
+    /// <param name="takenTachHolder">The name of that other fan.</param>
+    internal bool ApplyDaemonTachometer(string? sensorId, string? takenTach = null, string? takenTachHolder = null)
     {
+        if (takenTachHolder is null)
+            takenTach = null;
+        if (takenTach != _takenTach || takenTachHolder != _takenTachHolder)
+        {
+            _takenTach = takenTach;
+            _takenTachHolder = takenTachHolder;
+            OnPropertyChanged(nameof(TachName));
+        }
         if (sensorId == _daemonTach)
             return false;
         _daemonTach = sensorId;
         OnPropertyChanged(nameof(TachName));
+        RefreshPump();
+        RefreshStop(); // the stop needs the calibration's sensor
         return true;
     }
 
@@ -688,7 +1238,7 @@ public partial class FanAssignRow : ObservableObject
     {
         if (status is null || status.FanId != FanId)
         {
-            if (_holdCts is not null)
+            if (_hold.IsPending)
                 return; // finale Meldung wird gerade gehalten - nicht durch fremden/leeren Snapshot löschen
 
             IsCalibrating = false;
@@ -701,12 +1251,15 @@ public partial class FanAssignRow : ObservableObject
         if (status.Running)
         {
             // Ein (neu) laufender Lauf für diesen Lüfter: ein evtl. laufendes Halten abbrechen, Live-Fortschritt zeigen.
-            CancelHold();
+            _hold.Cancel();
             IsCalibrating = true;
             CalibrationFailed = false;
-            CalibrationFanProgress = Math.Clamp(status.CurrentPwm / 255.0, 0, 1) * 100;
-            CalibrationProgress = Localizer.Instance.Format("FanAssignRow.CalibrationDetail",
-                IpcStatusText.Phase(status.Phase, status.CurrentPwm), status.CurrentPwm, status.CurrentRpm);
+            // The service's marking, not the draft's: it runs the ramp, and an unsaved switch must not turn the bar around.
+            CalibrationFanProgress = CalibrationRamp.Percent(status.Phase, status.CurrentPwm, status.Pump);
+            CalibrationProgress = status.SearchingStart
+                ? IpcStatusText.SearchingStart
+                : Localizer.Instance.Format("FanAssignRow.CalibrationDetail",
+                    IpcStatusText.Phase(status.Phase, status.CurrentPwm), status.CurrentPwm, status.CurrentRpm);
             return;
         }
 
@@ -715,7 +1268,7 @@ public partial class FanAssignRow : ObservableObject
         if (status.FailReason is { } reason)
         {
             CalibrationProgress = Localizer.Instance.Format(
-                "FanAssignRow.Error", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC));
+                "FanAssignRow.Error", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC, status.Pump));
             CalibrationFailed = true;
             CalibrationResultTone = reason == CalibrationFailReason.Canceled ? StatusTone.Muted : StatusTone.Warn;
         }
@@ -725,21 +1278,27 @@ public partial class FanAssignRow : ObservableObject
             byte? start = status.StartPwm is { } sp ? (byte)Math.Clamp(sp, 0, 255) : null;
             if (start is not null)
                 StartPwm = start;
-            // A run that finds no start point (the fan never spun) is done, but nothing to be pleased about.
+            // A run that finds no start point (it turned only at full speed, or never stood) is done, but nothing to be pleased about.
             bool safe = start is { } st && CalibrationBadge.HasSafeStart(st);
             CalibrationProgress = start is not null && !safe
                 ? Localizer.Instance["FanAssignRow.CalibDoneNoSafeStart"]
-                : Localizer.Instance.Format("FanAssignRow.CalibDone", status.StartPwm);
+                : Localizer.Instance.Format(status.Irregular ? "FanAssignRow.CalibDoneIrregular" : "FanAssignRow.CalibDone",
+                    start is { } s ? PwmScale.ToPercent(s) : "");
             CalibrationFanProgress = 100;
             CalibrationFailed = false;
-            CalibrationResultTone = start is not null && !safe ? StatusTone.Warn : StatusTone.Ok;
+            CalibrationResultTone = (start is not null && !safe) || status.Irregular ? StatusTone.Warn : StatusTone.Ok;
         }
-        StartHold();
+        _hold.Schedule(_calibrationHold, () =>
+        {
+            CalibrationProgress = "";
+            CalibrationFanProgress = 0;
+            CalibrationFailed = false;
+        });
     }
 
     /// <summary>
     /// Spiegelt den Identify-Status aus dem Snapshot in diese Zeile - analog zu <see cref="ApplyCalibration"/>,
-    /// aber mit eigenem Halten (<see cref="_identifyHoldCts"/>), damit Identify und Kalibrierung sich nicht
+    /// aber mit eigenem Halten (<see cref="_identifyHold"/>), damit Identify und Kalibrierung sich nicht
     /// gegenseitig die gehaltene Meldung wegräumen. Bei Erfolg sendet der Daemon <c>Identify=null</c> → der
     /// „fremde/leere"-Zweig leert wieder (keine Erfolgsmeldung nötig); nur ein Fehler/Abbruch wird gelatcht.
     /// </summary>
@@ -747,7 +1306,7 @@ public partial class FanAssignRow : ObservableObject
     {
         if (status is null || status.FanId != FanId)
         {
-            if (_identifyHoldCts is not null)
+            if (_identifyHold.IsPending)
                 return; // finale (Abbruch-)Meldung wird gerade gehalten - nicht durch fremden/leeren Snapshot löschen
 
             IsIdentifying = false;
@@ -757,7 +1316,7 @@ public partial class FanAssignRow : ObservableObject
 
         if (status.Running)
         {
-            CancelIdentifyHold();
+            _identifyHold.Cancel();
             IsIdentifying = true;
             IdentifyProgress = Localizer.Instance["FanAssignRow.Identifying"];
             return;
@@ -769,7 +1328,7 @@ public partial class FanAssignRow : ObservableObject
         {
             IdentifyProgress = Localizer.Instance.Format(
                 "FanAssignRow.Aborted", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC));
-            StartIdentifyHold();
+            _identifyHold.Schedule(_calibrationHold, () => IdentifyProgress = "");
         }
         else
         {
@@ -779,7 +1338,7 @@ public partial class FanAssignRow : ObservableObject
 
     /// <summary>
     /// Spiegelt den Tacho-Kopplungs-Status aus dem Snapshot in diese Zeile - analog zu <see cref="ApplyIdentify"/>,
-    /// aber mit <b>eigenem</b> Halten (<see cref="_tachHoldCts"/>), damit sich Kopplung, Identify und Kalibrierung
+    /// aber mit <b>eigenem</b> Halten (<see cref="_tachHold"/>), damit sich Kopplung, Identify und Kalibrierung
     /// nicht gegenseitig die gehaltene Meldung wegräumen. Anders als bei Identify werden hier ALLE Abschluss-Phasen
     /// (Matched/NoResponse/Ambiguous/Failed) als Ergebnistext gelatcht - der Daemon hält den Status bis zur Quittung.
     /// </summary>
@@ -787,7 +1346,7 @@ public partial class FanAssignRow : ObservableObject
     {
         if (status is null || status.FanId != FanId)
         {
-            if (_tachHoldCts is not null)
+            if (_tachHold.IsPending)
                 return; // finale Ergebnis-Meldung wird gerade gehalten - nicht durch fremden/leeren Snapshot löschen
 
             IsTachMapping = false;
@@ -797,7 +1356,7 @@ public partial class FanAssignRow : ObservableObject
 
         if (status.Running)
         {
-            CancelTachHold();
+            _tachHold.Cancel();
             IsTachMapping = true;
             TachMappingProgress = Localizer.Instance["FanAssignRow.Coupling"];
             return;
@@ -812,7 +1371,7 @@ public partial class FanAssignRow : ObservableObject
             TachMappingPhase.Failed when status.FailReason == TachMappingFailReason.Canceled => StatusTone.Muted,
             _ => StatusTone.Warn,
         };
-        StartTachHold();
+        _tachHold.Schedule(_calibrationHold, () => TachMappingProgress = "");
     }
 
     /// <summary>
@@ -822,13 +1381,18 @@ public partial class FanAssignRow : ObservableObject
     /// </summary>
     /// <param name="ownName">The user's own name for the sensor from the config, if any - the row names a sensor that is not
     /// detected right now by it instead of its id.</param>
-    public void ApplyRpmSource(string? rpmSource, string? ownName = null)
+    /// <param name="fresh">The snapshot is a new daemon tick, not the last one applied again.</param>
+    public void ApplyRpmSource(string? rpmSource, string? ownName = null, bool fresh = false)
     {
         if (rpmSource == _lastDaemonRpmSource && ownName == _rpmSourceOwnName)
+        {
+            RevertRefusedTachPick(fresh);
             return;
+        }
         _rpmSourceOwnName = ownName;
         if (rpmSource != _lastDaemonRpmSource)
         {
+            _tachPickTicks = 0; // a value the daemon reports wins over a pick still waiting for it
             _lastDaemonRpmSource = rpmSource;
             _applyingRpmSource = true;
             SelectedTach = AvailableTachSensors.FirstOrDefault(o => o.Id == rpmSource);
@@ -838,6 +1402,7 @@ public partial class FanAssignRow : ObservableObject
         OnPropertyChanged(nameof(TachName));
         OnPropertyChanged(nameof(TachChipText));
         OnPropertyChanged(nameof(TachChipTone));
+        RefreshPump();
     }
 
     /// <summary>
@@ -869,120 +1434,37 @@ public partial class FanAssignRow : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// A pick the daemon does not take - it refuses a sensor another fan is coupled to (only in a race: the list locks
+    /// taken sensors), or the send failed - would stay selected for good, since an unchanged daemon value restores
+    /// nothing. Once <see cref="TachPickGraceTicks"/> new ticks passed without the daemon reporting it, the selection goes
+    /// back to the daemon's. Silently: the row then names the sensor the fan really reads from.
+    /// </summary>
+    private void RevertRefusedTachPick(bool fresh)
+    {
+        if (_tachPickTicks == 0)
+            return;
+        string? daemon = string.IsNullOrWhiteSpace(_lastDaemonRpmSource) ? null : _lastDaemonRpmSource;
+        if (SelectedTach?.Id == daemon)
+        {
+            _tachPickTicks = 0; // picked back to what the daemon has
+            return;
+        }
+        if (!fresh || --_tachPickTicks > 0)
+            return;
+        _applyingRpmSource = true;
+        SelectedTach = AvailableTachSensors.FirstOrDefault(o => o.Id == daemon); // notifies the tacho texts itself
+        _applyingRpmSource = false;
+    }
+
     /// <summary>Nutzer-Auswahl des Tachos → dem Daemon die Zuordnung senden (Id <c>null</c> ⇒ löschen). Programmatische Änderungen (Snapshot) sind gegated.</summary>
     partial void OnSelectedTachChanged(TachSensorOption? value)
     {
+        RefreshPump();
         if (_applyingRpmSource)
             return;
+        _tachPickTicks = TachPickGraceTicks;
         _ = _sendSetTach?.Invoke(FanId, value?.Id);
-    }
-
-    private void StartHold()
-    {
-        CancelHold();
-        _holdCts = new CancellationTokenSource();
-        _ = ClearProgressAfterHoldAsync(_holdCts);
-    }
-
-    private void CancelHold()
-    {
-        _holdCts?.Cancel();
-        _holdCts = null;
-    }
-
-    private async Task ClearProgressAfterHoldAsync(CancellationTokenSource cts)
-    {
-        try
-        {
-            await Task.Delay(_calibrationHold, cts.Token);
-            // Nur leeren, wenn dieses Halten noch das aktuelle ist: ein bereits abgelaufener (aber nicht
-            // gecancelter) Timer eines früheren Laufs darf eine inzwischen frisch gelatchte Folge-Meldung
-            // nicht löschen - sonst verschwände bei zwei dicht aufeinanderfolgenden Done/Error die zweite sofort.
-            if (ReferenceEquals(_holdCts, cts))
-            {
-                CalibrationProgress = "";
-                CalibrationFanProgress = 0;
-                CalibrationFailed = false;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // durch einen neuen Lauf oder ein neueres Halten abgelöst - die neue Meldung steht schon.
-        }
-        finally
-        {
-            // Feld freigeben, falls es noch auf genau dieses (jetzt entsorgte) CTS zeigt - sonst würde der
-            // nächste CancelHold ein disposed CTS canceln. Single-threaded UI-Dispatch: ReferenceEquals genügt.
-            if (ReferenceEquals(_holdCts, cts))
-                _holdCts = null;
-            cts.Dispose();
-        }
-    }
-
-    private void StartIdentifyHold()
-    {
-        CancelIdentifyHold();
-        _identifyHoldCts = new CancellationTokenSource();
-        _ = ClearIdentifyProgressAfterHoldAsync(_identifyHoldCts);
-    }
-
-    private void CancelIdentifyHold()
-    {
-        _identifyHoldCts?.Cancel();
-        _identifyHoldCts = null;
-    }
-
-    private async Task ClearIdentifyProgressAfterHoldAsync(CancellationTokenSource cts)
-    {
-        try
-        {
-            await Task.Delay(_calibrationHold, cts.Token);
-            if (ReferenceEquals(_identifyHoldCts, cts))
-                IdentifyProgress = "";
-        }
-        catch (OperationCanceledException)
-        {
-            // durch einen neuen Lauf oder ein neueres Halten abgelöst - die neue Meldung steht schon.
-        }
-        finally
-        {
-            if (ReferenceEquals(_identifyHoldCts, cts))
-                _identifyHoldCts = null;
-            cts.Dispose();
-        }
-    }
-
-    private void StartTachHold()
-    {
-        CancelTachHold();
-        _tachHoldCts = new CancellationTokenSource();
-        _ = ClearTachProgressAfterHoldAsync(_tachHoldCts);
-    }
-
-    private void CancelTachHold()
-    {
-        _tachHoldCts?.Cancel();
-        _tachHoldCts = null;
-    }
-
-    private async Task ClearTachProgressAfterHoldAsync(CancellationTokenSource cts)
-    {
-        try
-        {
-            await Task.Delay(_calibrationHold, cts.Token);
-            if (ReferenceEquals(_tachHoldCts, cts))
-                TachMappingProgress = "";
-        }
-        catch (OperationCanceledException)
-        {
-            // durch einen neuen Lauf oder ein neueres Halten abgelöst - die neue Meldung steht schon.
-        }
-        finally
-        {
-            if (ReferenceEquals(_tachHoldCts, cts))
-                _tachHoldCts = null;
-            cts.Dispose();
-        }
     }
 
     // Min ≤ Max: the slider's thumbs and the steppers cannot cross, so this only takes on other paths (a start point
@@ -1001,12 +1483,17 @@ public partial class FanAssignRow : ObservableObject
 
     partial void OnMinPwmChanged(int value)
     {
+        if (IsPump && value < PumpProtection.MinPwm)
+        {
+            MinPwm = PumpProtection.MinPwm; // the daemon never writes a pump lower
+            return;
+        }
+        if (IsPump && value != PumpProtection.MinPwm)
+            _minBeforePump = null;
         if (value > MaxPwm)
             MaxPwm = value;
+        RefreshStop(); // the floor note compares the start point with Min
     }
-
-    [RelayCommand]
-    private void Clear() => Selected = null;
 
     /// <summary>The language changed: the texts built here have to be read again (the lock reason comes from the controller).</summary>
     internal void NotifyLanguageChanged()
@@ -1015,14 +1502,24 @@ public partial class FanAssignRow : ObservableObject
         OnPropertyChanged(nameof(PositionChipName));
         OnPropertyChanged(nameof(SelectName));
         OnPropertyChanged(nameof(CalibrateTooltip));
+        OnPropertyChanged(nameof(RecalibrateTooltip));
         OnPropertyChanged(nameof(IdentifyTooltip));
         OnPropertyChanged(nameof(CoupleSensorTooltip));
+        OnPropertyChanged(nameof(PumpSwitchTooltip));
+        OnPropertyChanged(nameof(StateChipText));
+        OnPropertyChanged(nameof(ControlTooltip));
+        OnPropertyChanged(nameof(ControlName));
+        OnPropertyChanged(nameof(StopAtZeroName));
+        RefreshStop();
         foreach (string text in new[]
                  {
                      nameof(MinPwmText), nameof(MaxPwmText), nameof(StartMarkerLabel), nameof(StartHintText),
                      nameof(StartHintAction), nameof(StartText), nameof(CalibrationChipText), nameof(CalibrateLabel),
-                     nameof(CancelCalibrationLabel), nameof(TachName), nameof(TachChipText), nameof(CoupleLabel),
-                     nameof(CalibrationBadgeHint), nameof(ReadOnlyNote), nameof(CalibrationMismatchText),
+                     nameof(CancelCalibrationLabel), nameof(TachName), nameof(TachChipText), nameof(CoupleLabel), nameof(PumpPinLabel),
+                     nameof(CalibrationBadgeHint), nameof(ReadOnlyNote), nameof(CalibrationMismatchText), nameof(DeviceDesc),
+                     nameof(PowerRangeDesc), nameof(MinTooltip), nameof(CalibrationDesc), nameof(ManualTooltip), nameof(ManualHint),
+                     nameof(PowerSliderName),
+                     nameof(ManualLockTooltip), nameof(StopSwitchTooltip),
                  })
             OnPropertyChanged(text);
         foreach (TachChoice choice in TachChoices)
@@ -1040,8 +1537,11 @@ public partial class FanAssignRow : ObservableObject
         Name = c.Name;
         Location = FanLocationOption.For(c.Location);
         Visible = !c.Hidden;
+        IsPump = c.IsPump; // before MinPwm: the pump floor must not override the restored value
         MinPwm = c.MinPwm;
+        SetStopFromOutside(c.StopAtZero); // a restored state, no move
         MaxPwm = c.MaxPwm;
+        _minBeforePump = null; // a restored state is exact: no Min of an earlier switch to give back
     }
 
     public FanConfig ToConfig() => _base with
@@ -1052,6 +1552,8 @@ public partial class FanAssignRow : ObservableObject
         AssignedCurveId = Selected?.Id,
         Location = Location.Value,
         Hidden = !Visible,
+        IsPump = IsPump,
+        StopAtZero = StopAtZero,
         MinPwm = (byte)Math.Clamp(MinPwm, 0, 255),
         MaxPwm = (byte)Math.Clamp(MaxPwm, 0, 255),
         Calibration = _calibration,

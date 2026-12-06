@@ -18,6 +18,7 @@ public sealed record FanLocationOption(FanLocation Value, string Key)
         new FanLocationOption(FanLocation.CpuCooler, "FanLocationOption.CpuCooler"),
         new FanLocationOption(FanLocation.GpuCooler, "FanLocationOption.GpuCooler"),
         new FanLocationOption(FanLocation.Radiator, "FanLocationOption.Radiator"),
+        new FanLocationOption(FanLocation.Motherboard, "FanLocationOption.Motherboard"),
         // Einlass-Varianten
         new FanLocationOption(FanLocation.CaseFrontIntake, "FanLocationOption.CaseFrontIntake"),
         new FanLocationOption(FanLocation.CaseBottomIntake, "FanLocationOption.CaseBottomIntake"),
@@ -34,6 +35,7 @@ public sealed record FanLocationOption(FanLocation Value, string Key)
         new FanLocationOption(FanLocation.CaseSideExhaust, "FanLocationOption.CaseSideExhaust"),
         new FanLocationOption(FanLocation.Psu, "FanLocationOption.Psu"),
         new FanLocationOption(FanLocation.Other, "FanLocationOption.Other"),
+        new FanLocationOption(FanLocation.NotConnected, "FanLocationOption.NotConnected"),
     };
 
     public static FanLocationOption For(FanLocation value) =>
@@ -74,6 +76,7 @@ public sealed record FanLocationOption(FanLocation Value, string Key)
         FanLocation.CpuCooler => Localizer.Instance["FanLocationOption.Group.CpuCooler"],
         FanLocation.GpuCooler => Localizer.Instance["FanLocationOption.Group.GpuCooler"],
         FanLocation.Radiator => Localizer.Instance["FanLocationOption.Group.Radiator"],
+        FanLocation.Motherboard => Localizer.Instance["FanLocationOption.Group.Motherboard"],
         FanLocation.CaseFrontIntake => Localizer.Instance["FanLocationOption.Group.FrontIntake"],
         FanLocation.CaseBottomIntake => Localizer.Instance["FanLocationOption.Group.BottomIntake"],
         FanLocation.CaseSideIntake => Localizer.Instance["FanLocationOption.Group.SideIntake"],
@@ -87,6 +90,7 @@ public sealed record FanLocationOption(FanLocation Value, string Key)
         FanLocation.FanWall => Localizer.Instance["FanLocationOption.Group.FanWall"],
         FanLocation.Psu => Localizer.Instance["FanLocationOption.Group.Psu"],
         FanLocation.Other => Localizer.Instance["FanLocationOption.Group.Other"],
+        FanLocation.NotConnected => Localizer.Instance["FanLocationOption.Group.NotConnected"],
         _ => "",
     };
 

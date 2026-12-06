@@ -30,6 +30,15 @@
          own terminal face first (Windows Terminal, macOS Terminal, Ubuntu, GNOME, KDE), then the common ones. -->
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, Menlo, Ubuntu Sans Mono, Ubuntu Mono, Adwaita Mono, Hack, JetBrains Mono, Noto Sans Mono, DejaVu Sans Mono, Liberation Mono, monospace</FontFamily>
 
+    <!-- The faces of the blueprint, brutal and cockpit themes. Nothing is bundled: each chain names the face the design
+         was drawn with, then what Windows, macOS and Linux bring of the same kind; with none of them installed the text
+         falls back to the app's Inter. Blueprint: a technical DIN-like sans. Brutal: a geometric grotesque - not URW
+         Gothic, whose capital umlauts reach above its line height, and a TextBlock clips to that. Cockpit: a condensed
+         face for tabs, buttons and group titles only - its body text stays Inter. -->
+    <FontFamily x:Key="BlueprintFontFamily">Bahnschrift, DIN Alternate, Barlow, Ubuntu Sans, Ubuntu, Noto Sans, Inter</FontFamily>
+    <FontFamily x:Key="BrutalFontFamily">Space Grotesk, Century Gothic, Futura, Avenir Next, Inter</FontFamily>
+    <FontFamily x:Key="CockpitHeadingFontFamily">Rajdhani, Bahnschrift SemiCondensed, DIN Condensed, Roboto Condensed, Ubuntu Condensed, Liberation Sans Narrow, Nimbus Sans Narrow, Inter</FontFamily>
+
     <ResourceDictionary.ThemeDictionaries>
 
         <!-- Every theme without a dictionary of its own (light, dark, high contrast). -->
@@ -45,23 +54,40 @@
             <CornerRadius x:Key="RadiusPill">999</CornerRadius>
         </ResourceDictionary>
 
-        <!-- Terminal: everything square, one monospace face. The Fluent keys reach its own controls (buttons, fields,
-             checks, menus, tooltips) and the window font. -->
+        <!-- Terminal: everything square (SquareCorners.axaml, shared by every square theme), one monospace face. The
+             Fluent keys reach its own controls (buttons, fields, checks, menus, tooltips, sliders) and the window font. -->
         <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Terminal}">
-            <CornerRadius x:Key="RadiusXxs">0</CornerRadius>
-            <CornerRadius x:Key="RadiusXs">0</CornerRadius>
-            <CornerRadius x:Key="RadiusSm">0</CornerRadius>
-            <CornerRadius x:Key="RadiusMd">0</CornerRadius>
-            <CornerRadius x:Key="RadiusLg">0</CornerRadius>
-            <CornerRadius x:Key="RadiusXl">0</CornerRadius>
-            <CornerRadius x:Key="RadiusXxl">0</CornerRadius>
-            <CornerRadius x:Key="RadiusPill">0</CornerRadius>
-            <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
-            <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
-            <CornerRadius x:Key="SliderThumbCornerRadius">0</CornerRadius>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://LinFan.App/Theme/SquareCorners.axaml" />
+            </ResourceDictionary.MergedDictionaries>
             <StaticResource x:Key="ContentControlThemeFontFamily" ResourceKey="MonoFontFamily" />
             <!-- Monospace runs wider: a point smaller keeps fixed-width places (side menus, tiles, chips) from cutting off. -->
             <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
+        </ResourceDictionary>
+
+        <!-- Blueprint and brutal: square like the terminal, each in its own face. -->
+        <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Blueprint}">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://LinFan.App/Theme/SquareCorners.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <StaticResource x:Key="ContentControlThemeFontFamily" ResourceKey="BlueprintFontFamily" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Brutal}">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://LinFan.App/Theme/SquareCorners.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <StaticResource x:Key="ContentControlThemeFontFamily" ResourceKey="BrutalFontFamily" />
+        </ResourceDictionary>
+
+        <!-- Cockpit: square as well, the slider thumb included - its corners are not rounded but cut, and only where
+             Layout.axaml cuts them (Controls/Chamfer: cards, buttons, chips). Rounded radii would sit oddly next to the cut
+             corners. The body text keeps Fluent's Inter; the condensed face goes on tabs, buttons and group titles
+             (Layout.axaml). -->
+        <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Cockpit}">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://LinFan.App/Theme/SquareCorners.axaml" />
+            </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
 
     </ResourceDictionary.ThemeDictionaries>

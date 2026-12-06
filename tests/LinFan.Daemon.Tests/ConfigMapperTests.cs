@@ -4,6 +4,7 @@ using LinFan.Core.Models;
 using LinFan.Core.Services;
 using LinFan.Daemon;
 using LinFan.Ipc.Messages;
+using LinFan.Shared;
 using Xunit;
 
 namespace LinFan.Daemon.Tests;
@@ -22,6 +23,128 @@ public class ConfigMapperTests
     {
         Fans = fans,
     };
+
+    // --- IsPump: a peer that does not know the field must never switch the protection off --------
+
+    private static AppConfig PumpConfig(bool pump) =>
+        new() { Fans = new[] { new FanConfig { FanId = "p", Name = "p", IsPump = pump } } };
+
+    [Fact]
+    public void Merge_APeerThatSendsNoPumpFlag_KeepsTheDaemonsFlag()
+    {
+        FanConfig fan = Assert.Single(ConfigMapper.Merge(PumpConfig(true), IpcWith(new IpcFanAssignment("p", "p", 0))).Fans);
+
+        Assert.True(fan.IsPump);
+    }
+
+    [Fact]
+    public void Merge_AnExplicitFlag_Wins_BothWays()
+    {
+        Assert.False(Assert.Single(ConfigMapper.Merge(PumpConfig(true),
+            IpcWith(new IpcFanAssignment("p", "p", 0, IsPump: false))).Fans).IsPump);
+        Assert.True(Assert.Single(ConfigMapper.Merge(PumpConfig(false),
+            IpcWith(new IpcFanAssignment("p", "p", 0, IsPump: true))).Fans).IsPump);
+    }
+
+    [Fact]
+    public void Merge_ANewFanWithTheFlag_IsAPump()
+    {
+        FanConfig fan = Assert.Single(ConfigMapper.Merge(AppConfig.Empty,
+            IpcWith(new IpcFanAssignment("p", "p", 0, IsPump: true))).Fans);
+
+        Assert.True(fan.IsPump);
+    }
+
+    [Fact]
+    public void Replace_KeepsTheFlag_WhenTheBackupPredatesIt()
+    {
+        FanConfig fan = Assert.Single(ConfigMapper.Replace(PumpConfig(true),
+            IpcWith(new IpcFanAssignment("p", "p", 0))).Fans);
+
+        Assert.True(fan.IsPump);
+    }
+
+    [Fact]
+    public void ToIpc_CarriesTheFlagToTheGui()
+    {
+        IpcFanAssignment fan = Assert.Single(ConfigMapper.ToIpc(PumpConfig(true)).Fans);
+
+        Assert.True(fan.IsPump);
+    }
+
+    // --- StopAtZero: merged like IsPump, an older peer leaves the daemon's value ------------------------------------
+
+    private static AppConfig StopConfig(bool stopAtZero) =>
+        new() { Fans = new[] { new FanConfig { FanId = "f", Name = "f", StopAtZero = stopAtZero } } };
+
+    [Fact]
+    public void Merge_APeerThatSendsNoStopFlag_KeepsTheDaemonsFlag()
+    {
+        Assert.True(Assert.Single(ConfigMapper.Merge(StopConfig(true), IpcWith(new IpcFanAssignment("f", "f", 0))).Fans)
+            .StopAtZero);
+    }
+
+    [Fact]
+    public void Merge_AnExplicitStopFlag_Wins_BothWays()
+    {
+        Assert.False(Assert.Single(ConfigMapper.Merge(StopConfig(true),
+            IpcWith(new IpcFanAssignment("f", "f", 0, StopAtZero: false))).Fans).StopAtZero);
+        Assert.True(Assert.Single(ConfigMapper.Merge(StopConfig(false),
+            IpcWith(new IpcFanAssignment("f", "f", 0, StopAtZero: true))).Fans).StopAtZero);
+    }
+
+    [Fact]
+    public void Replace_FromABackupWithoutTheStopFlag_TurnsItOff()
+    {
+        Assert.False(Assert.Single(ConfigMapper.Replace(StopConfig(true), IpcWith(new IpcFanAssignment("f", "f", 0))).Fans)
+            .StopAtZero);
+        Assert.True(Assert.Single(ConfigMapper.Replace(StopConfig(false),
+            IpcWith(new IpcFanAssignment("f", "f", 0, StopAtZero: true))).Fans).StopAtZero);
+    }
+
+    [Fact]
+    public void ToIpc_CarriesTheStopFlagToTheGui()
+    {
+        Assert.True(Assert.Single(ConfigMapper.ToIpc(StopConfig(true)).Fans).StopAtZero);
+    }
+
+    [Fact]
+    public void ToIpc_Then_Replace_KeepsTheStopEvidenceAndTheRevision()
+    {
+        var cal = new FanCalibration
+        {
+            StartPwm = 64,
+            MinRpm = 800,
+            MaxRpm = 1800,
+            Tachometer = "nct/fan1",
+            StopPwm = 3,
+            Revision = 1,
+            Samples = [new(3, 0), new(32, 0), new(64, 800), new(255, 1800)],
+        };
+        var config = new AppConfig { Fans = [new FanConfig { FanId = "nct/pwm1", MinPwm = 64, Calibration = cal }] };
+
+        IpcFanCalibration sent = ConfigMapper.ToIpc(config).Fans.Single().Calibration!;
+        FanCalibration restored = ConfigMapper.Replace(AppConfig.Empty, ConfigMapper.ToIpc(config)).Fans.Single().Calibration!;
+
+        Assert.Equal((3, 1), (sent.StopPwm, sent.Revision));
+        Assert.Equal((byte?)3, restored.StopPwm);
+        Assert.Equal(1, restored.Revision);
+    }
+
+    [Theory]
+    [InlineData(null, null)]   // a peer that predates the field: no evidence
+    [InlineData(-1, null)]     // no raw PWM: no evidence either, never clamped onto 0
+    [InlineData(256, null)]
+    [InlineData(0, (byte)0)]
+    public void Replace_TakesOnlyARawStopPwm_AsEvidence(int? sent, byte? stored)
+    {
+        AppConfig replaced = ConfigMapper.Replace(AppConfig.Empty, IpcWith(new IpcFanAssignment("f1", "F", 96,
+            Calibration: new IpcFanCalibration(96, 400, 1800, StopPwm: sent))));
+
+        FanCalibration cal = replaced.Fans.Single().Calibration!;
+        Assert.Equal(stored, cal.StopPwm);
+        Assert.Equal(0, cal.Revision);                             // no revision sent: an old calibration
+    }
 
     // --- Merge: Kalibrierung & nicht editierte Felder bleiben erhalten ---------------------------
 
@@ -786,7 +909,7 @@ public class ConfigMapperTests
 
         Assert.Equal(72.0, reset.FailSafeTempC);
         Assert.Equal(2500, reset.PollIntervalMs);
-        Assert.Equal(3, reset.SchemaVersion);
+        Assert.Equal(AppConfig.CurrentSchemaVersion, reset.SchemaVersion); // nothing of the old schema is left
         Assert.Empty(reset.Fans);
         Assert.Empty(reset.Curves);
         Assert.Empty(reset.Sensors);
@@ -1025,5 +1148,55 @@ public class ConfigMapperTests
         Assert.Equal("f1", previous);
         Assert.Null(result.Fans.Single(f => f.FanId == "f1").RpmSource);       // one sensor, one fan
         Assert.Equal("io/fan/1", result.Fans.Single(f => f.FanId == "f2").RpmSource);
+    }
+
+    // --- CurveContractMapping: the curve/calibration mapping the GUI shares (linked source file) --------
+
+    [Fact]
+    public void CurveContractMapping_ToIpcCurve_MirrorsTheFirstSourceIntoTheOldField()
+    {
+        var curve = new CurveConfig { Id = "c", Name = "C", SourceSensorIds = ["cpu", "gpu"], SmoothingSeconds = 5 };
+
+        IpcCurve ipc = CurveContractMapping.ToIpcCurve(curve);
+
+        Assert.Equal("cpu", ipc.SourceSensorId);
+        Assert.Equal(["cpu", "gpu"], ipc.SourceSensorIds);
+        Assert.Equal(5, ipc.SmoothingSeconds);
+    }
+
+    [Fact]
+    public void CurveContractMapping_ToCoreCurve_FromAnOlderPeer_KeepsSmoothingOn()
+    {
+        var ipc = new IpcCurve("c", "C", "cpu", 2, [new IpcCurvePoint(40, 30)]);
+
+        CurveConfig curve = CurveContractMapping.ToCoreCurve(ipc);
+
+        Assert.Equal(["cpu"], curve.SourceSensorIds);
+        Assert.Equal(CurveConfig.DefaultSmoothingSeconds, curve.SmoothingSeconds);
+        Assert.Equal(InterpolationMode.Linear, curve.InterpolationMode);
+        Assert.Equal(new CurvePoint(40, 30), Assert.Single(curve.Points));
+    }
+
+    [Fact]
+    public void CurveContractMapping_ToIpcCalibration_ASeriesThatIsNull_IsEmpty()
+    {
+        var cal = new FanCalibration { StartPwm = 80, MinRpm = 400, MaxRpm = 1800, Samples = null! };
+
+        IpcFanCalibration ipc = CurveContractMapping.ToIpcCalibration(cal);
+
+        Assert.Empty(ipc.Samples!);
+    }
+
+    [Fact]
+    public void CurveContractMapping_ToCoreCalibration_ClampsTheStartPoint_TrimsTheSensor_AndDropsBadSamples()
+    {
+        var ipc = new IpcFanCalibration(300, 400, 1800, "  nct/fan1 ",
+            [new IpcCalibrationSample(-1, 100), null!, new IpcCalibrationSample(128, 900), new IpcCalibrationSample(256, 1)]);
+
+        FanCalibration cal = CurveContractMapping.ToCoreCalibration(ipc);
+
+        Assert.Equal((byte)255, cal.StartPwm);
+        Assert.Equal("nct/fan1", cal.Tachometer);
+        Assert.Equal(new CalibrationSample(128, 900), Assert.Single(cal.Samples));
     }
 }

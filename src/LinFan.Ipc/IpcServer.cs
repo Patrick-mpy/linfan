@@ -11,10 +11,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace LinFan.Ipc;
 
 /// <summary>
-/// IPC-Server (läuft im privilegierten Daemon). Hört über einen <see cref="IIpcServerTransport"/> am
-/// Endpunkt, pusht <see cref="IpcSnapshot"/>s (NDJSON, eine Zeile pro Tick) an alle verbundenen
-/// Clients und leitet eingehende <see cref="IpcCommand"/>s an <see cref="CommandHandler"/> weiter.
-/// Die Protokoll-Schicht ist transport-neutral - Unix-Socket vs. Named Pipe entscheidet der Transport.
+/// IPC server (runs in the privileged daemon). Listens at the endpoint through an <see cref="IIpcServerTransport"/>,
+/// pushes <see cref="IpcSnapshot"/>s (NDJSON, one line per tick) to every connected client that is not paused and hands
+/// incoming <see cref="IpcCommand"/>s to <see cref="CommandHandler"/>. The protocol layer is transport-neutral - the
+/// transport decides between Unix socket and named pipe.
 /// </summary>
 public sealed class IpcServer : IIpcServer
 {
@@ -59,6 +59,20 @@ public sealed class IpcServer : IIpcServer
     private const int RetainedLineBufferBytes = 64 * 1024;
 
     /// <summary>
+    /// Longest request id a <see cref="IpcCommand.ServiceLog"/> answer carries back - the daemon's bound for every
+    /// <see cref="IpcCommand.RequestId"/> (<c>ConfigLimits.MaxTextLength</c>; this project references no Core, a test
+    /// keeps the two equal).
+    /// </summary>
+    internal const int MaxRequestIdChars = 256;
+
+    /// <summary>
+    /// A connection gets at most one <see cref="IpcCommand.ServiceLog"/> answer per this time, and a read this recent
+    /// is sent again instead of reading anew: a group member asking over and over must not make the root daemon read
+    /// and serialize megabytes each tick.
+    /// </summary>
+    private static readonly TimeSpan ServiceLogInterval = TimeSpan.FromSeconds(IpcCommand.ServiceLogIntervalSeconds);
+
+    /// <summary>
     /// Commands logged with the connection that sent them: every member of the group has the same authority, so the
     /// log is the only way to tell who changed the config or started a device action. Frequent ones (manual PWM while a
     /// slider moves) stay out of it.
@@ -68,7 +82,8 @@ public sealed class IpcServer : IIpcServer
         IpcCommand.SaveConfig, IpcCommand.ReplaceConfig, IpcCommand.ResetConfig, IpcCommand.Reload,
         IpcCommand.SetActiveProfile, IpcCommand.SetCurveEnabled, IpcCommand.SetFanTachometer,
         IpcCommand.AcceptHardware, IpcCommand.ForgetHardware,
-        IpcCommand.StartCalibration, IpcCommand.Identify, IpcCommand.StartTachMapping,
+        IpcCommand.StartCalibration, IpcCommand.Identify, IpcCommand.StartTachMapping, IpcCommand.AcknowledgePumpStop,
+        IpcCommand.SetFailSafeTemp, IpcCommand.SetVerboseLog, IpcCommand.SetPlausibilityTrace,
     };
 
     private readonly string _path;
@@ -80,14 +95,29 @@ public sealed class IpcServer : IIpcServer
     private readonly int _maxClients;
     private readonly TimeSpan _partialLineTimeout;
     private readonly List<Client> _clients = new();
+    // Lock order: a client's Gate, then _lock - whoever holds _lock never takes a gate.
     private readonly object _lock = new();
     private int _lastConnectionId;
 
-    /// <summary>Wird für jedes empfangene Kommando aufgerufen (z. B. Config-Reload).</summary>
+    // The snapshot BroadcastAsync was given last, log included: what a resuming client gets at once.
+    private IpcSnapshot? _last;
+
+    // Guards each client's ServiceLogRequest and ServiceLogAcceptedAt, whether a read of the service log runs - one at
+    // a time for all connections - and the last read's result. Lock order: this, then _lock; nothing else is taken
+    // under it.
+    private readonly object _serviceLogLock = new();
+    private readonly TimeSpan _serviceLogInterval;
+    private bool _serviceLogReading;
+    private (long At, string? Text, string? Problem)? _lastServiceLog;
+
+    /// <inheritdoc/>
     public Action<IpcCommand>? CommandHandler { get; set; }
 
-    /// <summary>Wird bei jeder Verbindungs-Änderung mit der aktuellen Client-Anzahl aufgerufen.</summary>
+    /// <inheritdoc/>
     public Action<int>? ClientsChanged { get; set; }
+
+    /// <inheritdoc/>
+    public Func<(string? Text, string? Problem)>? ServiceLogHandler { get; set; }
 
     /// <param name="path">Expliziter Endpunkt (v. a. Tests); ohne Angabe der OS-Default.</param>
     /// <param name="transport">Transport-Implementierung; ohne Angabe der OS-passende Default.</param>
@@ -103,8 +133,9 @@ public sealed class IpcServer : IIpcServer
     /// </summary>
     internal IpcServer(string? path, IIpcServerTransport? transport, ILogger? log, int maxCommandBytes,
                        TimeSpan? acceptRetryDelay = null, TimeSpan? writeTimeout = null, int maxClients = MaxClients,
-                       TimeSpan? partialLineTimeout = null)
+                       TimeSpan? partialLineTimeout = null, TimeSpan? serviceLogInterval = null)
     {
+        _serviceLogInterval = serviceLogInterval ?? ServiceLogInterval;
         _path = path ?? IpcEndpoint.SocketPath;
         _log = log ?? NullLogger.Instance;
         _transport = transport ?? IpcTransportFactory.CreateServer(_log); // Logger für Zugriffskontrolle/Audit
@@ -125,6 +156,28 @@ public sealed class IpcServer : IIpcServer
         }
     }
 
+    public bool HasWatchingClients
+    {
+        get
+        {
+            lock (_lock) return _clients.Exists(c => !c.Paused);
+        }
+    }
+
+    public bool HasLogStreamClients
+    {
+        get
+        {
+            lock (_lock) return _clients.Exists(c => c.LogStream);
+        }
+    }
+
+    /// <summary>Test seam: the gate of connection <paramref name="connectionId"/>, to hold it from outside.</summary>
+    internal object ClientGate(int connectionId)
+    {
+        lock (_lock) return _clients.Single(c => c.Id == connectionId).Gate;
+    }
+
     public Task StartAsync(CancellationToken ct)
     {
         _transport.Listen(_path, ct);
@@ -133,44 +186,270 @@ public sealed class IpcServer : IIpcServer
     }
 
     /// <summary>
-    /// Queues the snapshot for every connected client and returns without waiting for any of them; each
-    /// client's own writer drains its queue. A client whose queue is full is dropped as stalled.
+    /// Queues the snapshot for every connected client that is not paused and returns without waiting for any of them;
+    /// each client's own writer drains its queue. A client whose queue is full is dropped as stalled. A paused client is
+    /// skipped and keeps what it was sent so far; its resume queues the snapshot given here last (<see cref="Enqueue"/>).
+    /// </summary>
+    public Task BroadcastAsync(IpcSnapshot snapshot)
+    {
+        Volatile.Write(ref _last, snapshot); // first: a resume from now on queues this tick
+        List<Client> targets;
+        lock (_lock)
+            targets = _clients.ToList();
+
+        var payloads = new Dictionary<(bool Config, long LogAfter), byte[]>();
+        foreach (Client client in targets)
+        {
+            // Never waits: a gate its reader holds right now (pause, resume) skips the client for this tick - a pause
+            // wants none, a resume queues this tick once it lets go (SetPaused).
+            if (client.Paused || !Monitor.TryEnter(client.Gate))
+                continue;
+            bool queued;
+            try
+            {
+                queued = client.Paused || Enqueue(client, snapshot, payloads);
+            }
+            finally
+            {
+                Monitor.Exit(client.Gate);
+            }
+            if (!queued)
+                DropStalled(client);
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Queues <paramref name="snapshot"/> for <paramref name="client"/> unless it is queued already, cut to what the
+    /// client asked for. Clients at the same point share one serialized payload from <paramref name="payloads"/>.
     /// <para>
     /// A client that asked for it (<see cref="IpcCommand.ConfigOnChange"/>) gets the config only when its
     /// <see cref="IpcSnapshot.ConfigRevision"/> differs from the one last queued for it; every other snapshot goes
     /// without. The whole config is serialized only for a client that needs it.
     /// </para>
+    /// <para>
+    /// <see cref="IpcSnapshot.Log"/> holds the records the daemon keeps: a client that asked for them
+    /// (<see cref="IpcCommand.LogStream"/>) gets those past the last one queued for it, every other client none.
+    /// </para>
+    /// <para>
+    /// A client with an answer to its <see cref="IpcCommand.ServiceLog"/> request waiting gets it with this snapshot,
+    /// in a payload of its own - never from or into the shared ones, which would hand the log to other connections.
+    /// </para>
+    /// <para>
+    /// The caller holds <c>client.Gate</c>, so this only compares, serializes and writes to the outbox. It returns
+    /// <c>false</c> when the outbox took nothing; the caller handles that once it has let go of the gate.
+    /// </para>
     /// </summary>
-    public Task BroadcastAsync(IpcSnapshot snapshot)
+    private static bool Enqueue(Client client, IpcSnapshot snapshot, Dictionary<(bool Config, long LogAfter), byte[]> payloads)
     {
-        List<Client> targets;
-        lock (_lock)
-            targets = _clients.ToList();
-
-        byte[]? full = null;
-        byte[]? withoutConfig = null;
-        foreach (Client client in targets)
+        if (ReferenceEquals(client.LastQueued, snapshot))
+            return true; // this tick is on its way already
+        bool alreadyHasIt = client.ConfigOnChange && snapshot.Config is not null
+            && snapshot.ConfigRevision is { } revision && client.QueuedConfigRevision == revision;
+        IReadOnlyList<IpcLogRecord>? log = snapshot.Log;
+        bool streams = client.LogStream && log is not null;
+        long logAfter = streams ? client.QueuedLogSeq : -1;
+        IReadOnlyList<IpcLogRecord>? newRecords = streams ? RecordsAfter(log!, logAfter) : null;
+        IpcServiceLog? serviceLog = Volatile.Read(ref client.PendingServiceLog);
+        byte[]? payload;
+        if (serviceLog is not null)
         {
-            bool alreadyHasIt = client.ConfigOnChange && snapshot.Config is not null
-                && snapshot.ConfigRevision is { } revision && client.QueuedConfigRevision == revision;
-            byte[] payload = alreadyHasIt
-                ? withoutConfig ??= IpcJson.SerializeLine(snapshot with { Config = null })
-                : full ??= IpcJson.SerializeLine(snapshot);
-
-            if (client.Outbox.Writer.TryWrite(payload))
+            payload = IpcJson.SerializeLine(snapshot with
             {
-                client.QueuedConfigRevision = snapshot.ConfigRevision;
-                continue;
-            }
-
-            if (client.IsClosed)
-                continue; // disconnected in the meantime, not stalled
-
-            _log.LogWarning("IPC: Client liest nicht mehr ({Capacity} Snapshots offen) - Verbindung getrennt.",
-                OutboxCapacity);
-            Remove(client);
+                Config = alreadyHasIt ? null : snapshot.Config,
+                Log = newRecords,
+                ServiceLog = serviceLog,
+            });
         }
-        return Task.CompletedTask;
+        else if (!payloads.TryGetValue((!alreadyHasIt, logAfter), out payload))
+        {
+            payload = IpcJson.SerializeLine(snapshot with
+            {
+                Config = alreadyHasIt ? null : snapshot.Config,
+                Log = newRecords,
+            });
+            payloads[(!alreadyHasIt, logAfter)] = payload;
+        }
+
+        if (!client.Outbox.Writer.TryWrite(payload))
+            return false;
+        if (serviceLog is not null)
+            Interlocked.CompareExchange(ref client.PendingServiceLog, null, serviceLog); // a newer answer stays
+        client.LastQueued = snapshot;
+        client.QueuedConfigRevision = snapshot.ConfigRevision;
+        if (newRecords is { Count: > 0 })
+            client.QueuedLogSeq = newRecords[^1].Seq;
+        return true;
+    }
+
+    /// <summary>A client whose outbox took nothing: gone already, or stalled and dropped. Never under its gate.</summary>
+    private void DropStalled(Client client)
+    {
+        if (client.IsClosed)
+            return; // disconnected in the meantime, not stalled
+
+        _log.LogWarning("IPC: connection #{Id} stopped reading ({Capacity} snapshots pending) - dropped.",
+            client.Id, OutboxCapacity);
+        Remove(client);
+    }
+
+    /// <summary>
+    /// <see cref="IpcCommand.PauseSnapshots"/> and <see cref="IpcCommand.ResumeSnapshots"/>, on the connection's reader. A
+    /// resume of a paused client queues the last tick at once - with the config if it changed meanwhile and the log
+    /// records the client has not had. A failure here costs the resume, never the reader.
+    /// </summary>
+    private void SetPaused(Client client, bool paused)
+    {
+        // Only this reader writes Paused. A command that changes nothing must not take the gate: a broadcast that finds
+        // it held skips this client's tick, and nothing would queue it again.
+        if (client.Paused == paused)
+            return;
+        try
+        {
+            bool queued = true;
+            if (paused)
+            {
+                lock (client.Gate)
+                    client.Paused = true;
+            }
+            else
+            {
+                // A broadcast that met the gate held skipped this client - having set _last first, so the tick it
+                // skipped shows here once the gate is free again - otherwise the client would see nothing until the
+                // next tick.
+                IpcSnapshot? last;
+                do
+                {
+                    lock (client.Gate)
+                    {
+                        // Before queuing: should that fail, the client streams again from the next tick instead of
+                        // staying paused while its GUI believes it resumed.
+                        client.Paused = false;
+                        last = Volatile.Read(ref _last);
+                        if (last is not null)
+                            queued = Enqueue(client, last, new Dictionary<(bool Config, long LogAfter), byte[]>());
+                    }
+                }
+                while (queued && !ReferenceEquals(Volatile.Read(ref _last), last));
+            }
+            if (!queued)
+                DropStalled(client);
+            _log.LogDebug("IPC: connection #{Id} {State} its snapshots.", client.Id, paused ? "paused" : "resumed");
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "IPC: {State} the snapshots of connection #{Id} failed.",
+                paused ? "Pausing" : "Resuming", client.Id);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="IpcCommand.ServiceLog"/>, on the connection's reader. A connection that had an answer within
+    /// <see cref="ServiceLogInterval"/> gets none; otherwise a read that recent answers at once, a running one is
+    /// joined, or a new one starts. The request id goes back to this peer alone and never into a log.
+    /// </summary>
+    private void RequestServiceLog(Client client, string? requestId)
+    {
+        if (ServiceLogHandler is null || !IsWellFormedRequestId(requestId))
+        {
+            _log.LogDebug("IPC: serviceLog from connection #{Id} left unanswered (no reader, or a malformed id).",
+                client.Id);
+            return;
+        }
+        bool start = false, tooSoon;
+        IpcServiceLog? recent = null;
+        lock (_serviceLogLock)
+        {
+            tooSoon = client.ServiceLogAcceptedAt is { } accepted
+                && Stopwatch.GetElapsedTime(accepted) < _serviceLogInterval;
+            if (!tooSoon)
+            {
+                client.ServiceLogAcceptedAt = Stopwatch.GetTimestamp();
+                if (!_serviceLogReading && _lastServiceLog is { } last
+                    && Stopwatch.GetElapsedTime(last.At) < _serviceLogInterval)
+                {
+                    recent = new IpcServiceLog(requestId!, last.Text, last.Problem);
+                }
+                else
+                {
+                    client.ServiceLogRequest = requestId;
+                    start = !_serviceLogReading;
+                    _serviceLogReading = true;
+                }
+            }
+        }
+        if (tooSoon)
+        {
+            _log.LogDebug("IPC: serviceLog from connection #{Id} dropped - asked again too soon.", client.Id);
+            return;
+        }
+        if (recent is not null)
+        {
+            Volatile.Write(ref client.PendingServiceLog, recent);
+            return;
+        }
+        if (!start)
+            return; // the running read answers it
+        // Audited: what it answers is the daemon's log, which otherwise only an administrator reads.
+        _log.LogInformation("IPC: reading the service log for connection #{Id} ({Peer}).", client.Id, client.Peer);
+        // A thread of its own: a disk that hangs must not hold a pool thread the control loop's timer may need.
+        _ = Task.Factory.StartNew(ReadServiceLog, CancellationToken.None, TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+    }
+
+    /// <summary>Printable ASCII within the daemon's bound: stricter than the rule for other request ids.</summary>
+    private static bool IsWellFormedRequestId(string? requestId) =>
+        requestId is { Length: > 0 and <= MaxRequestIdChars } && requestId.All(c => c is >= ' ' and <= '~');
+
+    /// <summary>
+    /// Reads the service log once and leaves the answer, under each one's own id, with every connection that asked by
+    /// now; each gets it with the next snapshot queued for it (<see cref="Enqueue"/>).
+    /// </summary>
+    private void ReadServiceLog()
+    {
+        (string? Text, string? Problem) read = (null, IpcServiceLog.Unreadable);
+        try
+        {
+            read = ServiceLogHandler?.Invoke() ?? read;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "IPC: reading the service log failed.");
+        }
+        finally
+        {
+            // The clients are listed under the same lock their requests are noted under: a request either finds this
+            // read still running and is answered here, or starts the next one.
+            lock (_serviceLogLock)
+            {
+                _serviceLogReading = false;
+                _lastServiceLog = (Stopwatch.GetTimestamp(), read.Text, read.Problem);
+                List<Client> clients;
+                lock (_lock)
+                    clients = _clients.ToList();
+                foreach (Client client in clients)
+                {
+                    if (client.ServiceLogRequest is not { } id)
+                        continue;
+                    client.ServiceLogRequest = null;
+                    Volatile.Write(ref client.PendingServiceLog, new IpcServiceLog(id, read.Text, read.Problem));
+                }
+            }
+        }
+    }
+
+    /// <summary>The records of <paramref name="log"/> (oldest first) numbered past <paramref name="after"/>.</summary>
+    private static IReadOnlyList<IpcLogRecord> RecordsAfter(IReadOnlyList<IpcLogRecord> log, long after)
+    {
+        int first = log.Count;
+        while (first > 0 && log[first - 1].Seq > after)
+            first--;
+        if (first == 0)
+            return log;
+        var records = new IpcLogRecord[log.Count - first];
+        for (int i = first; i < log.Count; i++)
+            records[i - first] = log[i];
+        return records;
     }
 
     private async Task WriteSnapshotsAsync(Client client)
@@ -186,12 +465,12 @@ public sealed class IpcServer : IIpcServer
         }
         catch (TimeoutException)
         {
-            _log.LogWarning("IPC: Snapshot-Schreiben an einen Client dauerte über {Ms} ms - Verbindung getrennt.",
+            _log.LogWarning("IPC: writing a snapshot to a client took over {Ms} ms - connection closed.",
                 _writeTimeout.TotalMilliseconds);
         }
         catch (Exception ex)
         {
-            _log.LogDebug(ex, "IPC: Broadcast an einen Client fehlgeschlagen - Client entfernt.");
+            _log.LogDebug(ex, "IPC: broadcast to a client failed - client removed.");
         }
         finally
         {
@@ -228,8 +507,8 @@ public sealed class IpcServer : IIpcServer
                 if (!failureLogged)
                 {
                     failureLogged = true;
-                    _log.LogWarning(ex, "IPC: Verbindungsannahme fehlgeschlagen - Wiederholung alle {Ms} ms.",
-                        _acceptRetryDelay.TotalMilliseconds);
+                    _log.LogWarning(ex, "IPC: accepting connections failed ({Reason}) - retrying every {Ms} ms.",
+                        ex.Message, _acceptRetryDelay.TotalMilliseconds);
                 }
 
                 try { await Task.Delay(_acceptRetryDelay, ct); }
@@ -254,13 +533,13 @@ public sealed class IpcServer : IIpcServer
                 if (!capLogged)
                 {
                     capLogged = true;
-                    _log.LogWarning("IPC: bereits {Max} Verbindungen - weitere werden abgewiesen.", _maxClients);
+                    _log.LogWarning("IPC: already {Max} connections - further ones are refused.", _maxClients);
                 }
                 connection.Close();
                 continue;
             }
             capLogged = false;
-            _log.LogInformation("IPC: Verbindung #{Id} angenommen ({Peer}).", connection.Id, connection.Peer);
+            _log.LogInformation("IPC: connection #{Id} accepted ({Peer}).", connection.Id, connection.Peer);
             ClientsChanged?.Invoke(count);
             _ = WriteSnapshotsAsync(connection);
             _ = ReadCommandsAsync(connection, ct);
@@ -290,9 +569,9 @@ public sealed class IpcServer : IIpcServer
             Func<bool> tooLong = () =>
             {
                 _log.LogWarning(
-                    "IPC: Kommando überschreitet {Max} Bytes ohne Zeilenende - Verbindung getrennt (möglicher DoS).",
+                    "IPC: command exceeds {Max} bytes without a line end - connection closed (possible DoS).",
                     _maxCommandBytes);
-                return false; // finally entfernt den Client
+                return false; // the finally removes the client
             };
             while (true)
             {
@@ -317,14 +596,14 @@ public sealed class IpcServer : IIpcServer
                 }
                 catch (TimeoutException)
                 {
-                    _log.LogWarning("IPC: Kommandozeile nach {Seconds} s nicht abgeschlossen - Verbindung getrennt.",
+                    _log.LogWarning("IPC: command line not finished after {Seconds} s - connection closed.",
                         _partialLineTimeout.TotalSeconds);
                     break;
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
                 {
-                    _log.LogDebug(ex, "IPC: Lesefehler auf der Client-Verbindung - Verbindung wird geschlossen.");
+                    _log.LogDebug(ex, "IPC: read error on the client connection - closing the connection.");
                     break;
                 }
 
@@ -341,7 +620,7 @@ public sealed class IpcServer : IIpcServer
         }
     }
 
-    /// <summary>Deserialisiert eine gepufferte NDJSON-Zeile (UTF-8) und übergibt das Kommando an den Handler.</summary>
+    /// <summary>Deserializes a buffered NDJSON line (UTF-8) and hands the command to the handler.</summary>
     private void DispatchLine(Client client, ReadOnlySpan<byte> line)
     {
         IpcCommand? command;
@@ -351,7 +630,7 @@ public sealed class IpcServer : IIpcServer
         }
         catch (Exception ex)
         {
-            _log.LogDebug(ex, "IPC: ungültige Kommandozeile verworfen ({Bytes} Bytes).", line.Length);
+            _log.LogDebug(ex, "IPC: invalid command line dropped ({Bytes} bytes).", line.Length);
             return;
         }
 
@@ -364,6 +643,29 @@ public sealed class IpcServer : IIpcServer
             client.ConfigOnChange = true;
             return;
         }
+        if (command.Command == IpcCommand.LogStream)
+        {
+            client.LogStream = true;
+            return;
+        }
+        if (command.Command is IpcCommand.PauseSnapshots or IpcCommand.ResumeSnapshots)
+        {
+            SetPaused(client, command.Command == IpcCommand.PauseSnapshots);
+            return;
+        }
+        if (command.Command == IpcCommand.ServiceLog)
+        {
+            RequestServiceLog(client, command.RequestId);
+            return;
+        }
+
+        // A paused connection does not watch the fans (HasWatchingClients), so it takes none over by hand. Pause and
+        // commands share this reader: the check cannot race the pause. Before the audit, which would name it as the one.
+        if (client.Paused && command.Command == IpcCommand.SetManualPwm)
+        {
+            _log.LogDebug("IPC: setManualPwm from paused connection #{Id} dropped.", client.Id);
+            return;
+        }
 
         // Only names from the set reach the log: the command text itself comes from the peer. Manual PWM arrives many
         // times a second while a slider moves - its first one names who took a fan over by hand.
@@ -371,7 +673,7 @@ public sealed class IpcServer : IIpcServer
         if (AuditedCommands.Contains(command.Command) || firstManual)
         {
             client.ManualLogged |= firstManual;
-            _log.LogInformation("IPC: {Command} von Verbindung #{Id} ({Peer}).", command.Command, client.Id, client.Peer);
+            _log.LogInformation("IPC: {Command} from connection #{Id} ({Peer}).", command.Command, client.Id, client.Peer);
         }
 
         try
@@ -380,9 +682,9 @@ public sealed class IpcServer : IIpcServer
         }
         catch (Exception ex)
         {
-            // Der Handler (Daemon) darf die Client-Leseschleife nie reißen - ein einzelnes fehlerhaftes
-            // Kommando brächte sonst den ganzen Reader (und damit diese GUI-Verbindung) zu Fall.
-            _log.LogWarning(ex, "IPC: Verarbeitung des Kommandos {Command} fehlgeschlagen.", command.Command);
+            // The handler (daemon) must never take the client's reader down - one bad command would otherwise end the
+            // whole reader, and with it this GUI's connection.
+            _log.LogWarning(ex, "IPC: handling the command {Command} failed.", command.Command);
         }
     }
 
@@ -398,8 +700,8 @@ public sealed class IpcServer : IIpcServer
         client.Close();
         if (removed)
         {
-            _log.LogInformation("IPC: Verbindung #{Id} beendet.", client.Id);
-            ClientsChanged?.Invoke(count); // nur bei echtem Entfernen (Remove wird teils doppelt gerufen)
+            _log.LogInformation("IPC: connection #{Id} ended.", client.Id);
+            ClientsChanged?.Invoke(count); // only on a real removal (Remove is sometimes called twice)
         }
     }
 
@@ -407,12 +709,12 @@ public sealed class IpcServer : IIpcServer
     {
         try
         {
-            return _transport.DescribePeer(connection) ?? "Peer unbekannt";
+            return _transport.DescribePeer(connection) ?? "peer unknown";
         }
         catch (Exception ex)
         {
-            _log.LogDebug(ex, "IPC: Peer einer Verbindung nicht ermittelbar.");
-            return "Peer unbekannt";
+            _log.LogDebug(ex, "IPC: peer of a connection not determinable.");
+            return "peer unknown";
         }
     }
 
@@ -450,11 +752,50 @@ public sealed class IpcServer : IIpcServer
         /// <summary>Set from the connection's reader; read by the broadcaster.</summary>
         public volatile bool ConfigOnChange;
 
-        /// <summary>The config revision last queued with a snapshot for this client; only the broadcaster touches it.</summary>
+        /// <summary>
+        /// Guards what is queued for this client between the broadcaster and the client's reader (resume): the fields
+        /// <see cref="QueuedConfigRevision"/>, <see cref="QueuedLogSeq"/> and <see cref="LastQueued"/> are read and
+        /// written only under it, and <see cref="Paused"/> is set under it. Held only to compare, serialize and write to
+        /// the outbox, never across an await; removing, closing and logging wait until it is released. Lock order: this
+        /// gate, then <c>_lock</c> - whoever holds <c>_lock</c> never takes a gate.
+        /// </summary>
+        public object Gate { get; } = new();
+
+        /// <summary>
+        /// The connection asked for no snapshots (<see cref="IpcCommand.PauseSnapshots"/>). Set by its reader under
+        /// <see cref="Gate"/>; read without it by the broadcaster (checked again under the gate) and by
+        /// <see cref="HasWatchingClients"/>. A new connection starts unpaused.
+        /// </summary>
+        public volatile bool Paused;
+
+        /// <summary>The snapshot last queued for this client (under <see cref="Gate"/>): a tick goes out at most once.</summary>
+        public IpcSnapshot? LastQueued;
+
+        /// <summary>The config revision last queued with a snapshot for this client (under <see cref="Gate"/>).</summary>
         public long? QueuedConfigRevision;
+
+        /// <summary>Set from the connection's reader (<see cref="IpcCommand.LogStream"/>); read by the broadcaster.</summary>
+        public volatile bool LogStream;
+
+        /// <summary>The last log record queued for this client (0: none yet; under <see cref="Gate"/>).</summary>
+        public long QueuedLogSeq;
 
         /// <summary>Whether this connection's first manual PWM command is logged; only its reader touches it.</summary>
         public bool ManualLogged;
+
+        /// <summary>
+        /// The id of a <see cref="IpcCommand.ServiceLog"/> request no read has answered yet (under the server's
+        /// <c>_serviceLogLock</c>).
+        /// </summary>
+        public string? ServiceLogRequest;
+
+        /// <summary>When this connection's last <see cref="IpcCommand.ServiceLog"/> request was taken (under
+        /// <c>_serviceLogLock</c>).</summary>
+        public long? ServiceLogAcceptedAt;
+
+        /// <summary>The answer the next snapshot queued for this client carries; set by the read, cleared once
+        /// queued.</summary>
+        public IpcServiceLog? PendingServiceLog;
 
         public Channel<byte[]> Outbox { get; } = Channel.CreateBounded<byte[]>(
             new BoundedChannelOptions(OutboxCapacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });

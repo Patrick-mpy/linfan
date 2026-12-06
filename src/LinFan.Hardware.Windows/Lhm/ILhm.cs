@@ -56,6 +56,12 @@ internal interface ILhmComputer : IDisposable
 
     /// <summary>Alle Sensoren über die gesamte Hierarchie, bereits flach.</summary>
     IReadOnlyList<ILhmSensor> EnumerateSensors();
+
+    /// <summary>
+    /// Version of the installed PawnIO driver, through which LHM 0.9.6 reaches the mainboard's sensor chip and the CPU;
+    /// <c>null</c> if it is not installed (or its version cannot be read).
+    /// </summary>
+    Version? DriverVersion { get; }
 }
 
 /// <summary>Ein einzelner LHM-Sensor (Temperatur, Drehzahl, Control oder Sonstiges).</summary>
@@ -69,7 +75,10 @@ internal interface ILhmSensor
     /// <summary>Name der besitzenden Hardware - für den Anzeigenamen und das RPM-Pairing-Scope.</summary>
     string HardwareName { get; }
 
-    /// <summary>Klasse der besitzenden Hardware - für die Start-Diagnose (nur-GPU-Erkennung).</summary>
+    /// <summary>
+    /// Class of the owning hardware: the GPU-only start diagnosis, and the hand-back - only Super-I/O and GPU controls get
+    /// LHM's SetDefault() (see <c>WindowsLhmBackend.HasFirmwareAuto</c>).
+    /// </summary>
     LhmHardwareType HardwareType { get; }
 
     LhmSensorType Type { get; }

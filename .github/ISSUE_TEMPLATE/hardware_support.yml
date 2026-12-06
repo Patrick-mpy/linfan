@@ -1,0 +1,66 @@
+name: Hardware support
+description: A sensor or fan is missing, shows wrong values, or cannot be controlled.
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [troubleshooting guide](https://github.com/Patrick-mpy/linfan/blob/main/docs/TROUBLESHOOTING.md)
+        first - a missing driver (Linux) or PawnIO (Windows) is the most common cause.
+  - type: textarea
+    id: what
+    attributes:
+      label: What is missing or wrong?
+      description: Which sensor or fan, and what does LinFan show for it (missing, "read-only", wrong value, does not react)?
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version / distribution
+      placeholder: e.g. Ubuntu 24.04, Windows 11 24H2, macOS 15.2
+    validations:
+      required: true
+  - type: input
+    id: linfan-version
+    attributes:
+      label: LinFan version
+      placeholder: e.g. 0.6.0 · a1b2c3d (Settings › Program)
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Mainboard or laptop model
+      placeholder: e.g. Gigabyte B650 AORUS ELITE AX, Lenovo ThinkPad T14 Gen 3
+    validations:
+      required: true
+  - type: textarea
+    id: list
+    attributes:
+      label: Sensor and fan list
+      description: |
+        Output of `LinFan.Daemon list` - Linux `/opt/linfan/LinFan.Daemon list` · Windows (admin PowerShell)
+        `& "$env:ProgramFiles\LinFan\App\LinFan.Daemon.exe" list`. Helpful too: on Linux the output of `sensors`, on
+        Windows that of `LinFan.Daemon.exe hwdump`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: Diagnosis
+      description: |
+        Drag the ZIP from Settings › Diagnostics › **Save diagnosis …** in here. User and computer names are replaced,
+        but please look inside first - issues are public.

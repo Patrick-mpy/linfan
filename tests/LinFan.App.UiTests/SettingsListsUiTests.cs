@@ -68,7 +68,7 @@ public class SettingsListsUiTests
     {
         var ctrl = UiTestHelpers.NewController(monitor);
         // Tall enough for the longest menu (the position menu) to open below its chip inside the window.
-        var window = new MainWindow { DataContext = ctrl, Height = 800 };
+        var window = new MainWindow(ctrl) { Height = 800 };
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady);
         Assert.Single(window.Find<TabControl>()).SelectedIndex = TabSettings;
@@ -125,7 +125,7 @@ public class SettingsListsUiTests
     {
         var (ctrl, window) = Show(SettingsSection.Sensors);
         TextBox name = window.Find<TextBox>().Single(t => t.Name == "GroupNameBox" && t.DataContext is SensorGroupSection { Name: "Leer" });
-        TextBlock warning = window.Find<TextBlock>().Single(t => t.Text == "Name doppelt" && t.DataContext == name.DataContext);
+        TextBlock warning = window.Find<TextBlock>().Single(t => t.Text == "Name gibt es schon" && t.DataContext == name.DataContext);
         Assert.False(warning.IsEffectivelyVisible);
 
         name.Focus();
@@ -210,7 +210,7 @@ public class SettingsListsUiTests
     }
 
     private static Color FlowColour(Border section) => Assert.IsAssignableFrom<ISolidColorBrush>(
-        section.GetVisualDescendants().OfType<PathIcon>().Single(p => p.Classes.Contains("flow")).Foreground).Color;
+        section.GetVisualDescendants().OfType<PathIcon>().Single(p => p.Classes.Contains("flow") && p.IsVisible).Foreground).Color;
 
     [AvaloniaFact]
     public void IdentifyChip_SitsInTheRow_OnlyForControllableFans_AndIsGoneFromAdvanced()
@@ -243,7 +243,7 @@ public class SettingsListsUiTests
         Assert.False(chip.IsEffectivelyEnabled);
         Assert.Equal(0.42, chip.Opacity, 3);
         Assert.True(ToolTip.GetShowOnDisabled(chip));
-        Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", ToolTip.GetTip(chip));
+        Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", ToolTip.GetTip(chip));
         Assert.Equal("Identifizieren", AutomationProperties.GetName(chip));
     }
 
@@ -308,6 +308,35 @@ public class SettingsListsUiTests
         Assert.DoesNotContain(OpenMenu(window, bulk), i => i.IsChecked);
     }
 
+    /// <summary>
+    /// "Not connected" only while no selected fan read a speed - the bulk menu is rebuilt with the selection, and a
+    /// menu opened before has to show the new one.
+    /// </summary>
+    [AvaloniaFact]
+    public void BulkPositionMenu_OffersNotConnected_OnlyWhileNoSelectedFanTurned()
+    {
+        MonitorSnapshot snapshot = Snapshot();
+        var monitor = new FakeLiveMonitor(snapshot with
+        {
+            Fans = [.. snapshot.Fans.Select(f => f.Id == "nct/pwm2" ? f with { Rpm = 0 } : f)],
+        });
+        var (ctrl, window) = Show(SettingsSection.Fans, monitor);
+        Button bulk = window.Find<Button>().Single(b => b.Name == "FanBulkPositionButton");
+
+        ctrl.Editor.Fans.Single(f => f.FanId == "nct/pwm2").IsSelected = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(OpenMenu(window, bulk), i => (string?)i.Header == "Nicht angeschlossen");
+        bulk.Flyout!.Hide();
+        Dispatcher.UIThread.RunJobs();
+
+        ctrl.Editor.Fans.Single(f => f.FanId == "nct/pwm1").IsSelected = true; // turns at 1200 RPM
+        Dispatcher.UIThread.RunJobs();
+        List<MenuItem> items = OpenMenu(window, bulk);
+
+        Assert.Contains(items, i => (string?)i.Header == "Netzteil");
+        Assert.DoesNotContain(items, i => (string?)i.Header == "Nicht angeschlossen");
+    }
+
     [AvaloniaFact]
     public void PositionMenu_HeadingsAreNotPickable_AndAPickMovesTheFanToThatSection()
     {
@@ -324,6 +353,7 @@ public class SettingsListsUiTests
 
         Click(window, items.First(i => (string?)i.Header == "Netzteil"));
 
+        Assert.False(chip.Flyout!.IsOpen); // a pick closes the menu
         Assert.Equal(FanLocation.Psu, front.Location.Value);
         Assert.Contains(window.Find<Border>(), b => b.DataContext is FanLocationSection { Location: FanLocation.Psu });
     }

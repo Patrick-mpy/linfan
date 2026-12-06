@@ -29,7 +29,7 @@ public class UnsavedChangesUiTests
     {
         var fake = new FakeLiveMonitor(snapshot ?? UiTestHelpers.SampleSnapshot());
         var ctrl = UiTestHelpers.NewController(fake);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady && ctrl.Editor.IsConnected);
         return (ctrl, fake, window);

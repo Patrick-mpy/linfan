@@ -12,7 +12,7 @@ namespace LinFan.App.Services;
 /// </summary>
 internal static class CalibrationBadge
 {
-    /// <summary>A calibration found a start point (<see cref="FanCalibration.NoSafeStart"/>: the fan never started).</summary>
+    /// <summary>A calibration found a start point (<see cref="FanCalibration.NoSafeStart"/>: it turned only at full speed, or was never seen standing - one that never turned fails).</summary>
     public static bool HasSafeStart(byte startPwm) => startPwm != FanCalibration.NoSafeStart;
 
     public static string Hint(byte startPwm) =>

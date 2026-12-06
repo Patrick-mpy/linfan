@@ -10,7 +10,7 @@ namespace LinFan.App.Controls;
 /// The pressure balance bar of Settings › Airflow: the exhaust colour as the track, the intake share filled from the
 /// left, a dashed line at the even point and a knob at the share. Display only; theme colours as <see cref="CurveChart"/>.
 /// </summary>
-public sealed class PressureBar : Control
+public sealed class PressureBar : ThemedControl
 {
     public static readonly StyledProperty<double> IntakePercentProperty =
         AvaloniaProperty.Register<PressureBar, double>(nameof(IntakePercent), 50);
@@ -35,31 +35,7 @@ public sealed class PressureBar : Control
 
     public PressureBar() => Height = 24;
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        ResolveBrushes();
-        ActualThemeVariantChanged += OnThemeChanged;
-        ResourcesChanged += OnResourcesChanged;
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        ActualThemeVariantChanged -= OnThemeChanged;
-        ResourcesChanged -= OnResourcesChanged;
-        base.OnDetachedFromVisualTree(e);
-    }
-
-    // A chosen accent colour arrives as a resource change, not as a change of the theme variant.
-    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnThemeChanged(sender, EventArgs.Empty);
-
-    private void OnThemeChanged(object? sender, EventArgs e)
-    {
-        ResolveBrushes();
-        InvalidateVisual();
-    }
-
-    private void ResolveBrushes()
+    protected override void ResolveBrushes()
     {
         _intake = ColorBrush("IntakeColor", _intake);
         _exhaust = ColorBrush("ExhaustColor", _exhaust);
@@ -68,9 +44,6 @@ public sealed class PressureBar : Control
         if (this.TryFindResource("BgCard", ActualThemeVariant, out object? card) && card is IBrush cardBrush)
             _halo = new Pen(cardBrush, 2);
     }
-
-    private IBrush ColorBrush(string key, IBrush fallback) =>
-        this.TryFindResource(key, ActualThemeVariant, out object? value) && value is Color c ? new SolidColorBrush(c) : fallback;
 
     public override void Render(DrawingContext ctx)
     {

@@ -34,7 +34,7 @@ public class ConfigContractTests
     private static readonly Pair[] Pairs =
     {
         new(typeof(AppConfig), typeof(IpcConfig), new(),
-            CoreOnly: new() { nameof(AppConfig.SchemaVersion), nameof(AppConfig.PollIntervalMs), nameof(AppConfig.FailSafeTempC) },
+            CoreOnly: new() { nameof(AppConfig.SchemaVersion), nameof(AppConfig.PollIntervalMs), nameof(AppConfig.FailSafeTempC), nameof(AppConfig.PlausibilityTrace) },
             IpcOnly: new()),
         new(typeof(FanConfig), typeof(IpcFanAssignment), new(),
             // Calibration wird read-only an die GUI gespiegelt (Badge nach Neustart), bleibt aber
@@ -60,6 +60,17 @@ public class ConfigContractTests
 
     private static IEnumerable<string> PropNames(Type t) =>
         t.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name);
+
+    [Fact]
+    public void ThePlausibilityTraceSwitch_SurvivesASave_AnImportAndAReset()
+    {
+        AppConfig current = AppConfig.Empty with { PlausibilityTrace = true };
+        IpcConfig fromGui = ConfigMapper.ToIpc(AppConfig.Empty);
+
+        Assert.True(ConfigMapper.Merge(current, fromGui).PlausibilityTrace);
+        Assert.True(ConfigMapper.Replace(current, fromGui).PlausibilityTrace);
+        Assert.True(ConfigMapper.Reset(current).PlausibilityTrace);
+    }
 
     [Fact]
     public void AnOmittedMaxPwm_GetsTheCoreDefault()

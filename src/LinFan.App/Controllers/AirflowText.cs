@@ -24,29 +24,6 @@ internal static class AirflowText
         [AirflowTuneService.DefaultCurveId] = Localizer.Instance["CurveEditorCtrl.AirflowCurveDefault"],
     };
 
-    public static string DescribeReason(AirflowFanSuggestion s, string curveName) => s.Reason switch
-    {
-        AirflowReason.HardwareAuto => Localizer.Instance["CurveEditorCtrl.AirflowReasonHardwareAuto"],
-        AirflowReason.NoPositionDefaultCurve => Localizer.Instance["CurveEditorCtrl.AirflowReasonNoPosition"],
-        _ => Localizer.Instance.Format("CurveEditorCtrl.AirflowReasonLocationCurve",
-            FanLocationOption.For(s.Location).Display, curveName),
-    };
-
-    public static string DescribeHint(AirflowHint hint) => hint switch
-    {
-        AirflowHint.NoSensorsConfigured => Localizer.Instance["CurveEditorCtrl.AirflowHintNoSensors"],
-        AirflowHint.NoCaseFans => Localizer.Instance["Airflow.HintNoCaseFans"],
-        AirflowHint.CountEstimateOnly => Localizer.Instance["CurveEditorCtrl.AirflowHintCountEstimate"],
-        AirflowHint.NoIntakeFan => Localizer.Instance["CurveEditorCtrl.AirflowHintNoIntake"],
-        AirflowHint.NoExhaustFan => Localizer.Instance["CurveEditorCtrl.AirflowHintNoExhaust"],
-        AirflowHint.NegativePressure => Localizer.Instance["CurveEditorCtrl.AirflowHintNegativePressure"],
-        AirflowHint.NoCpuSensorDetected => Localizer.Instance["CurveEditorCtrl.AirflowHintNoCpuSensor"],
-        AirflowHint.PositionNotInCase => Localizer.Instance["CurveEditorCtrl.AirflowHintNotInCase"],
-        AirflowHint.MixedSide => Localizer.Instance["CurveEditorCtrl.AirflowHintMixedSide"],
-        AirflowHint.AgainstCaseFlow => Localizer.Instance["CurveEditorCtrl.AirflowHintAgainstFlow"],
-        _ => hint.ToString(), // unbekannter Code: roh anzeigen statt verschlucken
-    };
-
     /// <summary>The verdict sentence of the pressure balance (Settings › Airflow and the setup assistant).</summary>
     public static string DescribeVerdict(AirflowTuneResult r) => Localizer.Instance[r.Verdict switch
     {
@@ -99,31 +76,67 @@ internal static class AirflowText
         ? Localizer.Instance.Format("Airflow.ShareRpm", percent, weight.ToString("0", CultureInfo.InvariantCulture))
         : Localizer.Instance.Format("Airflow.Share", percent);
 
-    /// <summary>The role a role curve stands for („CPU / Radiator").</summary>
-    public static string RoleTitle(string curveId) => Localizer.Instance[curveId switch
-    {
-        AirflowTuneService.CpuCurveId => "Airflow.RoleCpu",
-        AirflowTuneService.GpuCurveId => "Airflow.RoleGpu",
-        AirflowTuneService.IntakeCurveId => "Airflow.RoleIntake",
-        AirflowTuneService.ExhaustCurveId => "Airflow.RoleExhaust",
-        _ => "Airflow.RoleDefault",
-    }];
+    /// <summary>The role a role curve stands for („CPU / Radiator"; in a laptop „CPU", „GPU", „CPU &amp; GPU").</summary>
+    public static string RoleTitle(string curveId, CaseType caseType) => Localizer.Instance[caseType == CaseType.Laptop
+        ? curveId switch
+        {
+            AirflowTuneService.CpuCurveId => "Airflow.RoleCpuLaptop",
+            AirflowTuneService.GpuCurveId => "Airflow.RoleGpu",
+            AirflowTuneService.IntakeCurveId => "Airflow.RoleIntake",
+            AirflowTuneService.ExhaustCurveId => "Airflow.RoleExhaust",
+            _ => "FanDiagram.LaptopBoth",
+        }
+        : curveId switch
+        {
+            AirflowTuneService.CpuCurveId => "Airflow.RoleCpu",
+            AirflowTuneService.GpuCurveId => "Airflow.RoleGpu",
+            AirflowTuneService.IntakeCurveId => "Airflow.RoleIntake",
+            AirflowTuneService.ExhaustCurveId => "Airflow.RoleExhaust",
+            _ => "Airflow.RoleDefault",
+        }];
 
-    /// <summary>Which positions the role covers („alle Einlass-Positionen").</summary>
-    public static string RoleWho(string curveId) => Localizer.Instance[curveId switch
-    {
-        AirflowTuneService.CpuCurveId => "Airflow.RoleCpuWho",
-        AirflowTuneService.GpuCurveId => "Airflow.RoleGpuWho",
-        AirflowTuneService.IntakeCurveId => "Airflow.RoleIntakeWho",
-        AirflowTuneService.ExhaustCurveId => "Airflow.RoleExhaustWho",
-        _ => "Airflow.RoleDefaultWho",
-    }];
+    /// <summary>Which positions the role covers („alle Einlass-Positionen"); a laptop names its fans.</summary>
+    public static string RoleWho(string curveId, CaseType caseType) => Localizer.Instance[caseType == CaseType.Laptop
+        ? curveId switch
+        {
+            AirflowTuneService.CpuCurveId => "FanDiagram.LaptopCpu",
+            AirflowTuneService.GpuCurveId => "FanDiagram.LaptopGpu",
+            AirflowTuneService.IntakeCurveId => "Airflow.RoleIntakeWho",
+            AirflowTuneService.ExhaustCurveId => "Airflow.RoleExhaustWho",
+            _ => "Airflow.RoleBothWhoLaptop",
+        }
+        : curveId switch
+        {
+            AirflowTuneService.CpuCurveId => "Airflow.RoleCpuWho",
+            AirflowTuneService.GpuCurveId => "Airflow.RoleGpuWho",
+            AirflowTuneService.IntakeCurveId => "Airflow.RoleIntakeWho",
+            AirflowTuneService.ExhaustCurveId => "Airflow.RoleExhaustWho",
+            _ => "Airflow.RoleDefaultWho",
+        }];
 
-    /// <summary>A curve's sources: the sensor's name, „n Sensoren · Mittelwert/Maximum", or „kein Sensor".</summary>
+    /// <summary>
+    /// A role curve's tile as both the setup assistant and Settings › Airflow show it: role, curve with its mini chart,
+    /// sources and the fans on it. The state (exists, off, from the template) and the link are the caller's.
+    /// </summary>
+    public static AirflowRoleTile RoleTile(CurveConfig curve, CaseType caseType, Func<string, string> sensorName,
+        IReadOnlyList<string> fanNames) => new()
+        {
+            Title = RoleTitle(curve.Id, caseType),
+            Who = RoleWho(curve.Id, caseType),
+            CurveName = curve.Name,
+            StateText = "",
+            Samples = LoopRow.Sample(new Curve(curve.Name, curve.Points, curve.InterpolationMode)),
+            Detail = Sources(curve, sensorName),
+            FansText = fanNames.Count > 0 ? string.Join(", ", fanNames) : Localizer.Instance["Airflow.NoFan"],
+            IsUnused = fanNames.Count == 0,
+        };
+
+    /// <summary>A curve's sources: the sensor's name, „Höchster von A, B" / „Mittelwert aus A, B", or „kein Sensor".</summary>
     public static string Sources(CurveConfig curve, Func<string, string> sensorName) => curve.SourceSensorIds.Count switch
     {
         0 => Localizer.Instance["Airflow.NoSensor"],
         1 => sensorName(curve.SourceSensorIds[0]),
-        int n => Localizer.Instance.Format(curve.Aggregation == SensorAggregation.Avg ? "Airflow.SensorsAvg" : "Airflow.SensorsMax", n),
+        _ => Localizer.Instance.Format(curve.Aggregation == SensorAggregation.Avg ? "Airflow.SourcesAvg" : "Airflow.SourcesMax",
+            string.Join(", ", curve.SourceSensorIds.Select(sensorName))),
     };
 }

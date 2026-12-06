@@ -25,6 +25,40 @@ $ErrorActionPreference = 'Stop'
 $ServiceName = 'LinFan'
 $IpcGroup = 'LinFan Users'
 
+# A daemon started by hand from this installation (run, set, calibrate) survives the service stop, and its files would be
+# deleted underneath it. Refuse before anything changes; it is not terminated, a kill skips its restore and leaves the
+# fans on its last manual PWM. Mirrors Get-HandStartedDaemon in Install-LinFan.ps1, for the whole folder since all of it
+# goes. Manual mode only: under Inno a refusal could not keep the files, it would only skip the service removal.
+if (-not $InstallerManaged) {
+    $servicePid = 0
+    $serviceInfo = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+    if ($serviceInfo) { $servicePid = [int]$serviceInfo.ProcessId }
+    # Win32_Process names the path of every account's process; a prefix compare, because -like would read brackets in
+    # the install path as wildcards.
+    $prefix = $InstallDir.TrimEnd('\') + '\'
+    # Fail closed: a WMI error would otherwise read as "no daemon" and delete the files underneath one.
+    try { $daemons = @(Get-CimInstance Win32_Process -Filter "Name='LinFan.Daemon.exe'" -ErrorAction Stop) }
+    catch {
+        throw ("Could not check for a LinFan daemon started by hand ($($_.Exception.Message)). Nothing was changed; " +
+            'run the script again.')
+    }
+    # A daemon whose path WMI cannot read counts as one from here: it may be.
+    $handStarted = @($daemons |
+        Where-Object {
+            [int]$_.ProcessId -ne $servicePid -and (-not $_.ExecutablePath -or
+                $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))
+        })
+    if ($handStarted) {
+        $daemon = $handStarted[0]
+        if (-not $daemon.ExecutablePath) {
+            throw ("A LinFan daemon is running whose path could not be read (PID $($daemon.ProcessId)) - it may run from " +
+                "$InstallDir. Stop it and run the script again.")
+        }
+        throw ("A LinFan daemon started by hand from $InstallDir is still running (PID $($daemon.ProcessId)). " +
+            'Stop it (Ctrl+C in its console) and run the script again.')
+    }
+}
+
 $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($svc) {
     Write-Host '==> stopping & removing the service'

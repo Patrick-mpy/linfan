@@ -29,7 +29,6 @@ public class LayoutStyleTests
 {
     [AvaloniaTheory]
     [InlineData("card", 12, 18, 18, 18, 18)]
-    [InlineData("panel", 14, 20, 20, 20, 20)]
     [InlineData("itemCard", 10, 12, 12, 12, 12)]
     [InlineData("searchBox", 8, 10, 0, 10, 0)]
     [InlineData("toast", 10, 12, 10, 12, 10)]

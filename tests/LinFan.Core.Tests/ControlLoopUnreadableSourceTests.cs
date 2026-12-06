@@ -68,7 +68,7 @@ public class ControlLoopUnreadableSourceTests
         loop.Tick(Config(Curve("a", "cpu")));             // curve a drives: 60 % → 153
         Assert.Equal(("f", (byte)153), Assert.Single(hw.Writes));
 
-        loop.ResetFilters();                              // as the daemon does on the switch
+        loop.ConfigChanged();                              // as the daemon does on the switch
         FanAction a = Assert.Single(loop.Tick(Config(Curve("b", "gpu"))).Actions);
 
         Assert.Equal((FanControlState.HardwareAuto, "b"), (a.State, a.CurveId)); // not curve a's value under curve b
@@ -106,5 +106,24 @@ public class ControlLoopUnreadableSourceTests
             loop.Tick(config);
 
         Assert.Equal(new[] { ("f", (byte)0), ("f", (byte)255) }, hw.Writes);
+    }
+
+    [Fact]
+    public void AHeldZero_WithTheSourceUnreadable_HandsTheFanBack()
+    {
+        // A fan without a minimum (MinPwm 0, no calibration) that the curve drove to 0 % may stand: holding that blind
+        // would leave it standing while nobody knows how hot its source is.
+        var hw = Hw();
+        var loop = new ControlLoop(hw, hw);
+        hw.Values["gpu"] = 20;                            // below the first point: 0 % → PWM 0
+        AppConfig config = Config(Curve("g", "gpu"));
+        loop.Tick(config);
+        Assert.Equal(("f", (byte)0), Assert.Single(hw.Writes));
+
+        hw.Values["gpu"] = double.NaN;
+        FanAction a = Assert.Single(loop.Tick(config).Actions);
+
+        Assert.Equal((FanControlState.HardwareAuto, "g"), (a.State, a.CurveId));
+        Assert.Equal(("f", FanMode.Auto), Assert.Single(hw.ModeWrites));
     }
 }

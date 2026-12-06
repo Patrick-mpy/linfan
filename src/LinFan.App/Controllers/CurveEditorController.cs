@@ -81,8 +81,8 @@ public partial class CurveEditorController : ObservableObject, IDisposable
     /// </summary>
     public ObservableCollection<SensorOption> FilteredSensors { get; } = new();
 
-    /// <summary>Im Geräte-Tab angezeigte Teilmenge der Lüfter - gefiltert über <see cref="FanSearch"/> und
-    /// <see cref="ShowHiddenFans"/>. Discovery-Reihenfolge bleibt erhalten.</summary>
+    /// <summary>Im Geräte-Tab angezeigte Teilmenge der Lüfter - gefiltert über <see cref="FanSearch"/>; nicht gesteuerte
+    /// stehen im Block „Nicht gesteuert". Discovery-Reihenfolge bleibt erhalten.</summary>
     public ObservableCollection<FanAssignRow> FilteredFans { get; } = new();
 
     /// <summary>Lüfter-Checkboxen für die aktuell ausgewählte Kurve (neu aufgebaut bei Kurvenwechsel).</summary>
@@ -113,15 +113,12 @@ public partial class CurveEditorController : ObservableObject, IDisposable
     /// <summary>Save/revert result message, rendered as the transient editor status toast.</summary>
     public TransientStatus Status { get; }
 
-    // Geräte-Tab-Filter: Suchtext + „Versteckte ausblenden" je Liste. Änderungen bauen die jeweilige
+    // Geräte-Tab-Filter: Suchtext je Liste, bei Sensoren „Ausgeblendete anzeigen". Änderungen bauen die jeweilige
     // gefilterte Sicht neu auf (Name-Bearbeitung triggert bewusst keinen Rebuild → kein Fokusverlust beim Tippen).
     [ObservableProperty] private string _sensorSearch = "";
     [ObservableProperty] private string _fanSearch = "";
     /// <summary>Hidden sensors still show in the settings list (to edit or show them again) - on by default.</summary>
     [ObservableProperty] private bool _showHiddenSensors = true;
-
-    /// <summary>Hidden fans still show in the settings list - on by default.</summary>
-    [ObservableProperty] private bool _showHiddenFans = true;
 
     /// <summary>
     /// Welche Seite der Kurven-Tab rechts zeigt. Wird ausschließlich durch Klicks im Seitenmenü und die
@@ -155,6 +152,16 @@ public partial class CurveEditorController : ObservableObject, IDisposable
     /// it (the command would only fail); undo does not, it only changes the draft.
     /// </summary>
     [ObservableProperty] private bool _isConnected;
+
+    /// <summary>
+    /// Why there is no live data while <see cref="IsConnected"/> is false - only for the lock texts. Set by the
+    /// <see cref="MainController"/> before <see cref="IsConnected"/>.
+    /// </summary>
+    [ObservableProperty] private ConnectionProblem _connectionProblem;
+
+    // What the lock texts go by: an editor told only that it is offline counts as unreachable.
+    private ConnectionProblem OfflineProblem => IsConnected ? ConnectionProblem.None
+        : ConnectionProblem == ConnectionProblem.None ? ConnectionProblem.Unreachable : ConnectionProblem;
 
     /// <summary>True, sobald der erste Snapshot verarbeitet wurde (Geräte/Kurven geladen). Steuert Leer-/Lade-Hinweise.</summary>
     [ObservableProperty] private bool _isReady;
@@ -191,6 +198,7 @@ public partial class CurveEditorController : ObservableObject, IDisposable
         _startTachMapping = startTachMapping;
         _cancelTachMapping = cancelTachMapping;
         _cancelCalibration = cancelCalibration;
+        InitCalibrationRun(calibrate, cancelCalibration);
         _setFanTachometer = setFanTachometer;
         _clock = clock ?? TimeProvider.System;
         Status = new TransientStatus(statusAutoHide, _clock);
@@ -206,13 +214,14 @@ public partial class CurveEditorController : ObservableObject, IDisposable
         Localizer.Instance.PropertyChanged += OnLanguageChanged;
 
         // Im Konstruktor verdrahten, damit auch die während Initialize hinzugefügten Zeilen abonniert werden
-        // (Dirty bleibt dort No-op, bis Initialize die Baseline setzt). Sensoren/Lüfter ändern ihre Membership
-        // nicht → die werden in Initialize einmalig direkt abonniert (siehe On*RowChanged).
+        // (Dirty bleibt dort No-op, bis Initialize die Baseline setzt).
+        // Sensor and fan rows are only ever added (Initialize, then AppendDetected per tick) and dropped all at once by
+        // Resync - each is subscribed directly when it is created (AddSensorRow/AddFanRow).
         Curves.CollectionChanged += OnCurvesChanged;
         Profiles.CollectionChanged += OnProfilesChanged;
     }
 
-    /// <summary>Befüllt Sensoren, Profile, Lüfter und die Kurven des aktiven Profils (einmalig).</summary>
+    /// <summary>Befüllt Sensoren, Profile, Lüfter und die Kurven des aktiven Profils (einmalig; later detected hardware: AppendDetected).</summary>
     public void Initialize(MonitorSnapshot snapshot)
     {
         if (_initialized || (snapshot.Sensors.Count == 0 && snapshot.Fans.Count == 0))
@@ -220,17 +229,7 @@ public partial class CurveEditorController : ObservableObject, IDisposable
         _initialized = true;
 
         foreach (SensorReading s in snapshot.Sensors.Where(r => r.Kind == SensorKind.Temperature))
-        {
-            SensorConfig? sc = snapshot.Config.Sensors.FirstOrDefault(x => x.SensorId == s.Id);
-            var opt = new SensorOption(s.Id, s.Name, visible: sc?.Hidden != true, group: sc?.Group, unit: s.Unit,
-                                       hardwareLabel: s.Label);
-            // Lebensdauer von SensorOption == Lebensdauer des Controllers (Initialize ist einmalig,
-            // die Sensors-Collection wird nie neu aufgebaut) → kein Unsubscribe nötig.
-            opt.PropertyChanged += OnSensorRowChanged;
-            Sensors.Add(opt);
-            if (opt.Visible)
-                VisibleSensors.Add(opt);
-        }
+            AddSensorRow(s, snapshot.Config);
         SensorGroups = snapshot.Config.SensorGroups;
         CaseType = snapshot.Config.CaseType;
 
@@ -240,35 +239,13 @@ public partial class CurveEditorController : ObservableObject, IDisposable
             AvailableTachSensors.Add(new TachSensorOption(rpm.Id, rpm.Name));
 
         foreach (FanReading f in snapshot.Fans)
-        {
-            // A fan the config does not list has no own name - its row shows „Lüfter N" (RefreshDefaultFanNames).
-            FanConfig baseFan = snapshot.Config.Fans.FirstOrDefault(fc => fc.FanId == f.Id)
-                ?? new FanConfig { FanId = f.Id };
-            var fan = new FanAssignRow(baseFan, selected: null, Curves, f.CanControl, _calibrate,
-                                       sendIdentify: _identify,
-                                       sendManual: _sendManual, sendAuto: _sendAuto,
-                                       sendTachMapping: _startTachMapping, cancelTachMapping: _cancelTachMapping,
-                                       sendSetTach: _setFanTachometer, availableTachSensors: AvailableTachSensors,
-                                       cancelCalibration: _cancelCalibration,
-                                       readOnlyReason: f.ReadOnlyReason)
-            {
-                TachOwner = TachOwnerOf,
-                TachAutoOwner = TachAutoOwnerOf,
-            };
-            // Zuordnungswechsel (Selected) muss das Aktiv-Badge der Kurven neu auswerten. Lebensdauer der
-            // FanAssignRow == Lebensdauer des Controllers (Initialize ist einmalig) → kein Unsubscribe nötig.
-            fan.PropertyChanged += OnFanRowChanged;
-            Fans.Add(fan);
-        }
+            AddFanRow(f, snapshot.Config);
 
-        var rowIds = Fans.Select(f => f.FanId).ToHashSet(StringComparer.Ordinal);
-        _fanNamesWithoutRow = snapshot.Config.Fans.Where(fc => !rowIds.Contains(fc.FanId)).Select(fc => fc.Name).ToList();
-        RefreshDefaultFanNames();
+        RefreshFanNamesWithoutRow(snapshot.Config);
 
         RebuildFilteredSensors(); // settings lists and their sections, initially unfiltered
         RebuildFilteredFans();
         NotifyHiddenSensors();
-        NotifyHiddenFans();
         RefreshPositionMenus();
         RefreshDeviceActionsBlocked();
 
@@ -380,12 +357,13 @@ public partial class CurveEditorController : ObservableObject, IDisposable
     /// Feeds the live tick into the editor (working points, live values, daemon-side fan state). Everything it
     /// changes is live state, never a user edit - it runs outside the history.
     /// </summary>
-    public void UpdateLive(MonitorSnapshot snapshot)
+    /// <param name="fresh">A new daemon tick, not the last snapshot applied again (the poll repeats it until the next).</param>
+    public void UpdateLive(MonitorSnapshot snapshot, bool fresh)
     {
         if (!_initialized)
             return;
 
-        WithoutHistory(() => ApplyLive(snapshot));
+        WithoutHistory(() => ApplyLive(snapshot, fresh));
         FollowDaemonProfile(snapshot.Config);
 
         // Dirty-Erkennung läuft NICHT pro Tick aus den Live-Werten (die ändern die Config nicht) - sie hängt an
@@ -398,20 +376,24 @@ public partial class CurveEditorController : ObservableObject, IDisposable
 
     /// <summary>
     /// The tick while the daemon is unreachable: nothing new arrived, so the live state (and the running curves) stay
-    /// as last seen. Only the edit bookkeeping of <see cref="UpdateLive"/> runs - undo works offline.
+    /// as last seen - except the fans' findings, which the overview drops offline too (they could be stale). Only the
+    /// edit bookkeeping of <see cref="UpdateLive"/> runs - undo works offline.
     /// </summary>
     public void UpdateOffline()
     {
+        foreach (FanAssignRow fan in Fans)
+            fan.ApplyFindings([]);
         if (_initialized)
             SettleEdits(force: false);
     }
 
-    private MonitorSnapshot? _lastLiveSnapshot; // tells a new daemon snapshot from the last one applied again
+    private bool _liveApplied; // the first live tick after initializing counts as new, whatever the poll says
 
-    private void ApplyLive(MonitorSnapshot snapshot)
+    private void ApplyLive(MonitorSnapshot snapshot, bool fresh)
     {
-        bool fresh = !ReferenceEquals(snapshot, _lastLiveSnapshot); // the monitor hands out the last one until the next tick
-        _lastLiveSnapshot = snapshot;
+        fresh |= !_liveApplied;
+        _liveApplied = true;
+        AppendDetected(snapshot); // before the rows below get their live state, new ones included
         Dictionary<string, double> temps = snapshot.Sensors
             .Where(s => s.Kind == SensorKind.Temperature)
             .ToDictionary(s => s.Id, s => s.Value);
@@ -446,27 +428,33 @@ public partial class CurveEditorController : ObservableObject, IDisposable
             live.TryAdd(reading.Id, reading);
         // Config-Ids können (durch Hand-Edit) doppelt sein - erster gewinnt (wie im SnapshotBuilder),
         // statt hart am ToDictionary zu werfen und die ganze GUI abzureißen.
-        var rpmSources = new Dictionary<string, string?>();
-        var minPwms = new Dictionary<string, byte>();
-        var calibrations = new Dictionary<string, FanCalibration?>();
+        var fanConfigs = new Dictionary<string, FanConfig>(StringComparer.Ordinal);
+        // Who is coupled to which speed sensor (first wins, like the daemon's sanitizer) - also fans not detected now: their
+        // coupling still takes the sensor from another fan's pairing.
+        var coupledBy = new Dictionary<string, string>(StringComparer.Ordinal);
+        var fanNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (FanConfig f in snapshot.Config.Fans)
         {
-            rpmSources.TryAdd(f.FanId, f.RpmSource);
-            minPwms.TryAdd(f.FanId, f.MinPwm);
-            calibrations.TryAdd(f.FanId, f.Calibration);
+            fanConfigs.TryAdd(f.FanId, f);
+            if (!string.IsNullOrWhiteSpace(f.RpmSource))
+                coupledBy.TryAdd(f.RpmSource, f.FanId);
+            if (!string.IsNullOrWhiteSpace(f.Name))
+                fanNames.TryAdd(f.FanId, f.Name);
         }
         // Own sensor names - the only name a coupled speed sensor that is not detected right now still has.
         var sensorNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (SensorConfig s in snapshot.Config.Sensors.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
             sensorNames.TryAdd(s.SensorId, s.Name);
 
-        // Vom Daemon geänderte Anlaufpunkte (Kalibrier-Ergebnis) einsammeln - sie müssen anschließend auch in
-        // die Dirty-Baseline und in jeden Verlaufsschritt, sonst gälten sie als ungespeicherte Nutzer-Änderung
-        // (Leiste/Verwerfen) und Rückgängig holte den alten, zu niedrigen Anlaufpunkt zurück. Rebased whenever the
+        // Start points the daemon changed (a calibration result) - they go into the dirty baseline and every history step
+        // too, else they would count as an unsaved edit (bar, discard) and undo would bring back the old, too low start
+        // point. Rebased whenever the
         // daemon reports a new value the baseline does not have yet - even if the row already showed it as a
         // draft; the echo of the editor's own save matches the baseline and changes nothing.
         Dictionary<string, byte>? adoptedMinPwm = null;
         Dictionary<string, FanCalibration>? adoptedCalibration = null;
+        Dictionary<string, bool>? adoptedPump = null;
+        Dictionary<string, bool>? adoptedStop = null;
         AppConfig? saved = SavedConfig;
         // While a save is on its way, Save sets the baseline only once the send returns - that would drop a start point
         // adopted in between, and the row would remember it as seen. Taken over at the next poll instead.
@@ -475,16 +463,37 @@ public partial class CurveEditorController : ObservableObject, IDisposable
         foreach (FanAssignRow fan in Fans)
         {
             fan.ApplyCalibration(snapshot.Calibration);
-            if (adopt && calibrations.TryGetValue(fan.FanId, out FanCalibration? cal) && fan.ApplyStoredCalibration(cal))
+            FanConfig? cfg = fanConfigs.GetValueOrDefault(fan.FanId);
+            if (adopt && cfg is { Calibration: var cal } && fan.ApplyStoredCalibration(cal))
             {
                 adoptedCalibration ??= new Dictionary<string, FanCalibration>(StringComparer.Ordinal);
                 adoptedCalibration[fan.FanId] = cal!;
             }
             fan.ApplyIdentify(snapshot.Identify);
             fan.ApplyTachMapping(snapshot.TachMapping);
-            string? src = rpmSources.GetValueOrDefault(fan.FanId);
-            fan.ApplyRpmSource(src, src is null ? null : sensorNames.GetValueOrDefault(src));
-            if (adopt && minPwms.TryGetValue(fan.FanId, out byte min) && fan.ApplyDaemonMinPwm(min)
+            // Before the start point: taking a marking over raises Min to the pump floor, as the daemon has done.
+            bool daemonPump = cfg?.IsPump == true;
+            if (adopt && fan.ApplyDaemonIsPump(daemonPump)
+                && saved?.Fans.FirstOrDefault(f => f.FanId == fan.FanId)?.IsPump != daemonPump)
+            {
+                adoptedPump ??= new Dictionary<string, bool>(StringComparer.Ordinal);
+                adoptedPump[fan.FanId] = daemonPump;
+            }
+            // The silent stop switched elsewhere (the file, another GUI): an untouched row follows, like the pump marking. The
+            // baseline takes it either way - a moved row keeps its draft, but undo or discard must not bring back a value the
+            // service no longer has, which the next save would send. Only a value the service reports anew: right after a
+            // save, the snapshots until its next tick still carry the old one.
+            bool daemonStop = cfg?.StopAtZero == true;
+            if (adopt && fan.ApplyDaemonStopAtZero(daemonStop) && cfg is not null
+                && saved?.Fans.FirstOrDefault(f => f.FanId == fan.FanId) is { } savedFan
+                && savedFan.StopAtZero != daemonStop)
+            {
+                adoptedStop ??= new Dictionary<string, bool>(StringComparer.Ordinal);
+                adoptedStop[fan.FanId] = daemonStop;
+            }
+            string? src = cfg?.RpmSource;
+            fan.ApplyRpmSource(src, src is null ? null : sensorNames.GetValueOrDefault(src), fresh);
+            if (adopt && cfg is { MinPwm: var min } && fan.ApplyDaemonMinPwm(min)
                 && saved?.Fans.FirstOrDefault(f => f.FanId == fan.FanId)?.MinPwm != min)
             {
                 adoptedMinPwm ??= new Dictionary<string, byte>(StringComparer.Ordinal);
@@ -492,20 +501,35 @@ public partial class CurveEditorController : ObservableObject, IDisposable
             }
             FanReading? reading = live.GetValueOrDefault(fan.FanId);
             fan.SetLive(reading?.Rpm, DrivenPwm(reading), fresh ? reading?.ManualOverride : null);
-            fan.ApplyCalibrationMismatch(reading?.CalibrationMismatch);
+            fan.ApplyServiceRevision(snapshot.CalibrationRevision);
+            // The overview's selection; a pump marked here but not saved yet asks for no recalibration either.
+            fan.CalibrationOutdated = reading is not null && !fan.IsPump && SilentStopReason.IsOutdated(snapshot, reading, cfg);
+            // Named as the row is now: the daemon's name lags behind an unsaved rename.
+            FanReading? named = reading is null ? null : reading with { Name = fan.DisplayName };
+            IReadOnlyList<OverviewHint> findings = named is null ? [] : OverviewHints.FanFindings(snapshot, named, cfg);
+            fan.ApplyFindings(findings);
+            // Like the overview's notice: held back for the fan a device action drives.
+            fan.ApplyCalibrationMismatch(named?.CalibrationMismatch,
+                named is null ? "" : OverviewHints.CalibrationNotice(named, findings),
+                heldBack: named is not null && OverviewHints.DrivenByDeviceAction(snapshot, named));
             fan.ApplyLacksSpeedSensor(reading is not null && DeviceActionBlock.LacksSpeedSensor(snapshot, reading));
-            tachsMoved |= fan.ApplyDaemonTachometer(reading?.Tachometer);
+            string? paired = reading?.Tachometer is null ? reading?.PairedTachometer : null;
+            string? holder = paired is not null && coupledBy.TryGetValue(paired, out string? holderId) && holderId != fan.FanId
+                ? Fans.FirstOrDefault(f => f.FanId == holderId)?.DisplayName ?? fanNames.GetValueOrDefault(holderId) ?? holderId
+                : null;
+            tachsMoved |= fan.ApplyDaemonTachometer(reading?.Tachometer, paired, holder);
         }
         // Another fan's hardware pairing may have come or gone: every row's „assign by hand" list names it.
         if (tachsMoved)
             foreach (FanAssignRow fan in Fans)
                 fan.RefreshTach();
 
-        if (adoptedMinPwm is not null || adoptedCalibration is not null)
-            RebaselineFanCalibration(adoptedMinPwm, adoptedCalibration);
+        if (adoptedMinPwm is not null || adoptedCalibration is not null || adoptedPump is not null || adoptedStop is not null)
+            RebaselineFanCalibration(adoptedMinPwm, adoptedCalibration, adoptedPump, adoptedStop);
 
         _deviceBusy = DeviceActionBlock.Busy(snapshot);
         _dryRun = snapshot.DryRun;
+        _calibrationRun.Apply(snapshot);
         RefreshDeviceActionsBlocked();
     }
 
@@ -532,11 +556,12 @@ public partial class CurveEditorController : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The PWM of a fan the daemon drives itself (curve or manual) - only then is the reported value what the fan runs
+    /// The PWM of a fan the daemon drives itself (curve, a silent stop or manual) - only then is the reported value what the fan runs
     /// at. Under hardware auto, the fail-safe or a device action it is 0, stale or throttled: <c>null</c> (unknown).
     /// </summary>
     internal static byte? DrivenPwm(FanReading? reading) =>
-        reading?.ControlState is FanControlState.Curve or FanControlState.CurveHolding or FanControlState.Manual
+        reading?.ControlState is FanControlState.Curve or FanControlState.CurveHolding or FanControlState.Stopped
+            or FanControlState.Manual
             ? reading.Pwm
             : null;
 

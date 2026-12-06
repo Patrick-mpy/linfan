@@ -14,6 +14,7 @@ internal sealed class FakeIpcServer : IIpcServer
     private readonly object _gate = new();
     private readonly List<IpcSnapshot> _broadcasts = new();
     private volatile int _clientCount = 1;
+    private volatile bool _watching = true;
 
     /// <summary>
     /// A copy of the snapshots broadcast so far: the service's loop thread keeps adding while a test reads, so a test
@@ -31,15 +32,49 @@ internal sealed class FakeIpcServer : IIpcServer
 
     public Action<int>? ClientsChanged { get; set; }
 
+    public Func<(string? Text, string? Problem)>? ServiceLogHandler { get; set; }
+
+    /// <summary>Runs at the start of <see cref="StartAsync"/>, before anything else.</summary>
+    public Action? OnStart { get; set; }
+
     /// <summary>One client by default: a test that sends commands stands for a connected GUI.</summary>
     public int ClientCount => _clientCount;
+
+    /// <summary>
+    /// Whether a connected client is unpaused; <c>false</c> stands for clients that are all paused in the tray. Counts only
+    /// while <see cref="ClientCount"/> is above 0, like the real server.
+    /// </summary>
+    public bool Watching
+    {
+        get => _watching;
+        set => _watching = value;
+    }
+
+    public bool HasWatchingClients => _clientCount > 0 && _watching;
+
+    /// <summary>On by default, like the GUI, which asks for the log on every connect.</summary>
+    public bool HasLogStreamClients { get; set; } = true;
 
     public string Path => "(fake)";
 
     /// <summary>Thrown by <see cref="StartAsync"/>, synchronously like the real server's listen.</summary>
     public Exception? StartFailure { get; set; }
 
-    public Task StartAsync(CancellationToken ct) => StartFailure is { } failure ? throw failure : Task.CompletedTask;
+    /// <summary>Makes <see cref="StartAsync"/> wait until its token is cancelled, like a pipe listen that retries.</summary>
+    public bool StartWaitsForCancellation { get; set; }
+
+    private int _startCalls;
+
+    public int StartCalls => Volatile.Read(ref _startCalls);
+
+    public Task StartAsync(CancellationToken ct)
+    {
+        OnStart?.Invoke();
+        Interlocked.Increment(ref _startCalls);
+        if (StartFailure is { } failure)
+            throw failure;
+        return StartWaitsForCancellation ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+    }
 
     /// <summary>Runs on the broadcasting thread for every snapshot, before it is recorded.</summary>
     public Action<IpcSnapshot>? OnBroadcast { get; set; }

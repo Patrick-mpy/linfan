@@ -1,0 +1,78 @@
+# Smoke walk over the 'desktop' scenario, headless. Every step asserts what its screenshot should show, so the script
+# fails on its own - still look at the PNGs (the path is on the '# shots' line).
+# From the repo root:
+#   dotnet run --project tools/gui-sim -- --script tools/gui-sim/examples/smoke.txt --speed 5
+
+# 1. Start: connected, the curves drive the fans, no notices.
+assert #NoHintsText visible true
+assert #StatusDetail text "~curves in control"
+shot 01-overview
+
+# 2. A narrow window (700 x 800, below the window's minimum - as on a small screen): Settings > Fans. The position
+#    sections' headers (name, count, "Stop at 0 %") must fit or wrap, never clip.
+size 700 800
+click #SettingsButton
+click text:Fans
+assert "text:CPU cooler" visible true
+assert #SectionSilentStop[0] visible true
+shot 02-fans-narrow
+
+# 3. A fan's position menu: opens with every position, closes with Escape.
+click #PositionChip[0]
+assert MenuFlyoutPresenter count 1
+assert "text:Pick in the case diagram …" visible true
+shot 03-position-menu
+key Escape
+assert MenuFlyoutPresenter count 0
+
+# 4. The bulk bar: tick a fan, open "Set position" for the selection, clear it again.
+click tip:Select CPU fan
+assert "text:1 fan selected" visible true
+click text:Set position
+assert MenuFlyoutPresenter count 1
+shot 04-bulk-position-menu
+key Escape
+click text:Clear selection
+assert "text:1 fan selected" count 0
+
+# 5. Manual control in the CPU fan's advanced part: the switch takes, the power slider moves the fan off the curve's
+#    34 % ('hw status' shows the PWM the daemon wrote).
+size 1100 900
+click #AdvancedToggle[0]
+click #ManualSwitch
+ticks 3
+assert #ManualSwitch IsChecked true
+assert #PowerRange IsSingleValue true
+drag #PowerRange 150 0
+ticks 4
+assert #LivePercent text "~power now"
+assert #LivePercent text "!34 %"
+hw status
+shot 05-manual-slider
+click #ManualSwitch
+ticks 3
+assert #ManualSwitch IsChecked false
+
+# 6. The daemon's calibration check, which judges a fault only once it lasted 70 simulated seconds (10 to settle, 60 to
+#    last). Warmer first, so the curves drive the fans well above their start points.
+click #NavOverview
+hw temp coretemp/temp1 70
+hw temp coretemp/temp2 70
+#    a) The front fan turns at half its calibrated speed: no notice after 30 s yet.
+hw rpm nct6798/pwm3 0.5
+ticks 30
+assert #NoHintsText visible true
+#    b) The CPU fan unplugged from its header: it reads 0 RPM while its curve drives it - that notice comes at once.
+hw unplug nct6798/pwm1
+ticks 3
+assert #FirstHintRow text "~CPU fan reports 0 RPM"
+shot 06-unplugged
+#    c) Unplugged for longer than the check's time, then plugged back in: the daemon reported the stall, the notice
+#       stays (its calibration no longer fits what the fan did); the slow front fan is reported by now as well.
+ticks 85
+hw plug nct6798/pwm1
+ticks 3
+assert #FirstHintRow text "~CPU fan barely turns"
+click #MoreHintsToggle
+assert "text:Front intake turns much slower than its calibration" count 1
+shot 07-calibration-check

@@ -3,6 +3,7 @@
 using LinFan.App.Controllers;
 using LinFan.App.Services;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Tests;
 
@@ -90,6 +91,88 @@ public sealed class FanRowTests
         Assert.False(row.CanMoveSlider);
     }
 
+    /// <summary>
+    /// The calibration drives the fan: the slider would set a value that does nothing until it ends, and manual control
+    /// may not start - letting go stays possible, as in Settings › Fans.
+    /// </summary>
+    [Fact]
+    public void Calibration_LocksTheSlider_AndLeavesTheSwitchOnlyToLetGo()
+    {
+        var row = MakeRow();
+        row.Update(Reading(manualOverride: true));
+        Assert.True(row.CanMoveSlider);
+
+        row.IsCalibrating = true;
+
+        Assert.False(row.CanMoveSlider);
+        Assert.True(row.CanOperate); // manual is on: switching it off stays possible
+
+        row.Update(Reading(manualOverride: false));
+
+        Assert.False(row.CanOperate);
+        Assert.False(row.CanMoveSlider);
+
+        row.IsCalibrating = false;
+
+        Assert.True(row.CanOperate);
+    }
+
+    /// <summary>
+    /// A pump marking the service does not run yet, on any fan: this fan takes no manual control meanwhile and the
+    /// switch's tooltip says why; one already under manual control keeps it and can let go, as in Settings › Fans.
+    /// </summary>
+    [Fact]
+    public void AnUnsavedPumpMarking_BlocksTakingManualControl_NotLettingGo()
+    {
+        string locked = LinFan.App.Localization.Localizer.Instance["FanSections.BlockedPumpUnsaved"];
+        var row = MakeRow();
+        row.Update(Reading(manualOverride: false));
+
+        row.PumpMarkingUnsaved = true;
+
+        Assert.False(row.CanOperate);
+        Assert.Equal(locked, row.ManualBusyTooltip);
+
+        row.Update(Reading(manualOverride: true));
+
+        Assert.True(row.CanOperate);
+        Assert.True(row.CanMoveSlider);
+        Assert.Null(row.ManualBusyTooltip);
+
+        row.Update(Reading(manualOverride: false));
+        row.PumpMarkingUnsaved = false;
+
+        Assert.True(row.CanOperate);
+        Assert.Null(row.ManualBusyTooltip);
+    }
+
+    /// <summary>
+    /// Identifying or coupling a fan, or throttling it for another fan's, drives it like a calibration: same lock, and
+    /// the tooltips say why.
+    /// </summary>
+    [Theory]
+    [InlineData(FanControlState.Identifying)]
+    [InlineData(FanControlState.IdentifyThrottled)]
+    [InlineData(FanControlState.Coupling)]
+    [InlineData(FanControlState.CouplingThrottled)]
+    public void ADeviceAction_DrivingTheFan_LocksLikeACalibration(FanControlState state)
+    {
+        var row = MakeRow();
+        row.Update(Reading(manualOverride: true));
+        Assert.Null(row.ManualBusyTooltip);
+
+        row.Update(Reading(manualOverride: true) with { ControlState = state });
+
+        Assert.False(row.CanMoveSlider);
+        Assert.True(row.CanOperate); // letting go stays possible
+        Assert.Equal(row.ManualBusyTooltip, row.ManualPowerTooltip);
+        Assert.NotNull(row.ManualBusyTooltip);
+
+        row.Update(Reading(manualOverride: true));
+
+        Assert.True(row.CanMoveSlider);
+    }
+
     [Fact]
     public void SwitchToManual_ConfirmationNeverArrives_AcceptsRealityAfterThreshold()
     {
@@ -116,7 +199,7 @@ public sealed class FanRowTests
         row.SetCalibration(new FanCalibration { StartPwm = 128, MinRpm = 400, MaxRpm = 1800 }); // 128/255 ≈ 50 %
 
         Assert.True(row.IsCalibrated);
-        Assert.Contains("kalibriert", row.CalibrationBadgeHint);
+        Assert.Contains("Kalibriert", row.CalibrationBadgeHint);
         Assert.Contains("50 %", row.CalibrationBadgeHint);
     }
 
@@ -212,14 +295,14 @@ public sealed class FanRowTests
     {
         var row = MakeRow();
 
-        row.CalibrateBlockedReason = "Gesperrt - der Hintergrunddienst ist nicht erreichbar.";
+        row.CalibrateBlockedReason = "Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.";
 
         Assert.False(row.CanCalibrate);
-        Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", row.CalibrateTooltip);
+        Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", row.CalibrateTooltip);
 
         row.CalibrateBlockedReason = "";
         Assert.True(row.CanCalibrate);
-        Assert.StartsWith("Ermittelt den minimalen PWM-Wert", row.CalibrateTooltip);
+        Assert.StartsWith("Findet heraus, ab welcher Leistung", row.CalibrateTooltip);
     }
 
     [Fact]
@@ -249,6 +332,23 @@ public sealed class FanRowTests
 
         Assert.True(row.ShowOverrideNote);
         Assert.Equal("Übersteuert „Quiet“ - die Kurve greift erst wieder im Auto-Modus.", row.OverrideNote);
+        Assert.Equal("CPU Fan · pwm 128 · 50% · manuell übersteuert", row.ChipTooltip);
+    }
+
+    [Fact]
+    public void ChipTooltip_OfAPumpHeldAfterAStandstill_SaysTheCurveDoesNotDriveIt()
+    {
+        var row = MakeRow();
+        row.Update(Reading(manualOverride: true)); // the hold beats a manual value as well
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        row.PumpHeld = true;
+
+        Assert.Contains(nameof(FanRow.ChipTooltip), changed);
+        Assert.Equal("CPU Fan · pwm 128 · 50% · bis zum Bestätigen auf voller Drehzahl gehalten - die Kurve regelt sie solange nicht",
+                     row.ChipTooltip);
+        row.PumpHeld = false;
         Assert.Equal("CPU Fan · pwm 128 · 50% · manuell übersteuert", row.ChipTooltip);
     }
 

@@ -39,37 +39,19 @@ public static class WindowFrameTheme
     private static extern nint SendMessage(nint hwnd, uint msg, nint wParam, nint lParam);
 
     /// <summary>
-    /// Registers a single class handler that themes every window the app opens - main window, onboarding
-    /// and the dialogs alike, without each view having to know about the platform.
+    /// Themes the title bar of <paramref name="window"/> and repaints it (Windows only; elsewhere nothing). Called by
+    /// <see cref="WindowThemeClasses"/> when a window is loaded and when its theme variant changes.
+    /// <para>
+    /// The repaint matters at load too, not just on a later theme switch: Loaded runs after the window is on screen,
+    /// and a modal dialog is activated by Windows the moment it appears - so its one non-client paint happens before
+    /// the attribute is set, and no further activation change follows while it lives (the theme cannot be switched
+    /// behind a locked owner). Without the forced redraw a dialog keeps a light title bar for its whole lifetime.
+    /// </para>
     /// </summary>
-    public static void AttachAll()
+    public static void Apply(Window window)
     {
         if (!OperatingSystem.IsWindows())
             return;
-
-        Control.LoadedEvent.AddClassHandler<Window>((window, _) =>
-        {
-            // Repaint here too, not just on a later theme switch: Loaded runs after the window is on
-            // screen, and a modal dialog is activated by Windows the moment it appears - so its one
-            // non-client paint happens before the attribute is set, and no further activation change
-            // follows while it lives (the theme cannot be switched behind a locked owner). Without the
-            // forced redraw a dialog keeps a light title bar for its whole lifetime.
-            Apply(window, repaint: true);
-            // Loaded fires again when a window is re-shown (tray restore); subscribing idempotently
-            // keeps that from stacking up handlers.
-            window.ActualThemeVariantChanged -= OnThemeVariantChanged;
-            window.ActualThemeVariantChanged += OnThemeVariantChanged;
-        });
-    }
-
-    private static void OnThemeVariantChanged(object? sender, EventArgs e)
-    {
-        if (sender is Window window)
-            Apply(window, repaint: true);
-    }
-
-    private static void Apply(Window window, bool repaint)
-    {
         if (window.TryGetPlatformHandle()?.Handle is not { } hwnd || hwnd == nint.Zero)
             return;
 
@@ -79,8 +61,7 @@ public static class WindowFrameTheme
         try
         {
             DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
-            if (repaint)
-                RepaintFrame(window, hwnd);
+            RepaintFrame(window, hwnd);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {

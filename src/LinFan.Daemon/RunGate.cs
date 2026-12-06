@@ -3,21 +3,35 @@
 namespace LinFan.Daemon;
 
 /// <summary>
-/// Gemeinsames Lauf-Gate der Suspend→treiben→Resume-Koordinatoren (Kalibrierung/Identifikation):
+/// Gemeinsames Lauf-Gate der Suspend→treiben→Resume-Koordinatoren (Kalibrierung/Identifikation/Sensor-Kopplung):
 /// genau <b>ein</b> Lauf gleichzeitig, an das Host-(Shutdown-)Token gekoppelt, mit Abbruch-und-Warten
 /// für den Shutdown. Kapselt die Sperr-/CTS-/Task-Mechanik an einer Stelle, statt sie (fehleranfällig)
-/// in jedem Koordinator zu duplizieren. Koordinator-spezifischer Zustand, der atomar mit dem Beginn/Ende
-/// eines Laufs geprüft/gesetzt werden muss (z. B. der Cooldown-Anker der Identifikation), läuft über die
-/// <c>canStart</c>-/<c>underLock</c>-Rückrufe unter derselben Sperre.
+/// in jedem Koordinator zu duplizieren.
+/// <para>
+/// It also keeps the cooldown after a run (identification and coupling throttle the other fans; back-to-back runs must
+/// not hold them near PWM 0): the end of a run is recorded in <see cref="End"/> and the time left is read in
+/// <see cref="TryBegin"/>, both under the same lock, so a start sees the end of the run before it consistently.
+/// </para>
 /// </summary>
 internal sealed class RunGate
 {
     private readonly CancellationToken _hostToken;
+    private readonly TimeSpan _cooldown;
+    private readonly Func<DateTimeOffset> _now;
     private readonly object _gate = new();
     private CancellationTokenSource? _cts;
     private Task? _task;
+    private DateTimeOffset? _lastRunEndedAt;
 
-    public RunGate(CancellationToken hostToken) => _hostToken = hostToken;
+    /// <param name="hostToken">Shutdown token; it cancels a running run.</param>
+    /// <param name="cooldown">Time after a run's end before the next one is free; zero = none.</param>
+    /// <param name="now">Clock (injectable for tests); <c>null</c> ⇒ <see cref="DateTimeOffset.UtcNow"/>.</param>
+    public RunGate(CancellationToken hostToken, TimeSpan cooldown = default, Func<DateTimeOffset>? now = null)
+    {
+        _hostToken = hostToken;
+        _cooldown = cooldown;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+    }
 
     /// <summary>
     /// Läuft gerade ein Lauf? Liest den echten Lauf-Zustand (<c>_cts</c>), nicht einen Snapshot-Status -
@@ -29,32 +43,50 @@ internal sealed class RunGate
     }
 
     /// <summary>
-    /// Versucht, einen Lauf zu beginnen. Unter der Sperre wird geprüft, dass keiner läuft und - falls
-    /// angegeben - <paramref name="canStart"/> zustimmt (z. B. Cooldown). Erfolg ⇒ <paramref name="token"/>
-    /// ist das an das Host-Token gekoppelte Lauf-Token; Fehlschlag ⇒ <c>false</c> und <c>default</c>.
+    /// Tries to begin a run. On success <paramref name="token"/> is the run's token, linked to the host token; on a
+    /// refusal (a run is going on, or cooldown is left and <paramref name="refuseDuringCooldown"/>) it is <c>default</c>.
     /// </summary>
-    /// <param name="underLock">
-    /// On success, runs while still holding the lock and before the run becomes visible - for coordinator
-    /// state that must be read or set consistently with the run start (e.g. the remaining cooldown). Kept
-    /// separate from <paramref name="canStart"/> so the predicate stays a predicate.
+    /// <param name="cooldownLeft">
+    /// The cooldown left since the last run ended, read under the lock (<see cref="TimeSpan.Zero"/> once over) - on a
+    /// refusal too.
     /// </param>
-    public bool TryBegin(out CancellationToken token, Func<bool>? canStart = null, Action? underLock = null)
+    /// <param name="refuseDuringCooldown">Refuse while cooldown is left instead of beginning and reporting it.</param>
+    public bool TryBegin(out CancellationToken token, out TimeSpan cooldownLeft, bool refuseDuringCooldown = false)
     {
         lock (_gate)
         {
-            if (_cts is not null || (canStart is not null && !canStart()))
+            cooldownLeft = _cts is null ? RemainingCooldown() : TimeSpan.Zero;
+            if (_cts is not null || (refuseDuringCooldown && cooldownLeft > TimeSpan.Zero))
             {
                 token = default;
                 return false;
             }
-            underLock?.Invoke();
             _cts = CancellationTokenSource.CreateLinkedTokenSource(_hostToken); // Shutdown bricht den Lauf ab
             token = _cts.Token;
             return true;
         }
     }
 
-    /// <summary>Hinterlegt die laufende Task (direkt nach <see cref="TryBegin"/>), damit <see cref="StopAsync"/> auf sie warten kann.</summary>
+    /// <summary>Begins a run unless one runs already, whatever cooldown is left (see the other overload).</summary>
+    public bool TryBegin(out CancellationToken token) => TryBegin(out token, out _);
+
+    /// <summary>
+    /// Cooldown left since the last run ended; <see cref="TimeSpan.Zero"/> once it has elapsed. Capped at the
+    /// cooldown itself: the wall clock is not monotonic, and a backwards step (NTP, suspend/resume) would
+    /// otherwise make the coupling wait "cooldown + skew". Identification still refuses until the clock has caught up
+    /// (the safe direction); a gate without a cooldown (calibration) always reports zero.
+    /// </summary>
+    private TimeSpan RemainingCooldown()
+    {
+        if (_lastRunEndedAt is not { } last)
+            return TimeSpan.Zero;
+        TimeSpan elapsed = _now() - last;
+        return elapsed < _cooldown ? Min(_cooldown - elapsed, _cooldown) : TimeSpan.Zero;
+    }
+
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+    /// <summary>Hinterlegt die laufende Task (direkt nach <see cref="TryBegin(out CancellationToken, out TimeSpan, bool)"/>), damit <see cref="StopAsync"/> auf sie warten kann.</summary>
     public void Attach(Task task)
     {
         lock (_gate) _task = task;
@@ -95,19 +127,15 @@ internal sealed class RunGate
         }
     }
 
-    /// <summary>
-    /// Beendet den Lauf: verwirft die CTS und gibt das Gate frei. <paramref name="underLock"/> läuft noch
-    /// unter der Sperre - für Zustand, der atomar mit dem Lauf-Ende gesetzt werden muss (z. B. den
-    /// Cooldown-Anker). Für den <c>finally</c>-Pfad gedacht.
-    /// </summary>
-    public void End(Action? underLock = null)
+    /// <summary>Ends the run: disposes its token source, frees the gate and starts the cooldown. For the <c>finally</c> path.</summary>
+    public void End()
     {
         lock (_gate)
         {
             _cts?.Dispose();
             _cts = null;
             _task = null;
-            underLock?.Invoke();
+            _lastRunEndedAt = _now();
         }
     }
 }

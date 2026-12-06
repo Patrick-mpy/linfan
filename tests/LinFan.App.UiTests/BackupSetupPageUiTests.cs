@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using LinFan.App.Controllers;
+using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.App.Views;
 
@@ -22,7 +23,7 @@ public class BackupSetupPageUiTests
     private static (MainController Ctrl, MainWindow Window) Show(FakeLiveMonitor monitor)
     {
         var ctrl = UiTestHelpers.NewController(monitor);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Connected);
         Assert.Single(window.Find<TabControl>()).SelectedIndex = TabSettings;
@@ -51,7 +52,7 @@ public class BackupSetupPageUiTests
             Assert.True(Action(window, label).IsEffectivelyEnabled, label);
         Assert.Contains("danger", Action(window, "Zurücksetzen …").Classes);
         Assert.DoesNotContain(window.Find<TextBlock>(),
-            t => t.IsEffectivelyVisible && t.Text == "Gesperrt, solange der Hintergrunddienst nicht erreichbar ist.");
+            t => t.IsEffectivelyVisible && t.Text == "Geht wieder, sobald der Hintergrunddienst erreichbar ist.");
     }
 
     [AvaloniaFact]
@@ -67,6 +68,38 @@ public class BackupSetupPageUiTests
         foreach (string label in Actions)
             Assert.False(Action(window, label).IsEffectivelyEnabled, label);
         Assert.Contains(window.Find<TextBlock>(),
-            t => t.IsEffectivelyVisible && t.Text == "Gesperrt, solange der Hintergrunddienst nicht erreichbar ist.");
+            t => t.IsEffectivelyVisible && t.Text == "Geht wieder, sobald der Hintergrunddienst erreichbar ist.");
+    }
+
+    /// <summary>
+    /// The assistant works on the service's config and would drive a pump only the editor has marked so far: while such a
+    /// marking waits to be saved, „Assistent starten" is locked, says why on the disabled button, and nothing opens.
+    /// Taking the marking back frees it again.
+    /// </summary>
+    [AvaloniaFact]
+    public void TheAssistant_CannotBeStarted_WhileAPumpMarkingIsUnsaved()
+    {
+        var (ctrl, window) = Show(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()));
+        UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady && ctrl.Editor.Fans.Count == 1);
+        Button start = window.Find<Button>().Single(b => b.Name == "StartOnboardingButton");
+        Assert.True(start.IsEffectivelyEnabled);
+        Assert.Equal(Localizer.Instance["Settings.StartOnboardingTooltip"], ToolTip.GetTip(start));
+
+        FanAssignRow fan = ctrl.Editor.Fans.Single();
+        fan.IsPump = true; // what the „Connected" choice in Settings › Fans › Advanced does
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(fan.PumpMarkingUnsaved);
+
+        Assert.False(start.IsEffectivelyEnabled);
+        Assert.Equal(Localizer.Instance["FanSections.BlockedPumpUnsaved"], ToolTip.GetTip(start));
+        Assert.True(ToolTip.GetShowOnDisabled(start));
+        ctrl.StartOnboardingCommand.Execute(null); // a way past the button (keyboard, a stale binding) opens nothing either
+        Assert.Null(ctrl.Onboarding);
+
+        fan.IsPump = false;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(start.IsEffectivelyEnabled);
+        Assert.Equal(Localizer.Instance["Settings.StartOnboardingTooltip"], ToolTip.GetTip(start));
     }
 }

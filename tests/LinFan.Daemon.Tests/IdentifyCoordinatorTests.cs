@@ -63,6 +63,55 @@ public class IdentifyCoordinatorTests
     }
 
     [Fact]
+    public async Task Identify_ThrottlesEachOtherFanToItsQuietPwm()
+    {
+        // f2 runs fast at a duty of 0: held at 0 it would spin up with the target and point at the wrong fan.
+        var hw = Rig();
+        using var cts = new CancellationTokenSource();
+        var co = new IdentifyCoordinator(hw, hw, NullLogger.Instance, (_, _) => { }, _ => { }, cts.Token,
+            NoDelay, null, ShortHold, null, null, quietPwm: id => id == "f2" ? (byte)5 : (byte)0);
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Contains(("f1", (byte)255), hw.Writes);
+        Assert.Contains(("f2", (byte)5), hw.Writes);
+        Assert.DoesNotContain(("f2", (byte)0), hw.Writes);
+        Assert.Contains(("f3", (byte)0), hw.Writes);
+    }
+
+    [Fact]
+    public async Task Identify_DoesNotThrottleAPump()
+    {
+        var hw = Rig();
+        using var cts = new CancellationTokenSource();
+        var suspended = new List<string>();
+        var co = new IdentifyCoordinator(hw, hw, NullLogger.Instance, (id, _) => suspended.Add(id), _ => { }, cts.Token,
+            NoDelay, null, ShortHold, null, null, pumps: () => new HashSet<string> { "f3" });
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Contains(("f2", (byte)0), hw.Writes);
+        Assert.DoesNotContain(hw.Writes, w => w.Fan == "f3");
+        Assert.DoesNotContain("f3", suspended);
+    }
+
+    [Fact]
+    public async Task Identify_OfThePumpItself_StillPulsesIt()
+    {
+        var hw = Rig();
+        using var cts = new CancellationTokenSource();
+        var co = new IdentifyCoordinator(hw, hw, NullLogger.Instance, (_, _) => { }, _ => { }, cts.Token,
+            NoDelay, null, ShortHold, null, null, pumps: () => new HashSet<string> { "f1" });
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Contains(("f1", (byte)255), hw.Writes);
+    }
+
+    [Fact]
     public async Task Identify_LeavesReadOnlyFansUntouched()
     {
         var hw = Rig();

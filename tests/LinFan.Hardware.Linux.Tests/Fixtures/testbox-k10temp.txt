@@ -1,0 +1,7 @@
+# Live dump 2026-11-22: test box Ryzen (k10temp), kernel 7.0.0-44.
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=k10temp
+444 temp1_input=69375
+444 temp1_label=Tctl
+444 temp3_input=63500
+444 temp3_label=Tccd1

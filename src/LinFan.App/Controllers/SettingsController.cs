@@ -18,18 +18,27 @@ namespace LinFan.App.Controllers;
 /// </summary>
 public partial class SettingsController : ObservableObject, IDisposable
 {
+    private static readonly TimeSpan OwnColorRest = TimeSpan.FromMilliseconds(500);
+
     private readonly UiSettingsStore _store;
-    private readonly bool _loaded; // unterdrückt das Zurückschreiben während des Ladens im ctor
+    private readonly DelayedAction _persistLater; // the own colour, once it rests (PersistOnceItRests)
+    private readonly bool _loaded; // no writing back while the constructor loads
+    private UiSettings _written; // the keys as last read or written: Persist writes only those that changed since
     private ThemeChoice _theme;
     private AccentChoice _accent;
     private string? _accentCustom;
 
-    public SettingsController(UiSettingsStore? store = null)
+    /// <summary>Where these settings live - shared with the other controllers that keep per-user state.</summary>
+    public UiSettingsStore Store => _store;
+
+    public SettingsController(UiSettingsStore? store = null, TimeProvider? clock = null)
     {
         _store = store ?? new UiSettingsStore();
+        _persistLater = new DelayedAction(clock);
         UiSettings s = _store.Load();
+        _written = s;
         _accentHexText = "";
-        _themeOptions = ThemeOption.Build();
+        ThemeOptions = ThemeOption.Build();
         AccentSwatches = new[] { AccentChoice.Standard }
             .Concat(AccentPalette.Presets)
             .Append(AccentChoice.Custom)
@@ -61,11 +70,7 @@ public partial class SettingsController : ObservableObject, IDisposable
         Sections = BuildSections();
         SelectedSectionItem = Sections.FirstOrDefault(x => x.Section == current) ?? Sections[0];
 
-        // The theme labels are translated and live inside the option instances → rebuild them. List first
-        // (ItemsSource), then announce the selection: the getter rebuilds as well and, being a record, is
-        // value-equal to the matching list entry.
-        ThemeOptions = ThemeOption.Build();
-        OnPropertyChanged(nameof(SelectedThemeOption));
+        // The theme labels are translated; RefreshAccentDisplay relabels the tiles in place.
         RefreshAccentDisplay();
 
         // The „System" detail and the chip's accessible name are translated.
@@ -73,11 +78,19 @@ public partial class SettingsController : ObservableObject, IDisposable
         OnPropertyChanged(nameof(LanguageChipName));
     }
 
-    /// <summary>Löst das Localizer-Abo (siehe ctor). Vom <see cref="MainController"/> beim Shutdown aufgerufen.</summary>
-    public void Dispose() => Localizer.Instance.PropertyChanged -= OnLanguageChanged;
+    /// <summary>
+    /// Writes an own colour still waiting for its rest and drops the localizer subscription (see the constructor). Called
+    /// by the <see cref="MainController"/> on quitting.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_persistLater.IsPending)
+            Persist();
+        Localizer.Instance.PropertyChanged -= OnLanguageChanged;
+    }
 
-    /// <summary>The theme tiles (translated ⇒ rebuilt on a language change).</summary>
-    [ObservableProperty] private IReadOnlyList<ThemeOption> _themeOptions;
+    /// <summary>The theme tiles - one fixed list, relabelled in place (language, and the tinted themes' hints with the accent).</summary>
+    public IReadOnlyList<ThemeOption> ThemeOptions { get; }
 
     /// <summary>The language chip's menu: „System" (with the language it resolves to), then the languages.</summary>
     [ObservableProperty] private IReadOnlyList<MenuChoice> _languageMenu;
@@ -124,6 +137,7 @@ public partial class SettingsController : ObservableObject, IDisposable
             AccentHexText = _accentCustom ?? "";
             AccentHexInvalid = false;
             OnAccentChanged();
+            Persist();
         }
     }
 
@@ -144,6 +158,7 @@ public partial class SettingsController : ObservableObject, IDisposable
                 AccentHexText = hex ?? "";
             AccentHexInvalid = false;
             OnAccentChanged();
+            PersistOnceItRests();
         }
     }
 
@@ -195,14 +210,15 @@ public partial class SettingsController : ObservableObject, IDisposable
         new SettingsSectionItem(SettingsSection.Fans,       "Settings.GroupDevices", "Settings.SectionFans",       "IconFan",         isFirstInGroup: false),
         new SettingsSectionItem(SettingsSection.Airflow,    "Settings.GroupDevices", "Settings.SectionAirflow",    "IconWind",        isFirstInGroup: false),
         new SettingsSectionItem(SettingsSection.Appearance, "Settings.GroupApp",     "Settings.SectionAppearance", "IconPalette",     isFirstInGroup: true),
-        new SettingsSectionItem(SettingsSection.Background, "Settings.GroupApp",     "Settings.SectionBackground", "IconWindow",      isFirstInGroup: false),
+        new SettingsSectionItem(SettingsSection.Program,     "Settings.GroupApp",     "Settings.SectionProgram",     "IconWindow",      isFirstInGroup: false),
+        new SettingsSectionItem(SettingsSection.Diagnostics, "Settings.GroupApp",     "Settings.SectionDiagnostics", "IconPulse",       isFirstInGroup: false),
         new SettingsSectionItem(SettingsSection.Backup,     "Settings.GroupApp",     "Settings.SectionBackup",     "IconArchive",     isFirstInGroup: false),
     };
 
     /// <summary>Selection of the theme tiles: <see cref="Theme"/> as a display option.</summary>
     public ThemeOption SelectedThemeOption
     {
-        get => ThemeOption.For(Theme);
+        get => ThemeOptions.FirstOrDefault(o => o.Value == Theme) ?? ThemeOptions[0];
         set
         {
             if (value is not null)
@@ -246,11 +262,27 @@ public partial class SettingsController : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The own-colour row (hex field, derived colours) shows while the own colour is chosen.</summary>
+    /// <summary>The own-colour row (colour picker, hex field, derived colours) shows while the own colour is chosen.</summary>
     public bool IsCustomAccent => Accent == AccentChoice.Custom;
 
+    /// <summary>
+    /// The colour picker's colour: the own colour as chosen, before any adjustment for the theme. A pick sets the own
+    /// colour like six digits typed into the hex field, which follows it; a typed one moves the picker.
+    /// </summary>
+    public Color AccentPickerColor
+    {
+        get => OwnColor;
+        set => AccentCustom = ColorContrast.ToHex(value);
+    }
+
     /// <summary>Lead-in of the derived colours: "In the theme „Dark“: lines".</summary>
-    public string AccentDerivedText => Localizer.Instance.Format("Accent.Derived", ThemeOption.For(ActiveTheme).Display);
+    public string AccentDerivedText => Localizer.Instance.Format("Accent.Derived", ThemeOption.DisplayOf(ActiveTheme));
+
+    /// <summary>A chosen accent colours the whole theme on screen (terminal, cockpit, blueprint), not only its accents.</summary>
+    public bool ShowsAccentTintNote => Accent != AccentChoice.Standard && ThemeTint.Tints(ActiveTheme);
+
+    /// <summary>What <see cref="ShowsAccentTintNote"/> tells: surfaces, text and frames take the colour too.</summary>
+    public string AccentTintNote => Localizer.Instance.Format("Accent.TintNote", ThemeOption.DisplayOf(ActiveTheme));
 
     /// <summary>The own colour as a line in <see cref="ActiveTheme"/>.</summary>
     public Color AccentLineColor => CustomTokens.Accent;
@@ -297,15 +329,17 @@ public partial class SettingsController : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(IsCustomAccent));
         RefreshAccentDisplay();
-        Persist();
     }
 
-    /// <summary>Updates the dots and announces everything derived from accent, theme on screen and language.</summary>
+    /// <summary>Updates the dots and tiles and announces everything derived from accent, theme on screen and language.</summary>
     private void RefreshAccentDisplay()
     {
+        foreach (ThemeOption option in ThemeOptions)
+            option.Relabel(Accent != AccentChoice.Standard);
         UpdateAccentSwatches();
         OnPropertyChanged(nameof(SelectedAccentSwatch));
         OnPropertyChanged(nameof(AccentDerivedText));
+        OnPropertyChanged(nameof(AccentPickerColor));
         OnPropertyChanged(nameof(AccentLineHex));
         OnPropertyChanged(nameof(AccentLineColor));
         OnPropertyChanged(nameof(AccentFillHex));
@@ -313,11 +347,13 @@ public partial class SettingsController : ObservableObject, IDisposable
         OnPropertyChanged(nameof(AccentAdjusted));
         OnPropertyChanged(nameof(AccentWarning));
         OnPropertyChanged(nameof(HasAccentWarning));
+        OnPropertyChanged(nameof(ShowsAccentTintNote));
+        OnPropertyChanged(nameof(AccentTintNote));
     }
 
     private void UpdateAccentSwatches()
     {
-        string theme = ThemeOption.For(ActiveTheme).Display;
+        string theme = ThemeOption.DisplayOf(ActiveTheme);
         foreach (AccentSwatch swatch in AccentSwatches)
         {
             swatch.Name = Localizer.Instance[$"Accent.{swatch.Choice}"];
@@ -344,20 +380,36 @@ public partial class SettingsController : ObservableObject, IDisposable
 
     partial void OnUpdateChecksEnabledChanged(bool value) => Persist();
 
+    /// <summary>
+    /// The own colour is written once it has rested for <see cref="OwnColorRest"/>: dragged through the picker it
+    /// changes many times a second, and each write reads and writes ui.json on the UI thread - on Windows the reads
+    /// waited seconds per drag, likely for a virus scanner checking the file just written. Any other change writes it
+    /// along at once, <see cref="Dispose"/> on quitting.
+    /// </summary>
+    private void PersistOnceItRests()
+    {
+        if (_loaded)
+            _persistLater.Schedule(OwnColorRest, Persist);
+    }
+
     private void Persist()
     {
         if (!_loaded)
             return;
-        // Load-modify-write: erhält die separat gespeicherte Fenster-Geometrie UND die vom UpdateController
-        // verwaltete DismissedUpdateVersion (die hier bewusst nicht angefasst wird).
-        _store.Save(_store.Load() with
+        _persistLater.Cancel(); // this write takes a waiting own colour along
+        // Load-modify-write that keeps what others store in the same file (window geometry, dismissed hints, the autostart
+        // seed). Of these keys only the changed ones are written: if the file could not be read at the start, the others
+        // hold defaults that must not replace what the user chose.
+        _store.Update(file => _written = file with
         {
-            Theme = Theme,
-            Accent = Accent,
-            AccentCustom = AccentCustom,
-            Language = Language,
-            MinimizeToTray = MinimizeToTray,
-            UpdateChecksEnabled = UpdateChecksEnabled,
+            Theme = Changed(Theme, _written.Theme, file.Theme),
+            Accent = Changed(Accent, _written.Accent, file.Accent),
+            AccentCustom = Changed(AccentCustom, _written.AccentCustom, file.AccentCustom),
+            Language = Changed(Language, _written.Language, file.Language),
+            MinimizeToTray = Changed(MinimizeToTray, _written.MinimizeToTray, file.MinimizeToTray),
+            UpdateChecksEnabled = Changed(UpdateChecksEnabled, _written.UpdateChecksEnabled, file.UpdateChecksEnabled),
         });
     }
+
+    private static T Changed<T>(T now, T was, T inFile) => EqualityComparer<T>.Default.Equals(now, was) ? inFile : now;
 }

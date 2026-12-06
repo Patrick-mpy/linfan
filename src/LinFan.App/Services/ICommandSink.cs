@@ -41,13 +41,17 @@ public interface ICommandSink
     /// <summary>
     /// Replaces the daemon config <b>wholesale</b> with <paramref name="config"/> (import/restore) - unlike
     /// <see cref="SendConfigAsync"/> (merge) including the calibration sent along. Returns whether the command went out
-    /// - not whether the daemon took it (it may refuse it, e.g. past its limits); the config it reports next tells. A
-    /// config that cannot be put on the wire (a damaged backup) throws: that is the file's fault, not the connection's.
+    /// - not whether the daemon took it (it may refuse it, e.g. past its limits); it answers under
+    /// <paramref name="requestId"/> in <see cref="MonitorSnapshot.ConfigResults"/>. A config that cannot be put on the wire
+    /// (a damaged backup) throws: that is the file's fault, not the connection's.
     /// </summary>
-    Task<bool> SendReplaceConfigAsync(AppConfig config);
+    Task<bool> SendReplaceConfigAsync(AppConfig config, string requestId);
 
-    /// <summary>Setzt die Daemon-Config auf Werkszustand zurück (leert alles; Hardware wird neu entdeckt).</summary>
-    Task<bool> SendResetConfigAsync();
+    /// <summary>
+    /// Resets the daemon config to factory state (clears everything; the hardware is discovered afresh). Returns whether the
+    /// command went out; the daemon answers under <paramref name="requestId"/> like <see cref="SendReplaceConfigAsync"/>.
+    /// </summary>
+    Task<bool> SendResetConfigAsync(string requestId);
 
     /// <summary>
     /// Keeps the entries of a replaced device (<see cref="HardwareChangeReading.Key"/>) for the device behind them now;
@@ -62,4 +66,34 @@ public interface ICommandSink
     /// fans (the change then stays).
     /// </summary>
     Task<bool> SendForgetHardwareAsync(string key);
+
+    /// <summary>
+    /// Releases a pump the daemon still holds at full speed after it stood still (<see cref="MonitorSnapshot.LatchedPumps"/>):
+    /// it goes back to its curve. The daemon answers only by no longer listing it.
+    /// </summary>
+    Task SendAcknowledgePumpStopAsync(string fanId);
+
+    /// <summary>
+    /// Sets the over-temperature limit in whole °C. Returns whether the command went out; the daemon refuses a value
+    /// outside the range it offers and answers only through <see cref="MonitorSnapshot.FailSafeTempC"/>.
+    /// </summary>
+    Task<bool> SendFailSafeTempAsync(int celsius);
+
+    /// <summary>
+    /// Switches the service's debug detail on (for a while, see <see cref="MonitorSnapshot.VerboseLogUntil"/>) or off.
+    /// Returns whether the command went out.
+    /// </summary>
+    Task<bool> SendVerboseLogAsync(bool on);
+
+    /// <summary>
+    /// Switches the daemon's plausibility trace on or off (see <see cref="MonitorSnapshot.PlausibilityTrace"/>). Returns
+    /// whether the command went out.
+    /// </summary>
+    Task<bool> SendPlausibilityTraceAsync(bool on);
+
+    /// <summary>
+    /// Asks the service for its log file, for the diagnosis ZIP - a service that is older than the request is not
+    /// asked. Waits a bounded time and never throws: what went wrong is the <see cref="ServiceLogReading.Outcome"/>.
+    /// </summary>
+    Task<ServiceLogReading> RequestServiceLogAsync();
 }

@@ -1,0 +1,8 @@
+# Source-derived (drivers/hwmon/gpd-fan.c, Documentation/hwmon/gpd-fan.rst, master 2026-11-22): pwm1 and pwm1_enable
+# 0644; enable 0 = full speed, 1 = manual, 2 = EC auto. fan1_input 0444. (The driver sets pwm 255 on entering manual
+# mode and on some boards refuses a pwm read in auto mode; the fake does neither.)
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=gpdfan
+644 pwm1=80
+644 pwm1_enable=2
+444 fan1_input=2400

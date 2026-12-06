@@ -38,7 +38,7 @@ public partial class MainController
         OnPropertyChanged(nameof(NavIndex));
         OnPropertyChanged(nameof(IsSettingsOpen));
         if (value != SettingsTab)
-            Editor.RevertAllManual(); // a fan test lives in the settings; out of sight it must not keep the fan
+            Editor.RevertAllManual(); // manual control lives in the settings; out of sight it must not keep the fan
     }
 
     /// <summary>The gear. Opening it again while the settings are open changes nothing.</summary>
@@ -143,6 +143,16 @@ public partial class MainController
     {
         if (e.PropertyName is nameof(CurveEditorController.CurvesAreaDirty) or nameof(CurveEditorController.SettingsAreaDirty))
             RefreshNavNames();
+        if (e.PropertyName == nameof(CurveEditorController.HasUnsavedPumpMarking))
+        {
+            // At once, not with the next tick: the overview's calibrate and manual control must not wait for it.
+            if (_lastLive is { } live)
+                ApplyFanControl(live);
+            RefreshStartOnboarding();
+        }
+        // The hints to calibrate go at the start of a run, not with the next tick.
+        if (e.PropertyName == nameof(CurveEditorController.IsCalibratingFans) && !_applying && _lastLive is { } shown)
+            RebuildHints(shown);
         if (e.PropertyName != nameof(CurveEditorController.ActiveProfile))
             return;
         if (_headerProfile is not null)

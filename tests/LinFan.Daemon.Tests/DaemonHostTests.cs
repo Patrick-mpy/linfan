@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Reflection;
+using LinFan.Core.Abstractions;
+using LinFan.Core.Models;
+using LinFan.Core.Services;
 using LinFan.Ipc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -64,9 +67,136 @@ public class DaemonHostTests
         Assert.Same(notifier, injected);
     }
 
+    /// <summary>
+    /// Without the guard the loop's pump floor and "manual at full speed" silently do not run: the parameter is optional.
+    /// </summary>
+    [Fact]
+    public async Task ConfigureServices_PutsThePumpGuardUnderTheWrapperAndHandsItToTheLoop()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger<ControlLoopService>>(NullLogger<ControlLoopService>.Instance);
+        var hw = new FakeHardware();
+        hw.AddFan("pump");
+        DaemonHost.ConfigureServices(services, hw, hw);
+        await using ServiceProvider sp = services.BuildServiceProvider();
+
+        var guard = sp.GetRequiredService<PumpGuardFanController>();
+        ControlLoopService svc = sp.GetServices<IHostedService>().OfType<ControlLoopService>().Single();
+
+        object? injected = typeof(ControlLoopService)
+            .GetField("_pumpGuard", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(svc);
+        Assert.Same(guard, injected);
+
+        // A write through the wrapper everything uses passes the guard.
+        guard.SetPumps(new HashSet<string> { "pump" });
+        sp.GetRequiredService<IFanController>().SetPwm(new FanId("pump"), 0);
+        Assert.Equal(("pump", PumpProtection.MinPwm), hw.Writes.Single());
+    }
+
+    /// <summary>Outside the Windows service manager - a test runner, a daemon started by hand, Linux - no hang watchdog.</summary>
+    [Fact]
+    public async Task ConfigureServices_OutsideTheWindowsService_RegistersNoHangWatchdog()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger<ControlLoopService>>(NullLogger<ControlLoopService>.Instance);
+        var hw = new FakeHardware();
+        DaemonHost.ConfigureServices(services, hw, hw); // asks the real service check: false in a test runner
+        await using ServiceProvider sp = services.BuildServiceProvider();
+
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(ILoopHeartbeat));
+        ControlLoopService svc = sp.GetServices<IHostedService>().OfType<ControlLoopService>().Single();
+        Assert.Null(Field(svc, "_heartbeat"));
+    }
+
+    /// <summary>
+    /// Under the Windows service manager the loop gets the hang watchdog, over the same wrapped controller it writes
+    /// through (latch, pump guard). Never started or beaten here: the real watchdog ends the process.
+    /// </summary>
+    [Fact]
+    public async Task ConfigureServices_AsTheWindowsService_HandsTheHangWatchdogToTheLoop()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger<ControlLoopService>>(NullLogger<ControlLoopService>.Instance);
+        var hw = new FakeHardware();
+        DaemonHost.ConfigureServices(services, hw, hw, asWindowsService: true);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            // There is no Windows service anywhere else: nothing to watch, and no kernel32 to bind.
+            Assert.DoesNotContain(services, d => d.ServiceType == typeof(ILoopHeartbeat));
+            return;
+        }
+
+        Assert.Contains(services, d => d.ServiceType == typeof(ILoopHeartbeat));
+
+        await using ServiceProvider sp = services.BuildServiceProvider();
+        var watchdog = Assert.IsType<LoopHangWatchdog>(sp.GetRequiredService<ILoopHeartbeat>());
+        Assert.Same(sp.GetRequiredService<IFanController>(), Field(watchdog, "_fans"));
+        ControlLoopService svc = sp.GetServices<IHostedService>().OfType<ControlLoopService>().Single();
+        Assert.Same(watchdog, Field(svc, "_heartbeat"));
+    }
+
+    /// <summary>
+    /// Under the Windows service manager the lifetime tells the backend about Windows shutting down - only there can a
+    /// shutdown be told from a Stop-Service. It still accepts both, so the hand-back runs at every stop.
+    /// </summary>
+    [Fact]
+    public void ConfigureServices_AsTheWindowsService_UsesALifetimeThatPassesTheShutdownOn()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // no Windows service lifetime elsewhere
+
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.Configure<WindowsServiceLifetimeOptions>(
+            o => o.ServiceName = "LinFan"); // what AddWindowsService sets under the service manager
+        // The base OnShutdown waits up to this long for the host to stop; this host never started.
+        builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.Zero);
+        var hw = new FakeHardware();
+        DaemonHost.ConfigureServices(builder.Services, hw, hw, asWindowsService: true);
+        using IHost host = builder.Build();
+
+        var lifetime = Assert.IsType<SystemShutdownServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+        Assert.True(lifetime.CanShutdown);
+        Assert.True(lifetime.CanStop);
+        Assert.False(hw.SystemShutdownNoticed);
+
+        typeof(SystemShutdownServiceLifetime)
+            .GetMethod("OnShutdown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(lifetime, null); // what the SCM's shutdown control calls
+
+        Assert.True(hw.SystemShutdownNoticed);
+    }
+
+    /// <summary>Outside the service manager the host keeps its own lifetime: nothing there sends a shutdown control.</summary>
+    [Fact]
+    public void ConfigureServices_OutsideTheWindowsService_KeepsTheHostsLifetime()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // the service lifetime exists only there
+        var builder = Host.CreateApplicationBuilder();
+        var hw = new FakeHardware();
+        DaemonHost.ConfigureServices(builder.Services, hw, hw, asWindowsService: false);
+        using IHost host = builder.Build();
+
+        Assert.IsNotType<SystemShutdownServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+    }
+
+    private static object? Field(object owner, string name) =>
+        owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner);
+
     private sealed class NullNotifier : ISystemdNotifier
     {
         public bool IsEnabled => false;
         public void Notify(ServiceState state) { }
     }
+
+    [Theory]
+    [InlineData(false, false, false, 0)]
+    [InlineData(false, false, true, DaemonHost.FailureExitCode)]
+    [InlineData(false, true, true, DaemonHost.AnotherDaemonExitCode)]
+    [InlineData(true, false, false, DaemonHost.RestartToTakeOverExitCode)]
+    [InlineData(true, true, true, DaemonHost.RestartToTakeOverExitCode)]
+    public void ExitCodeOf_PrefersTheMostSpecificOutcome(bool restartToTakeOver, bool anotherDaemon, bool failed, int expected) =>
+        Assert.Equal(expected, DaemonHost.ExitCodeOf(restartToTakeOver, anotherDaemon, failed));
 }

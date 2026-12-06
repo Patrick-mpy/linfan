@@ -140,7 +140,6 @@ public sealed class SensorGroupOrderTests : IDisposable
         Assert.Equal("CPU", plan.GroupById["k10temp/temp1"]);
         Assert.Equal("Mainboard", plan.GroupById["nct6798/temp2"]); // blank counts as no group
         Assert.Equal("Sonstige", plan.GroupById["iwlwifi_1/temp1"]);
-        Assert.True(plan.HasSuggestions);
     }
 
     [Fact]
@@ -173,7 +172,7 @@ public sealed class SensorGroupOrderTests : IDisposable
     {
         SensorGroupPlan plan = SensorGroupOrder.Plan(["CPU"], [("k10temp/temp1", "CPU"), ("nvme/temp1", "Disks")]);
 
-        Assert.False(plan.HasSuggestions);
         Assert.Equal(new[] { "CPU", "Disks" }, plan.Names);
+        Assert.Equal(new[] { "CPU", "Disks" }, plan.GroupById.Values.Order());
     }
 }

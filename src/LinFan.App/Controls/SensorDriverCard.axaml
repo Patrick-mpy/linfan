@@ -1,0 +1,108 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:LinFan.App.Controllers"
+             xmlns:l="clr-namespace:LinFan.App.Localization"
+             x:Class="LinFan.App.Controls.SensorDriverCard"
+             x:DataType="c:SensorDriverController">
+    <!-- Why the mainboard's sensors are missing: the cause, the load through polkit (no driver loaded), the link to
+         PawnIO's site (Windows, driver not installed) or the risk of the way around a resource conflict (driver without
+         chip), progress, the result, the raw output behind "Details" and the
+         command for a terminal (in the open only without a password prompt). Warning while there is something to do, info
+         when there is not, the success mark after a load. Shown by the caller while the service reports the hint. -->
+    <Border Name="SensorDriverBanner" Classes="banner" Classes.warning="{Binding IsWarning}" Margin="0">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingMd}">
+            <Panel Grid.Column="0" VerticalAlignment="Top">
+                <PathIcon Classes="bannerIcon" Data="{StaticResource IconAlert}" IsVisible="{Binding IsWarning}" />
+                <PathIcon Classes="bannerIcon" Data="{StaticResource IconInfo}" IsVisible="{Binding IsInfo}" />
+                <PathIcon Name="SensorDriverSuccessIcon" Classes="bannerIcon" Data="{StaticResource IconCheckCircle}"
+                          Foreground="{DynamicResource Success}" IsVisible="{Binding IsSuccess}" />
+            </Panel>
+            <StackPanel Grid.Column="1" Spacing="{StaticResource SpacingSm}">
+                <TextBlock Classes="bannerTitle" Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Name="SensorDriverText" Classes="bannerText" Text="{Binding Text}" IsVisible="{Binding ShowText}"
+                           ToolTip.Tip="{Binding TextTooltip}" />
+                <TextBlock Classes="bannerText" Text="{Binding RiskText}" IsVisible="{Binding HasRiskText}"
+                           ToolTip.Tip="{Binding RiskTooltip}" />
+
+                <StackPanel Spacing="{StaticResource SpacingXs}" IsVisible="{Binding IsRunning}">
+                    <TextBlock Classes="bannerText" Text="{Binding RunningText}" AutomationProperties.LiveSetting="Polite" />
+                    <ProgressBar IsIndeterminate="True" Height="4" MinHeight="4" MaxWidth="320" HorizontalAlignment="Left" />
+                </StackPanel>
+
+                <StackPanel Spacing="{StaticResource SpacingXs}" IsVisible="{Binding ShowResult}">
+                    <TextBlock Name="SensorDriverResult" Classes="bannerText" Text="{Binding ResultText}" FontWeight="SemiBold"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <!-- The raw output (the CLI's, German) and the exit code: for a bug report, collapsed. -->
+                    <Expander Name="SensorDriverDetails" Header="{l:Tr SensorDriver.Details}" HorizontalAlignment="Stretch"
+                              IsVisible="{Binding HasResultOutput}">
+                        <SelectableTextBlock Name="SensorDriverOutput" Text="{Binding ResultOutput}"
+                                             FontFamily="{StaticResource MonoFontFamily}" FontSize="11.5"
+                                             Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                    </Expander>
+                </StackPanel>
+
+                <!-- The actions, below a result: the load (or "Try again" after one that gave up) and, quieter, hiding the card -
+                     the text says it may be skipped; Settings › Diagnostics brings it back. -->
+                <WrapPanel Name="SensorDriverActions" ItemSpacing="{StaticResource SpacingSm}" LineSpacing="{StaticResource SpacingSm}">
+                    <WrapPanel.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                            <Binding Path="ShowLoadButton" />
+                            <Binding Path="ShowRetryButton" />
+                            <Binding Path="CanDismiss" />
+                        </MultiBinding>
+                    </WrapPanel.IsVisible>
+                    <Button Name="LoadDriverButton" Classes="primary" Content="{l:Tr SensorDriver.Load}" Command="{Binding LoadCommand}"
+                            IsVisible="{Binding ShowLoadButton}" ToolTip.Tip="{l:Tr SensorDriver.LoadTooltip}" />
+                    <Button Name="OpenDriverPageButton" Classes="primary" Content="{l:Tr SensorDriver.OpenPawnIo}"
+                            Command="{Binding OpenDriverPageCommand}" IsVisible="{Binding NeedsInstall}"
+                            ToolTip.Tip="{l:Tr SensorDriver.OpenPawnIoTooltip}" />
+                    <Button Name="RetryDriverButton" Content="{l:Tr SensorDriver.Retry}"
+                            Command="{Binding LoadCommand}" IsVisible="{Binding ShowRetryButton}"
+                            ToolTip.Tip="{l:Tr SensorDriver.LoadTooltip}" />
+                    <Button Name="DismissDriverButton" Content="{l:Tr SensorDriver.Dismiss}"
+                            Command="{Binding DismissCommand}" IsVisible="{Binding CanDismiss}"
+                            ToolTip.Tip="{l:Tr SensorDriver.DismissTooltip}" />
+                </WrapPanel>
+
+                <!-- The same command for a terminal, selectable in case the clipboard is not available: in the open where no
+                     password prompt can be had, else collapsed next to the button. -->
+                <StackPanel Name="SensorDriverCommandDirect" Spacing="{StaticResource SpacingXs}" IsVisible="{Binding ShowCommandDirect}">
+                    <TextBlock Classes="bannerText" Text="{l:Tr SensorDriver.ManualCommand}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingSm}">
+                        <Border Grid.Column="0" Background="{DynamicResource BgWindow}" CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="8,3" VerticalAlignment="Center">
+                            <SelectableTextBlock Name="SensorDriverCommandText" Text="{Binding ManualCommand}"
+                                                 FontFamily="{StaticResource MonoFontFamily}" FontSize="12"
+                                                 Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </Border>
+                        <Button Grid.Column="1" Click="OnCopyCommand" Padding="8,2" MinHeight="0" FontSize="12" VerticalAlignment="Center"
+                                ToolTip.Tip="{l:Tr OfflineBanner.CopyTooltip}" AutomationProperties.Name="{Binding CopyLabel}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
+                                <PathIcon Data="{StaticResource IconCopy}" Width="11" Height="11" />
+                                <TextBlock Text="{Binding CopyLabel}" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+                <Expander Name="SensorDriverTerminal" Header="{l:Tr SensorDriver.TerminalInstead}" HorizontalAlignment="Stretch"
+                          IsVisible="{Binding ShowCommandBehindExpander}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingSm}">
+                        <Border Grid.Column="0" Background="{DynamicResource BgWindow}" CornerRadius="{DynamicResource RadiusSm}"
+                                Padding="8,3" VerticalAlignment="Center">
+                            <SelectableTextBlock Name="SensorDriverCommandTextCollapsed" Text="{Binding ManualCommand}"
+                                                 FontFamily="{StaticResource MonoFontFamily}" FontSize="12"
+                                                 Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </Border>
+                        <Button Grid.Column="1" Click="OnCopyCommand" Padding="8,2" MinHeight="0" FontSize="12" VerticalAlignment="Center"
+                                ToolTip.Tip="{l:Tr OfflineBanner.CopyTooltip}" AutomationProperties.Name="{Binding CopyLabel}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
+                                <PathIcon Data="{StaticResource IconCopy}" Width="11" Height="11" />
+                                <TextBlock Text="{Binding CopyLabel}" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Expander>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -33,14 +33,26 @@ internal static class IpcStatusText
         _ => "",
     };
 
-    /// <summary>Grund eines Kalibrier-Abbruchs/-Fehlers; bei Übertemperatur formatiert die App die Messwerte selbst.</summary>
-    public static string Fail(CalibrationFailReason reason, double? overTempC, double? overLimitC) => reason switch
+    /// <summary>
+    /// The detail line while the run searches the start point: its PWM and speed would be the ramp step it left behind,
+    /// not what the fan does now (<see cref="IpcCalibration.SearchingStart"/>).
+    /// </summary>
+    public static string SearchingStart => Localizer.Instance["Ipc.Phase.SearchingStart"];
+
+    /// <summary>
+    /// Why a calibration stopped or failed; for over-temperature the app formats the readings itself. A pump that never
+    /// turned asks for a check that it runs - a pump standing still lets the coolant heat up.
+    /// </summary>
+    public static string Fail(CalibrationFailReason reason, double? overTempC, double? overLimitC, bool pump = false) => reason switch
     {
         CalibrationFailReason.Canceled => Localizer.Instance["Ipc.Fail.Canceled"],
         CalibrationFailReason.OverTemperature => OverTemp(overTempC, overLimitC),
         CalibrationFailReason.NotControllable => Localizer.Instance["Ipc.Fail.NotControllable"],
         CalibrationFailReason.NoTacho => Localizer.Instance["Ipc.Fail.NoTacho"],
         CalibrationFailReason.NoTemperatureReading => Localizer.Instance["Ipc.Fail.NoTemperatureReading"],
+        CalibrationFailReason.Busy => Localizer.Instance["Ipc.Fail.Busy"],
+        CalibrationFailReason.NoSpeedResponse => Localizer.Instance["Ipc.Fail.NoSpeedResponse"],
+        CalibrationFailReason.NeverTurned => Localizer.Instance[pump ? "Ipc.Fail.PumpNeverTurned" : "Ipc.Fail.NeverTurned"],
         _ => Localizer.Instance["Ipc.Fail.Unknown"],
     };
 

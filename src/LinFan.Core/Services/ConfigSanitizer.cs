@@ -32,7 +32,7 @@ public static class ConfigSanitizer
     public const double MinPointTempC = 0.0;
     public const double MaxPointTempC = 120.0;
 
-    /// <summary>Liefert eine bereinigte Kopie und sammelt menschenlesbare Warnungen zu Korrekturen.</summary>
+    /// <summary>Returns a cleaned copy and collects human-readable warnings about the corrections.</summary>
     public static AppConfig Sanitize(AppConfig config, out IReadOnlyList<string> warnings)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -44,20 +44,20 @@ public static class ConfigSanitizer
         double failSafe = config.FailSafeTempC;
         if (double.IsNaN(failSafe) || failSafe < MinFailSafeC || failSafe > MaxFailSafeC)
         {
-            w.Add($"FailSafeTempC {failSafe:0.#} außerhalb [{MinFailSafeC:0}-{MaxFailSafeC:0}] °C - " +
-                  $"auf sicheren Default {DefaultFailSafeC:0} °C gesetzt.");
+            w.Add($"FailSafeTempC {failSafe:0.#} outside [{MinFailSafeC:0}-{MaxFailSafeC:0}] °C - " +
+                  $"set to the safe default {DefaultFailSafeC:0} °C.");
             failSafe = DefaultFailSafeC;
         }
 
         int poll = config.PollIntervalMs;
         if (poll < MinPollIntervalMs)
         {
-            w.Add($"PollIntervalMs {poll} < {MinPollIntervalMs} - auf {MinPollIntervalMs} gesetzt.");
+            w.Add($"PollIntervalMs {poll} < {MinPollIntervalMs} - set to {MinPollIntervalMs}.");
             poll = MinPollIntervalMs;
         }
         else if (poll > MaxPollIntervalMs)
         {
-            w.Add($"PollIntervalMs {poll} > {MaxPollIntervalMs} - auf {MaxPollIntervalMs} gesetzt.");
+            w.Add($"PollIntervalMs {poll} > {MaxPollIntervalMs} - set to {MaxPollIntervalMs}.");
             poll = MaxPollIntervalMs;
         }
 
@@ -65,7 +65,7 @@ public static class ConfigSanitizer
         if (!Enum.IsDefined(caseType))
         {
             // A number in a hand-edited file; the type only shapes the airflow view, so the standard case is safe.
-            w.Add($"Unbekannter Gehäuse-Typ {(int)caseType} - auf „Tower“ gesetzt.");
+            w.Add($"Unknown case type {(int)caseType} - set to \"Tower\".");
             caseType = CaseType.Tower;
         }
 
@@ -74,8 +74,12 @@ public static class ConfigSanitizer
         // Unlike the other lists, a JSON null here reads as empty: the list only orders the display, and a hand edit
         // to it must not get the file set aside with all its curves.
         IReadOnlyList<string> sensorGroups = SanitizeSensorGroups(config.SensorGroups ?? [], w);
-        IReadOnlyList<FanConfig> fans = WithUniqueTachometers(DistinctById(
-            SanitizeFans(WithIds(config.Fans, f => f.FanId, "Lüfter", w), w), f => f.FanId, "Lüfter", w), w);
+        IReadOnlyList<FanConfig> fansWithIds = WithIds(config.Fans, f => f.FanId, "Fan", w);
+        // Taken before duplicates are dropped: the first entry of an id is kept, and a later one marked as a pump must
+        // not take the protection away.
+        IReadOnlySet<string> pumpIds = PumpProtection.PumpIds(config with { Fans = fansWithIds });
+        IReadOnlyList<FanConfig> fans = KeepPumpMarks(WithUniqueTachometers(DistinctById(
+            SanitizeFans(fansWithIds, w), f => f.FanId, "Fan", w), w), pumpIds, w);
         IReadOnlyList<CurveConfig> curves = SanitizeCurves(config.Curves, w);
         IReadOnlyList<Profile> profiles = SanitizeProfiles(config.Profiles, w);
 
@@ -123,9 +127,9 @@ public static class ConfigSanitizer
                 repeated++;
         }
         if (blank > 0)
-            w.Add($"Sensorgruppen: {blank} Eintrag/Einträge ohne Namen entfernt.");
+            w.Add($"Sensor groups: {blank} entry/entries without a name removed.");
         if (repeated > 0)
-            w.Add($"Sensorgruppen: {repeated} doppelte(r) Name(n) entfernt (erster gewinnt).");
+            w.Add($"Sensor groups: {repeated} duplicate name(s) removed (the first wins).");
 
         return kept.SequenceEqual(groups, StringComparer.Ordinal) ? groups : kept;
     }
@@ -137,12 +141,12 @@ public static class ConfigSanitizer
     /// </summary>
     private static IReadOnlyList<Profile> SanitizeProfiles(IReadOnlyList<Profile> profiles, List<string> w)
     {
-        IReadOnlyList<Profile> kept = DistinctById(WithIds(profiles, p => p.Id, "Profil", w), p => p.Id, "Profil", w);
+        IReadOnlyList<Profile> kept = DistinctById(WithIds(profiles, p => p.Id, "Profile", w), p => p.Id, "Profile", w);
         List<Profile>? result = null;
         for (int i = 0; i < kept.Count; i++)
         {
             Profile p = kept[i];
-            string label = $"Profil '{p.Id}', Zuordnung";
+            string label = $"Profile '{p.Id}', assignment";
             IReadOnlyList<ProfileAssignment> assignments = DistinctById(
                 WithIds(p.Assignments, a => a.FanId, label, w), a => a.FanId, label, w);
             IReadOnlyList<CurveConfig> curves = SanitizeCurves(p.Curves, w);
@@ -228,9 +232,9 @@ public static class ConfigSanitizer
         if (labels == 0 && references == 0)
             return config;
         if (labels > 0)
-            w.Add($"{labels} Bezeichnung(en) mit Steuer-/Formatzeichen bereinigt.");
+            w.Add($"{labels} label(s) with control/format characters cleaned.");
         if (references > 0)
-            w.Add($"{references} Verweis(e) mit Steuer-/Formatzeichen entfernt.");
+            w.Add($"{references} reference(s) with control/format characters removed.");
         return clean;
     }
 
@@ -262,17 +266,17 @@ public static class ConfigSanitizer
         if (invalid == 0)
             return items;
 
-        w.Add($"{label}: {invalid} Eintrag/Einträge ohne gültige Id entfernt.");
+        w.Add($"{label}: {invalid} entry/entries without a valid id removed.");
         return items.Where(i => IsValidId(idOf(i))).ToList();
     }
 
     private static bool IsValidId(string? id) => !string.IsNullOrWhiteSpace(id) && UntrustedText.IsClean(id);
 
     /// <summary>
-    /// Entfernt Einträge mit doppelter Id (erster gewinnt). Doppelte Fan-/Sensor-Ids können durch eine
-    /// von Hand editierte Datei oder eine IPC-Gegenstelle entstehen. Ein <c>ToDictionary</c> weiter oben (Snapshot-Bau, GUI) würde
-    /// daran werfen und die App abstürzen lassen - hier einmalig, autoritär und mit Warnung bereinigt.
-    /// Bei doppelfreier Eingabe wird dieselbe Instanz zurückgegeben (keine Allokation, keine „geändert"-Flags).
+    /// Removes entries with a duplicate id (the first wins). Duplicate fan or sensor ids can come from a hand-edited
+    /// file or an IPC peer. A <c>ToDictionary</c> further up (snapshot building, GUI) would throw on them and crash the
+    /// app - cleaned here once, authoritatively and with a warning. Input without duplicates returns the same instance
+    /// (no allocation, no "changed" flags).
     /// </summary>
     private static IReadOnlyList<T> DistinctById<T>(
         IReadOnlyList<T> items, Func<T, string> idOf, string label, List<string> w)
@@ -294,9 +298,36 @@ public static class ConfigSanitizer
                 for (int j = 0; j < i; j++)
                     kept.Add(items[j]);
             }
-            w.Add($"{label} '{id}': doppelter Eintrag entfernt (erster gewinnt).");
+            w.Add($"{label} '{id}': duplicate entry removed (the first wins).");
         }
         return kept ?? items;
+    }
+
+    /// <summary>
+    /// Marks the entry that survived de-duplication as a pump if any entry of its id was one, raises its MinPwm to the
+    /// pump floor and lets LinFan control it - the surviving entry was not necessarily the one the pump checks ran on.
+    /// </summary>
+    private static IReadOnlyList<FanConfig> KeepPumpMarks(
+        IReadOnlyList<FanConfig> fans, IReadOnlySet<string> pumpIds, List<string> w)
+    {
+        List<FanConfig>? fixedFans = null;
+        for (int i = 0; i < fans.Count; i++)
+        {
+            FanConfig f = fans[i];
+            if (f.IsPump || !pumpIds.Contains(f.FanId))
+                continue;
+            w.Add($"Fan {f.FanId}: a duplicate entry was marked as a pump - marking kept.");
+            f = f with
+            {
+                IsPump = true,
+                Hidden = false,
+                MinPwm = Math.Max(f.MinPwm, PumpProtection.MinPwm),
+                MaxPwm = Math.Max(f.MaxPwm, Math.Max(f.MinPwm, PumpProtection.MinPwm)),
+            };
+            fixedFans ??= new List<FanConfig>(fans);
+            fixedFans[i] = f;
+        }
+        return fixedFans ?? fans;
     }
 
     /// <summary>
@@ -320,31 +351,41 @@ public static class ConfigSanitizer
                 // A JSON null reads as no series. A negative speed is no reading; the samples around it still are.
                 List<CalibrationSample> kept = (cal.Samples ?? []).Where(s => s.Rpm >= 0).ToList();
                 w.Add(cal.Samples is null
-                    ? $"Lüfter {f.FanId}: Kalibrier-Messreihe fehlt - als leer gelesen."
-                    : $"Lüfter {f.FanId}: {cal.Samples.Count - kept.Count} Kalibrier-Messpunkt(e) mit negativer Drehzahl entfernt.");
+                    ? $"Fan {f.FanId}: calibration samples missing - read as empty."
+                    : $"Fan {f.FanId}: {cal.Samples.Count - kept.Count} calibration sample(s) with a negative speed removed.");
                 f = f with { Calibration = cal with { Samples = kept } };
             }
             if (f.Calibration is { StartPwm: var start and > 0 and not FanCalibration.NoSafeStart })
             {
                 if (f.MaxPwm < start)
                 {
-                    w.Add($"Lüfter {f.FanId}: MaxPwm {f.MaxPwm} unter dem Anlaufpunkt {start} - MaxPwm auf {start} angehoben.");
+                    w.Add($"Fan {f.FanId}: MaxPwm {f.MaxPwm} below the start point {start} - MaxPwm raised to {start}.");
                     f = f with { MaxPwm = start };
                 }
             }
             else if (f.MaxPwm == 0)
             {
-                w.Add($"Lüfter {f.FanId}: MaxPwm 0 hielte den Lüfter trotz Kurve still - als „kein Deckel“ (255) gelesen.");
+                w.Add($"Fan {f.FanId}: MaxPwm 0 would hold the fan still despite its curve - read as \"no cap\" (255).");
                 f = f with { MaxPwm = 255 };
+            }
+            if (f.IsPump && f.MinPwm < PumpProtection.MinPwm)
+            {
+                w.Add($"Pump {f.FanId}: MinPwm {f.MinPwm} below the pump floor - raised to {PumpProtection.MinPwm}.");
+                f = f with { MinPwm = PumpProtection.MinPwm };
+            }
+            if (f.IsPump && f.Hidden)
+            {
+                w.Add($"Pump {f.FanId}: marked as not controlled - LinFan always controls a pump, marking removed.");
+                f = f with { Hidden = false };
             }
             if (f.MaxPwm < f.MinPwm)
             {
-                w.Add($"Lüfter {f.FanId}: MaxPwm {f.MaxPwm} < MinPwm {f.MinPwm} - MaxPwm auf {f.MinPwm} angehoben.");
+                w.Add($"Fan {f.FanId}: MaxPwm {f.MaxPwm} < MinPwm {f.MinPwm} - MaxPwm raised to {f.MinPwm}.");
                 f = f with { MaxPwm = f.MinPwm };
             }
             if (!Enum.IsDefined(f.Location))
             {
-                w.Add($"Lüfter {f.FanId}: unbekannte Position {(int)f.Location} - auf „nicht zugeordnet“ gesetzt.");
+                w.Add($"Fan {f.FanId}: unknown position {(int)f.Location} - set to \"unspecified\".");
                 f = f with { Location = FanLocation.Unspecified };
             }
             if (!ReferenceEquals(f, fans[i]))
@@ -370,7 +411,7 @@ public static class ConfigSanitizer
             FanConfig f = fans[i];
             if (string.IsNullOrWhiteSpace(f.RpmSource) || coupled.Add(f.RpmSource))
                 continue;
-            w.Add($"Lüfter {f.FanId}: Drehzahl-Sensor {f.RpmSource} gehört schon einem anderen Lüfter - Zuordnung entfernt.");
+            w.Add($"Fan {f.FanId}: speed sensor {f.RpmSource} already belongs to another fan - assignment removed.");
             fixedFans ??= new List<FanConfig>(fans);
             fixedFans[i] = f with { RpmSource = null };
         }
@@ -378,11 +419,10 @@ public static class ConfigSanitizer
     }
 
     /// <summary>
-    /// Entfernt nicht-endliche Stützpunkte (NaN/∞), die das Sortieren/Interpolieren stören würden, und
-    /// migriert das alte Einzel-Quellfeld (Schema 1) auf die Mehrfach-Quelle (Schema 2): ein gesetztes
-    /// <see cref="CurveConfig.SourceSensorId"/> wandert in ein leeres <see cref="CurveConfig.SourceSensorIds"/>.
-    /// Die Migration ist eine stille Normalisierung (keine Warnung) - ohne sie verlöre eine Altkurve
-    /// ihren Quell-Sensor.
+    /// Removes non-finite points (NaN/∞), which would upset sorting and interpolation, and migrates the old single
+    /// source field (schema 1) to the multiple sources (schema 2): a set <see cref="CurveConfig.SourceSensorId"/> moves
+    /// into an empty <see cref="CurveConfig.SourceSensorIds"/>. The migration is a silent normalization (no warning) -
+    /// without it an old curve would lose its source sensor.
     /// <para>
     /// Points and hysteresis are clamped to the editor's ranges. A clamped point can share its temperature with
     /// another one; <see cref="CurveEngine"/> handles that like a step.
@@ -392,7 +432,7 @@ public static class ConfigSanitizer
     {
         // Curve ids key the GUI's lookups and the loop's per-tick input cache; the loop takes the first of a
         // duplicate, so keeping the first here changes nothing that runs.
-        curves = DistinctById(WithIds(curves, c => c.Id, "Kurve", w), c => c.Id, "Kurve", w);
+        curves = DistinctById(WithIds(curves, c => c.Id, "Curve", w), c => c.Id, "Curve", w);
         List<CurveConfig>? fixedCurves = null;
         for (int i = 0; i < curves.Count; i++)
         {
@@ -404,7 +444,7 @@ public static class ConfigSanitizer
                 .ToArray();
             if (sources.Length != migrated.SourceSensorIds.Count)
             {
-                w.Add($"Kurve '{c.Name}': Quell-Sensoren ohne Id oder doppelt entfernt.");
+                w.Add($"Curve '{c.Name}': source sensors without an id or duplicated removed.");
                 migrated = migrated with { SourceSensorIds = sources };
             }
 
@@ -414,7 +454,7 @@ public static class ConfigSanitizer
 
             bool pointsDropped = clean.Count != migrated.Points.Count;
             if (pointsDropped)
-                w.Add($"Kurve '{c.Name}': {migrated.Points.Count - clean.Count} ungültige Stützpunkte (NaN/∞) entfernt.");
+                w.Add($"Curve '{c.Name}': {migrated.Points.Count - clean.Count} invalid points (NaN/∞) removed.");
 
             bool pointsClamped = false;
             for (int j = 0; j < clean.Count; j++)
@@ -429,7 +469,7 @@ public static class ConfigSanitizer
                 }
             }
             if (pointsClamped)
-                w.Add($"Kurve '{c.Name}': Stützpunkte außerhalb {MinPointTempC:0}-{MaxPointTempC:0} °C bzw. 0-100 % geklemmt.");
+                w.Add($"Curve '{c.Name}': points outside {MinPointTempC:0}-{MaxPointTempC:0} °C or 0-100 % clamped.");
 
             double smoothing = SanitizeSmoothing(migrated, w);
             bool smoothingFixed = smoothing != migrated.SmoothingSeconds;
@@ -463,13 +503,13 @@ public static class ConfigSanitizer
         double seconds = c.SmoothingSeconds;
         if (double.IsNaN(seconds) || seconds < 0)
         {
-            w.Add($"Kurve '{c.Name}': Glättung {seconds:0.#} s ungültig - auf " +
-                  $"{CurveConfig.DefaultSmoothingSeconds:0.#} s gesetzt.");
+            w.Add($"Curve '{c.Name}': smoothing {seconds:0.#} s invalid - set to " +
+                  $"{CurveConfig.DefaultSmoothingSeconds:0.#} s.");
             return CurveConfig.DefaultSmoothingSeconds;
         }
         if (seconds > MaxSmoothingSeconds)
         {
-            w.Add($"Kurve '{c.Name}': Glättung {seconds:0.#} s > {MaxSmoothingSeconds:0} s - geklemmt.");
+            w.Add($"Curve '{c.Name}': smoothing {seconds:0.#} s > {MaxSmoothingSeconds:0} s - clamped.");
             return MaxSmoothingSeconds;
         }
         return seconds;
@@ -484,12 +524,12 @@ public static class ConfigSanitizer
         double h = c.HysteresisC;
         if (double.IsNaN(h) || h < 0)
         {
-            w.Add($"Kurve '{c.Name}': Hysterese {h:0.#} °C ungültig - auf {CurveConfig.DefaultHysteresisC:0.#} °C gesetzt.");
+            w.Add($"Curve '{c.Name}': hysteresis {h:0.#} °C invalid - set to {CurveConfig.DefaultHysteresisC:0.#} °C.");
             return CurveConfig.DefaultHysteresisC;
         }
         if (h > MaxHysteresisC)
         {
-            w.Add($"Kurve '{c.Name}': Hysterese {h:0.#} °C > {MaxHysteresisC:0} °C - geklemmt.");
+            w.Add($"Curve '{c.Name}': hysteresis {h:0.#} °C > {MaxHysteresisC:0} °C - clamped.");
             return MaxHysteresisC;
         }
         return h;

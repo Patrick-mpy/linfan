@@ -44,13 +44,15 @@ if pgrep -f "$GUI_MATCH" >/dev/null; then
 fi
 
 echo "==> install self-contained binaries to $PREFIX"
+# Emptied first: cp only adds and replaces, so an older install's files would stay behind (a source install's gui/
+# folder). Nothing lasting lives here - config and logs are in $CONFIG_DIR, launcher and uninstaller are written again.
+$SUDO rm -rf "$PREFIX"
 $SUDO install -d "$PREFIX"
 # --remove-destination unlinks each target before writing (dpkg-style): a plain cp truncates the
 # old inode in place and corrupts the mapped image of anything still running from it.
 $SUDO cp -rT --remove-destination "$BIN_DIR" "$PREFIX"
-# cp folgt der umask (bei Root oft 0077) → die Binaries würden 0700 root-only, und die unprivilegierte
-# GUI scheiterte mit "Permission denied" beim App-Start. Explizit welt-les-/ausführbar machen (dpkg
-# macht das beim .deb automatisch; hier müssen wir es selbst tun).
+# cp follows the umask (often 0077 for root) → the binaries would be 0700 root-only and the unprivileged GUI would fail
+# to start with "Permission denied". Make them world-readable/executable explicitly (dpkg does that for the .deb).
 $SUDO chmod -R a+rX "$PREFIX"
 $SUDO install -m0755 "$SCRIPT_DIR/linfan-gui" "$PREFIX/linfan-gui"
 $SUDO ln -sf "$PREFIX/linfan-gui" /usr/local/bin/linfan   # terminal command: just 'linfan'

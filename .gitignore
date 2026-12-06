@@ -509,3 +509,6 @@ $RECYCLE.BIN/
 
 # Publish-Artefakte (z. B. Cross-Publish für den Windows-MVP-Test) - nicht versionieren
 /artifacts/
+
+/scratch/
+/.claude/skills/security-audit/

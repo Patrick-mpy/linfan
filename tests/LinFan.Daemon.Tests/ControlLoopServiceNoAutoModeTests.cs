@@ -113,7 +113,7 @@ public partial class ControlLoopServiceTests
 
         Assert.Equal(1, hw.Writes.ToArray().Count(w => w == (NoAutoFan, (byte)255)));
         Assert.Equal(1, NoAutoModeWarnings(log));
-        Assert.Equal("HardwareAuto", LastSnapshot(ipc)!.Fans.Single(f => f.Id == NoAutoFan).ControlState);
+        Assert.Equal("FullSpeed", LastSnapshot(ipc)!.Fans.Single(f => f.Id == NoAutoFan).ControlState); // as written
 
         await service.StopAsync(cts.Token);
     }
@@ -122,7 +122,7 @@ public partial class ControlLoopServiceTests
     public async Task ATransientAutoFailure_WarnsOncePerEpisode_NotPerTickOrFlip_AndAgainAfterRecovering()
     {
         static int FullSpeedWarnings(CapturingLogger<ControlLoopService> log) =>
-            log.Snapshot().Count(e => e.Level == LogLevel.Warning && e.Message.Contains("Hardware-Auto nicht setzbar"));
+            log.Snapshot().Count(e => e.Level == LogLevel.Warning && e.Message.Contains("hardware auto not settable"));
         int Writes(FakeHardware hw, byte pwm) => hw.Writes.ToArray().Count(w => w == (NoAutoFan, pwm));
 
         var hw = FanRig();

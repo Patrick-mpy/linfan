@@ -1,6 +1,6 @@
 # systemd unit for the privileged LinFan daemon - SELF-CONTAINED build variant.
 # Unlike packaging/linfan-daemon.service (which runs the framework-dependent build via
-# `dotnet LinFan.Daemon.dll`), this one launches the self-contained single-file executable
+# `dotnet LinFan.Daemon.dll`), this one launches the self-contained executable
 # directly, so NO .NET runtime is required on the target. Shipped by the .deb, the .run and the
 # binary-mode of install.sh. Linux/ThinkPad prerequisite: thinkpad_acpi with fan_control=1 (README).
 
@@ -78,8 +78,8 @@ WatchdogSec=30
 NotifyAccess=main
 TimeoutAbortSec=5
 
-# Fail-Safe: der Daemon stellt beim Stop den sicheren Hardware-Auto-Zustand wieder her
-# (RestoreDefaults im finally). Genug Zeit vor einem SIGKILL lassen, damit das garantiert läuft.
+# Fail-safe: on stop the daemon puts the fans back on hardware auto (RestoreDefaults in its finally). Leave it enough
+# time before a SIGKILL for that to run.
 TimeoutStopSec=20
 
 [Install]

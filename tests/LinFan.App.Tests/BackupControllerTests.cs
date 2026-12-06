@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Text.Json;
 using LinFan.App.Controllers;
 using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Tests;
 
@@ -14,10 +16,23 @@ namespace LinFan.App.Tests;
 /// - only then follow the prefs (never the update check). Broken, incompatible or untransferable imports fail cleanly,
 /// without applying anything halfway.
 /// </summary>
-public sealed class BackupControllerTests
+public sealed class BackupControllerTests : IDisposable
 {
-    private static string TempPath() =>
-        Path.Combine(Path.GetTempPath(), $"linfan-backupctrl-{Guid.NewGuid():N}.json");
+    // The settings files of every harness this test built: the controller writes them, Dispose deletes them.
+    private static readonly ConcurrentBag<string> SettingsFiles = new();
+
+    private static string TempPath()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"linfan-backupctrl-{Guid.NewGuid():N}.json");
+        SettingsFiles.Add(path);
+        return path;
+    }
+
+    public void Dispose()
+    {
+        while (SettingsFiles.TryTake(out string? path))
+            File.Delete(path);
+    }
 
     private static AppConfig SampleConfig() => AppConfig.Empty with
     {
@@ -58,23 +73,37 @@ public sealed class BackupControllerTests
         /// <summary>What the daemon reports back after an armed send: by default it takes the change.</summary>
         public Func<Task<bool>> ReportedBack = () => Task.FromResult(true);
 
+        /// <summary>The daemon's answer under the request id: by default a daemon that does not answer (judged by the change).</summary>
+        public Func<Task<ConfigAck>> Answer = () => Task.FromResult(new ConfigAck(ConfigAckKind.Unsupported));
+
+        /// <summary>The request ids in the order they were used: the answer's wait, the resync, each send.</summary>
+        public readonly List<string> AckIds = new();
+        public readonly List<string> ArmIds = new();
+        public readonly List<string> SentIds = new();
+        public int AckCancels;
+
         public readonly SettingsController Settings;
         public readonly BackupController Controller;
 
-        public Harness(TimeSpan? statusAutoHide = null, Func<AppConfig, Task<bool>>? sendReplace = null,
-            TimeProvider? clock = null)
+        public Harness(TimeSpan? statusAutoHide = null, Func<AppConfig, string, Task<bool>>? sendReplace = null,
+            TimeProvider? clock = null, Func<string, Task<bool>>? sendReset = null)
         {
-            Settings = new SettingsController(new UiSettingsStore(TempPath()));
+            Settings = new SettingsController(new UiSettingsStore(TempPath()), clock);
             Controller = new BackupController(
                 () => Config,
-                sendReplace ?? (cfg => { Replaced.Add(cfg); return Task.FromResult(ReplaceResult); }),
-                () => { ResetCalls++; return Task.FromResult(ResetResult); },
+                sendReplace ?? ((cfg, id) => { Replaced.Add(cfg); SentIds.Add(id); return Task.FromResult(ReplaceResult); }),
+                sendReset ?? (id => { ResetCalls++; SentIds.Add(id); return Task.FromResult(ResetResult); }),
                 Settings,
-                () => { ArmCalls++; return ReportedBack(); },
+                id => { ArmCalls++; ArmIds.Add(id); return ReportedBack(); },
                 () => CancelCalls++,
+                id => { AckIds.Add(id); return Answer(); },
+                () => AckCancels++,
                 statusAutoHide: statusAutoHide,
                 clock: clock);
         }
+
+        public static Func<Task<ConfigAck>> Answered(ConfigChangeOutcome outcome, int corrections = 0) =>
+            () => Task.FromResult(new ConfigAck(ConfigAckKind.Answered, outcome, corrections));
     }
 
     /// <summary>A backup of <paramref name="config"/> with Light/German/tray, as another installation would export it.</summary>
@@ -113,22 +142,26 @@ public sealed class BackupControllerTests
         Assert.DoesNotContain("UpdateChecksEnabled", json); // not restored on import, so not written either
     }
 
-    [Fact]
-    public async Task The_appearance_travels_with_the_backup()
+    [Theory]
+    [InlineData(ThemeChoice.Terminal, "Terminal")]
+    [InlineData(ThemeChoice.Blueprint, "Blueprint")]
+    [InlineData(ThemeChoice.Brutal, "Brutal")]
+    [InlineData(ThemeChoice.Cockpit, "Cockpit")]
+    public async Task The_appearance_travels_with_the_backup(ThemeChoice theme, string name)
     {
         var source = new Harness { Config = OtherConfig() };
-        source.Settings.Theme = ThemeChoice.Terminal;
+        source.Settings.Theme = theme;
         source.Settings.AccentCustom = "#7C3AED";
         source.Settings.Accent = AccentChoice.Custom;
         string json = source.Controller.BuildBackupJson();
-        Assert.Contains("\"Theme\": \"Terminal\"", json);
+        Assert.Contains($"\"Theme\": \"{name}\"", json);
         Assert.Contains("\"Accent\": \"Custom\"", json);
 
         var target = new Harness();
         BackupImportResult result = await ImportAsync(target, json);
 
         Assert.True(result.Success);
-        Assert.Equal(ThemeChoice.Terminal, target.Settings.Theme);
+        Assert.Equal(theme, target.Settings.Theme);
         Assert.Equal(AccentChoice.Custom, target.Settings.Accent);
         Assert.Equal("#7C3AED", target.Settings.AccentCustom);
     }
@@ -148,6 +181,30 @@ public sealed class BackupControllerTests
     }
 
     /// <summary>A newer LinFan's theme or accent - or a broken own colour - costs the backup nothing but that setting.</summary>
+    /// <summary>
+    /// A backup that differs only in the own colour still ends up saved: the colour waits for its rest like a picked one,
+    /// nothing else written takes it along.
+    /// </summary>
+    [Fact]
+    public async Task A_restored_own_colour_alone_is_saved_once_it_rests()
+    {
+        var source = new Harness { Config = OtherConfig() };
+        source.Settings.AccentCustom = "#7C3AED";
+        source.Settings.Accent = AccentChoice.Custom;
+        string json = source.Controller.BuildBackupJson();
+        var clock = new ManualClock();
+        var target = new Harness(clock: clock);
+        target.Settings.AccentCustom = "#22C55E";
+        target.Settings.Accent = AccentChoice.Custom;
+
+        BackupImportResult result = await ImportAsync(target, json);
+        Assert.True(result.Success);
+        Assert.Equal("#22C55E", target.Settings.Store.Load().AccentCustom);
+
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal("#7C3AED", target.Settings.Store.Load().AccentCustom);
+    }
+
     [Fact]
     public async Task Unknown_appearance_values_fall_back_without_failing_the_backup()
     {
@@ -226,6 +283,23 @@ public sealed class BackupControllerTests
         Assert.True(h.Controller.Status.IsError);
     }
 
+    // The daemon's own config.json (a copy of it is the obvious backup) and any other JSON without a config: read as a
+    // backup they would bring the empty default config, and confirming would replace every fan, curve and profile with it.
+    [Theory]
+    [InlineData("{\"SchemaVersion\":4,\"PollIntervalMs\":1000,\"FailSafeTempC\":90,\"Sensors\":[],\"Fans\":[{\"FanId\":\"/lpc/nct6796dr/0/control/1\",\"Name\":\"CPU\"}],\"Curves\":[],\"Profiles\":[],\"ActiveProfileId\":\"default\"}")]
+    [InlineData("{}")]
+    [InlineData("{\"FormatVersion\":1,\"Ui\":{}}")]
+    public void ReadImport_WithoutAConfig_FailsInsteadOfOfferingAnEmptyOne(string json)
+    {
+        var h = new Harness();
+
+        Assert.Null(h.Controller.ReadImport(json));
+
+        Assert.Equal("Die Datei ist kein gültiges LinFan-Backup.", h.Controller.Status.Text);
+        Assert.True(h.Controller.Status.IsError);
+        Assert.Empty(h.Replaced);
+    }
+
     [Fact]
     public void ReadImport_FutureFormatVersion_Fails()
     {
@@ -257,13 +331,55 @@ public sealed class BackupControllerTests
         Assert.Equal("Backup importiert.", result.Message);
     }
 
+    /// <summary>
+    /// The schema version does not cross IPC, so the GUI lifts an older backup before it sends it: under schema 3 a hidden
+    /// fan with a curve was still driven by it, under schema 4 hidden means not controlled - it comes back shown.
+    /// </summary>
+    [Fact]
+    public async Task Import_OfAnOlderSchema_ShowsAHiddenFanWithACurveAgain()
+    {
+        var target = new Harness();
+        AppConfig old = OtherConfig() with
+        {
+            SchemaVersion = 3,
+            Fans =
+            [
+                new FanConfig { FanId = "f1", Name = "Front", Hidden = true },
+                new FanConfig { FanId = "f2", Name = "Dead", Hidden = true },
+            ],
+            Profiles = [new Profile { Id = "p1", Name = "Quiet", Assignments = [new ProfileAssignment("f1", "c1")] }],
+        };
+
+        BackupImportResult result = await ImportAsync(target, BackupOf(old));
+
+        Assert.True(result.Success);
+        AppConfig replaced = Assert.Single(target.Replaced);
+        Assert.False(replaced.Fans.Single(f => f.FanId == "f1").Hidden); // a profile gives it a curve: it stays controlled
+        Assert.True(replaced.Fans.Single(f => f.FanId == "f2").Hidden);  // none: it was on hardware auto already
+        Assert.Equal(AppConfig.CurrentSchemaVersion, replaced.SchemaVersion);
+    }
+
+    [Fact]
+    public async Task Import_OfTheCurrentSchema_LeavesAHiddenFanWithACurveAlone()
+    {
+        var target = new Harness();
+        AppConfig current = OtherConfig() with
+        {
+            Fans = [new FanConfig { FanId = "f1", Name = "Front", Hidden = true, AssignedCurveId = "c1" }],
+        };
+
+        await ImportAsync(target, BackupOf(current));
+
+        Assert.True(Assert.Single(Assert.Single(target.Replaced).Fans).Hidden); // chosen under schema 4: not controlled
+    }
+
     [Fact]
     public async Task Import_ArmsTheResync_BeforeSending()
     {
         // Armed after the send, a snapshot with the new config could slip in first and become the baseline.
         int armedBeforeSend = -1;
         Harness? h = null;
-        h = new Harness(sendReplace: _ =>
+        h = new Harness(sendReplace: (_, _) =>
         {
             armedBeforeSend = h!.ArmCalls;
             return Task.FromResult(true);
@@ -419,13 +535,14 @@ public sealed class BackupControllerTests
     public async Task Import_ThatCannotBeMapped_FailsWithoutThrowing_AndDisarmsTheResync()
     {
         // A null deep inside (here: a fan entry) passes the reading but makes the mapping to the IPC DTO throw.
-        var h = new Harness(sendReplace: cfg => { _ = cfg.Fans.Select(f => f.Name).ToList(); return Task.FromResult(true); });
+        var h = new Harness(sendReplace: (cfg, requestId) => { _ = cfg.Fans.Select(f => f.Name).ToList(); return Task.FromResult(true); });
         string json = "{\"FormatVersion\":1,\"Config\":{\"Fans\":[null]},\"Ui\":{}}";
 
         BackupImportResult result = await ImportAsync(h, json);
 
         Assert.False(result.Success);
         Assert.Equal(1, h.CancelCalls);
+        Assert.Equal(1, h.AckCancels);
         Assert.Equal("Die Datei ist kein gültiges LinFan-Backup.", result.Message);
     }
 
@@ -468,16 +585,14 @@ public sealed class BackupControllerTests
     public async Task ResetAsync_IsBusy_WhileItGoesOut()
     {
         var sent = new TaskCompletionSource<bool>();
-        var h = new Harness();
-        var controller = new BackupController(() => h.Config, _ => Task.FromResult(true), () => sent.Task, h.Settings,
-            () => Task.FromResult(true), () => { });
+        var h = new Harness(sendReset: _ => sent.Task);
 
-        Task<bool> reset = controller.ResetAsync();
-        Assert.True(controller.IsBusy);
+        Task<bool> reset = h.Controller.ResetAsync();
+        Assert.True(h.Controller.IsBusy);
 
         sent.SetResult(true);
         Assert.True(await reset);
-        Assert.False(controller.IsBusy);
+        Assert.False(h.Controller.IsBusy);
     }
 
     [Fact]
@@ -489,6 +604,128 @@ public sealed class BackupControllerTests
 
         Assert.False(ok);
         Assert.Equal(1, h.CancelCalls);
+        Assert.Equal(1, h.AckCancels);
+    }
+
+    // --- The daemon's answer (ConfigResults) --------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Import_UsesOneRequestId_ForTheAnswerTheResyncAndTheSend()
+    {
+        var h = new Harness { Answer = Harness.Answered(ConfigChangeOutcome.Applied) };
+
+        await ImportAsync(h, BackupOf(OtherConfig()));
+
+        string id = Assert.Single(h.AckIds);
+        Assert.Equal(id, Assert.Single(h.ArmIds));
+        Assert.Equal(id, Assert.Single(h.SentIds));
+        Assert.Matches("^[0-9a-f]{32}$", id);
+    }
+
+    [Fact]
+    public async Task Import_ConfirmedByTheDaemon_Succeeds_WithoutAChangeToSee()
+    {
+        // An older backup that only differs in what the daemon normalizes away (sensor labels saved as names): the config
+        // it reports is the one from before, yet the daemon says it took the import.
+        var h = new Harness
+        {
+            Answer = Harness.Answered(ConfigChangeOutcome.Applied),
+            ReportedBack = () => Task.FromResult(false),
+        };
+
+        BackupImportResult result = await ImportAsync(h, BackupOf(OtherConfig()));
+
+        Assert.True(result.Success);
+        Assert.Equal("Backup importiert.", result.Message);
+        Assert.Equal(ThemeChoice.Light, h.Settings.Theme);
+    }
+
+    [Fact]
+    public async Task Import_TheDaemonCorrected_Succeeds_AndSaysSo_UntilDismissed()
+    {
+        var h = new Harness(statusAutoHide: TimeSpan.FromMilliseconds(20))
+        {
+            Answer = Harness.Answered(ConfigChangeOutcome.Corrected, corrections: 3),
+        };
+
+        BackupImportResult result = await ImportAsync(h, BackupOf(OtherConfig()));
+
+        Assert.True(result.Success);
+        Assert.Equal("Backup importiert - der Hintergrunddienst hat Einträge korrigiert, die er so nicht übernehmen konnte (3). "
+                     + "Sein Log nennt sie.", result.Message);
+        Assert.False(h.Controller.Status.IsError);
+        Assert.Equal(ThemeChoice.Light, h.Settings.Theme); // it is in place - the prefs follow
+        await Task.Delay(100);
+        Assert.Equal(result.Message, h.Controller.Status.Text); // the user may want to look at what changed
+    }
+
+    [Theory]
+    [InlineData(ConfigChangeOutcome.OverLimits, "Der Hintergrunddienst hat das Backup abgelehnt")]
+    [InlineData(ConfigChangeOutcome.Failed, "Der Hintergrunddienst konnte das Backup nicht übernehmen")]
+    [InlineData(ConfigChangeOutcome.Superseded, "Ein anderer Import oder Reset")]
+    public async Task Import_TheDaemonDidNotApply_FailsWithItsReason_AndKeepsThePrefs(ConfigChangeOutcome outcome, string reason)
+    {
+        var h = new Harness { Answer = Harness.Answered(outcome) };
+
+        BackupImportResult result = await ImportAsync(h, BackupOf(OtherConfig()));
+
+        Assert.False(result.Success);
+        Assert.StartsWith(reason, result.Message);
+        Assert.True(h.Controller.Status.IsError);
+        Assert.Equal(ThemeChoice.System, h.Settings.Theme);
+    }
+
+    [Fact]
+    public async Task Import_WithoutAnAnswer_IsNotConfirmed_EvenWhenTheConfigChanged()
+    {
+        // The daemon answers imports, yet none came (the connection dropped, the command was lost): a change seen meanwhile
+        // may be someone else's.
+        var h = new Harness { Answer = () => Task.FromResult(new ConfigAck(ConfigAckKind.NoAnswer)) };
+
+        BackupImportResult result = await ImportAsync(h, BackupOf(OtherConfig()));
+
+        Assert.False(result.Success);
+        Assert.Contains("nicht bestätigt", result.Message);
+    }
+
+    [Fact]
+    public async Task ResetAsync_ConfirmedByTheDaemon_ReportsTheReset()
+    {
+        var h = new Harness { Answer = Harness.Answered(ConfigChangeOutcome.Applied) };
+
+        Assert.True(await h.Controller.ResetAsync());
+
+        Assert.Equal("Auf Werkszustand zurückgesetzt.", h.Controller.Status.Text);
+        Assert.Equal(Assert.Single(h.AckIds), Assert.Single(h.SentIds));
+    }
+
+    [Theory]
+    [InlineData(ConfigAckKind.Answered, ConfigChangeOutcome.Failed, "Der Hintergrunddienst konnte den Reset nicht speichern")]
+    [InlineData(ConfigAckKind.Answered, ConfigChangeOutcome.Superseded, "Ein anderer Import oder Reset")]
+    [InlineData(ConfigAckKind.NoAnswer, null, "Der Hintergrunddienst hat den Reset nicht bestätigt")]
+    public async Task ResetAsync_NotConfirmed_ReportsWhy(ConfigAckKind kind, ConfigChangeOutcome? outcome, string reason)
+    {
+        var h = new Harness { Answer = () => Task.FromResult(new ConfigAck(kind, outcome)) };
+
+        Assert.False(await h.Controller.ResetAsync());
+
+        Assert.True(h.Controller.Status.IsError);
+        Assert.StartsWith(reason, h.Controller.Status.Text);
+    }
+
+    [Fact]
+    public async Task ResetAsync_IsBusy_UntilTheDaemonAnswers()
+    {
+        var answer = new TaskCompletionSource<ConfigAck>();
+        var h = new Harness { Answer = () => answer.Task };
+
+        Task<bool> reset = h.Controller.ResetAsync();
+        Assert.True(h.Controller.IsBusy);
+        Assert.Equal("Wird zurückgesetzt … warte auf die Bestätigung des Dienstes.", h.Controller.Status.Text);
+
+        answer.SetResult(new ConfigAck(ConfigAckKind.Answered, ConfigChangeOutcome.Applied));
+        Assert.True(await reset);
+        Assert.False(h.Controller.IsBusy);
     }
 
     // --- Status toast: successes auto-hide, errors stay until dismissed ------------------------

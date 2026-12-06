@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- GUI and daemon in one process, joined by the real IPC transport of the platform: the only tests that cross the
+       process boundary with production code on both sides. Only the hardware is a fake. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <!-- xunit v3: Avalonia 12's Headless.XUnit needs it (as in LinFan.App.UiTests). -->
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.0" />
+    <PackageReference Include="Avalonia.Headless" Version="12.0.4" />
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The daemon tests' scriptable backend and the UI tests' login entry, shared rather than copied. -->
+    <Compile Include="..\LinFan.Daemon.Tests\FakeHardware.cs" Link="FakeHardware.cs" />
+    <Compile Include="..\LinFan.App.UiTests\FakeAutostart.cs" Link="FakeAutostart.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LinFan.App\LinFan.App.csproj" />
+    <ProjectReference Include="..\..\src\LinFan.Core\LinFan.Core.csproj" />
+    <ProjectReference Include="..\..\src\LinFan.Ipc\LinFan.Ipc.csproj" />
+    <ProjectReference Include="..\..\src\LinFan.Daemon\LinFan.Daemon.csproj" />
+  </ItemGroup>
+
+</Project>

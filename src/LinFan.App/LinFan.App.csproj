@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -22,9 +22,15 @@
     <AvaloniaResource Include="Assets/**" Exclude="Assets/linfan.ico;Assets/*.svg" />
   </ItemGroup>
 
+  <!-- Curve/calibration mapping between Core and the IPC contract, shared with the daemon (LinFan.Ipc does not know Core). -->
+  <ItemGroup>
+    <Compile Include="..\Shared\CurveContractMapping.cs" Link="Shared\CurveContractMapping.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="LinFan.App.Tests" />
     <InternalsVisibleTo Include="LinFan.App.UiTests" />
+    <InternalsVisibleTo Include="LinFan.EndToEnd.Tests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -23,7 +23,7 @@ public class ThemeSmokeTests
     public void MainWindow_survives_theme_switch()
     {
         var controller = UiTestHelpers.NewController(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()));
-        var window = new MainWindow { DataContext = controller };
+        var window = new MainWindow(controller);
         window.Show();
         UiTestHelpers.PumpUntil(() => controller.Editor.IsReady);
 

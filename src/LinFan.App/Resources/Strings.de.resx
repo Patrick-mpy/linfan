@@ -68,12 +68,6 @@
   <data name="Header.Language" xml:space="preserve">
     <value>Sprache</value>
   </data>
-  <data name="Header.RunInBackground" xml:space="preserve">
-    <value>Im Hintergrund weiterlaufen</value>
-  </data>
-  <data name="Header.RunInBackgroundTooltip" xml:space="preserve">
-    <value>Beim Schließen ins Benachrichtigungsfeld minimieren statt zu beenden - die Lüftersteuerung läuft im Hintergrund weiter.</value>
-  </data>
   <data name="MainWindow.ApplyChangesTooltip" xml:space="preserve">
     <value>Übernehmen - wendet die ungespeicherten Änderungen an, gespeichert über den Hintergrunddienst (Strg+S).</value>
   </data>
@@ -296,6 +290,9 @@
   <data name="MainWindow.ProfileSwitchOffline" xml:space="preserve">
     <value>Nicht verbunden - zum Wechseln des Profils muss der Dienst erreichbar sein.</value>
   </data>
+  <data name="MainWindow.ProfileSwitchUnreadable" xml:space="preserve">
+    <value>Daten nicht lesbar - zum Wechseln des Profils muss diese App die Daten des Dienstes lesen können.</value>
+  </data>
   <data name="MainWindow.ActivateProfile" xml:space="preserve">
     <value>Dieses Profil aktivieren</value>
   </data>
@@ -326,9 +323,6 @@
   <data name="Overview.StatusOk" xml:space="preserve">
     <value>OK</value>
   </data>
-  <data name="Overview.StatusAllWithinRange" xml:space="preserve">
-    <value>Temperaturen und Lüfter im Rahmen</value>
-  </data>
   <data name="Overview.StatusNoticeOne" xml:space="preserve">
     <value>1 Hinweis</value>
   </data>
@@ -338,17 +332,56 @@
   <data name="Overview.StatusCritical" xml:space="preserve">
     <value>Kritisch</value>
   </data>
-  <data name="Overview.StatusMore" xml:space="preserve">
-    <value>{0} · +{1} weitere</value>
+  <data name="Overview.ServiceCurves" xml:space="preserve">
+    <value>Dienst aktiv · Kurven steuern</value>
   </data>
-  <data name="Overview.StatusTooltip" xml:space="preserve">
-    <value>Alle Hinweise ein-/ausblenden</value>
+  <data name="Overview.ServiceNoCurve" xml:space="preserve">
+    <value>Dienst aktiv · keine Kurve steuert</value>
+  </data>
+  <data name="Overview.ServiceDryRun" xml:space="preserve">
+    <value>Dry-Run · schreibt keine Werte</value>
+  </data>
+  <data name="Overview.ServiceFailSafe" xml:space="preserve">
+    <value>Fail-Safe greift ein</value>
+  </data>
+  <data name="Overview.ServiceFailSafeDryRun" xml:space="preserve">
+    <value>Dry-Run · Fail-Safe greift nicht</value>
+  </data>
+  <data name="Overview.ServiceUnreachable" xml:space="preserve">
+    <value>Dienst nicht erreichbar</value>
+  </data>
+  <data name="Overview.ServiceAccessDenied" xml:space="preserve">
+    <value>Kein Zugriff auf den Dienst</value>
+  </data>
+  <data name="Overview.ServiceUnreadable" xml:space="preserve">
+    <value>Daten des Dienstes unlesbar</value>
+  </data>
+  <data name="Overview.ToHints" xml:space="preserve">
+    <value>Zu den Hinweisen</value>
   </data>
   <data name="Overview.TileName" xml:space="preserve">
     <value>{0}: {1}, {2}</value>
   </data>
   <data name="Overview.HintsName" xml:space="preserve">
     <value>Hinweise</value>
+  </data>
+  <data name="Overview.NoHints" xml:space="preserve">
+    <value>Keine Hinweise - Temperaturen und Lüfter im Rahmen</value>
+  </data>
+  <data name="Overview.NoSensorsFound" xml:space="preserve">
+    <value>LinFan findet keine Temperatursensoren - die Lüfter regelt weiter die Hardware. Unter Einstellungen › Diagnose steht, was fehlt.</value>
+  </data>
+  <data name="Overview.MoreHintOne" xml:space="preserve">
+    <value>+1 weiterer</value>
+  </data>
+  <data name="Overview.MoreHints" xml:space="preserve">
+    <value>+{0} weitere</value>
+  </data>
+  <data name="Overview.ShowMoreHints" xml:space="preserve">
+    <value>Weitere Hinweise anzeigen</value>
+  </data>
+  <data name="Overview.HideMoreHints" xml:space="preserve">
+    <value>Weitere Hinweise ausblenden</value>
   </data>
   <data name="Overview.HintAccessible" xml:space="preserve">
     <value>{0}: {1}</value>
@@ -370,6 +403,18 @@
   </data>
   <data name="Overview.ToTemperatures" xml:space="preserve">
     <value>Zu den Temperaturen</value>
+  </data>
+  <data name="Overview.AverageTemperature" xml:space="preserve">
+    <value>Ø Temperatur</value>
+  </data>
+  <data name="Overview.AverageCurves" xml:space="preserve">
+    <value>{0} Sensoren deiner Kurven</value>
+  </data>
+  <data name="Overview.AverageCurveOne" xml:space="preserve">
+    <value>Sensor deiner Kurve: {0}</value>
+  </data>
+  <data name="Overview.AverageAll" xml:space="preserve">
+    <value>Alle {0} Sensoren</value>
   </data>
   <data name="Overview.HotTooltip" xml:space="preserve">
     <value>Heiß (ab 80 °C)</value>
@@ -395,21 +440,6 @@
   <data name="Overview.FanOther" xml:space="preserve">
     <value>{0} sonstige</value>
   </data>
-  <data name="Overview.ProfileTile" xml:space="preserve">
-    <value>Profil</value>
-  </data>
-  <data name="Overview.ProfileOneActive" xml:space="preserve">
-    <value>1 Kurve aktiv</value>
-  </data>
-  <data name="Overview.ProfileActive" xml:space="preserve">
-    <value>{0} Kurven aktiv</value>
-  </data>
-  <data name="Overview.ProfileUnsaved" xml:space="preserve">
-    <value>ungespeicherte Änderungen</value>
-  </data>
-  <data name="Overview.OpenProfile" xml:space="preserve">
-    <value>Profil im Editor öffnen</value>
-  </data>
   <data name="Overview.FrozenAt" xml:space="preserve">
     <value>Stand von {0}</value>
   </data>
@@ -418,6 +448,9 @@
   </data>
   <data name="Overview.HintOffline" xml:space="preserve">
     <value>Hintergrunddienst nicht erreichbar - Steuerung und Speichern sind gesperrt.</value>
+  </data>
+  <data name="Overview.HintAccessDenied" xml:space="preserve">
+    <value>Kein Zugriff auf den Hintergrunddienst - Steuerung und Speichern sind gesperrt.</value>
   </data>
   <data name="Overview.HintUnreadable" xml:space="preserve">
     <value>Daten des Hintergrunddienstes nicht lesbar - Steuerung und Speichern sind gesperrt.</value>
@@ -455,6 +488,9 @@
   <data name="Overview.HintHot" xml:space="preserve">
     <value>{0} ist heiß ({1} °C).</value>
   </data>
+  <data name="Overview.HintNearLimit" xml:space="preserve">
+    <value>{0} bleibt nahe der Fail-Safe-Grenze ({1} °C, Fail-Safe ab {2} °C).</value>
+  </data>
   <data name="Overview.HintStandstill" xml:space="preserve">
     <value>{0} meldet 0 RPM bei {1} % - steht der Lüfter?</value>
   </data>
@@ -468,16 +504,19 @@
     <value>{0} wird manuell gesteuert und übersteuert „{1}“.</value>
   </data>
   <data name="Overview.HintCurveOffOne" xml:space="preserve">
-    <value>Kurve „{0}“ ist aus - 1 Lüfter läuft auf Hardware-Auto.</value>
+    <value>Kurve „{0}“ ist aus - 1 Lüfter folgt ihr nicht mehr.</value>
   </data>
   <data name="Overview.HintCurveOff" xml:space="preserve">
-    <value>Kurve „{0}“ ist aus - {1} Lüfter laufen auf Hardware-Auto.</value>
+    <value>Kurve „{0}“ ist aus - {1} Lüfter folgen ihr nicht mehr.</value>
   </data>
   <data name="Overview.HintCurveNoSensor" xml:space="preserve">
     <value>Kurve „{0}“ hat keinen Sensor - ihre Lüfter halten den letzten Wert.</value>
   </data>
   <data name="Overview.HintCurveUnreadable" xml:space="preserve">
     <value>Kurve „{0}“: kein lesbarer Sensor - Lüfter halten den letzten Wert.</value>
+  </data>
+  <data name="Overview.HintCurveUnreadableHandedBack" xml:space="preserve">
+    <value>Kurve „{0}“: kein lesbarer Sensor - ihre Lüfter laufen sicher weiter, aber nicht nach dieser Kurve.</value>
   </data>
   <data name="Overview.HintCurveNoFan" xml:space="preserve">
     <value>Kurve „{0}“ steuert keinen Lüfter.</value>
@@ -556,6 +595,12 @@
   </data>
   <data name="Overview.FanCount" xml:space="preserve">
     <value>{0} Lüfter · Verlauf: letzte 60 Sek.</value>
+  </data>
+  <data name="Overview.FanCountOneUnmanaged" xml:space="preserve">
+    <value>1 Lüfter · dazu {0} nicht gesteuert · Verlauf: letzte 60 Sek.</value>
+  </data>
+  <data name="Overview.FanCountUnmanaged" xml:space="preserve">
+    <value>{0} Lüfter · dazu {1} nicht gesteuert · Verlauf: letzte 60 Sek.</value>
   </data>
   <data name="Overview.NoFans" xml:space="preserve">
     <value>Keine sichtbaren Lüfter.</value>
@@ -638,6 +683,12 @@
   <data name="Overview.ControlHoldingTooltip" xml:space="preserve">
     <value>„{0}“ hat keinen lesbaren Sensor - der Lüfter behält seinen letzten Wert. Klick öffnet die Kurve.</value>
   </data>
+  <data name="Overview.ControlStopped" xml:space="preserve">
+    <value>{0} (steht)</value>
+  </data>
+  <data name="Overview.ControlStoppedTooltip" xml:space="preserve">
+    <value>„{0}“ steht auf 0 %, der Lüfter steht still. Er läuft wieder an, sobald die Kurve steigt. Klick öffnet die Kurve.</value>
+  </data>
   <data name="Overview.ControlCurveUnnamed" xml:space="preserve">
     <value>Kurve</value>
   </data>
@@ -654,10 +705,28 @@
     <value>Hardware-Auto</value>
   </data>
   <data name="Overview.ControlHardwareAutoTooltip" xml:space="preserve">
-    <value>Keine aktive Kurve - das Mainboard regelt selbst.</value>
+    <value>Keine aktive Kurve - die Hardware regelt selbst.</value>
   </data>
   <data name="Overview.ControlHardwareAutoCurveOffTooltip" xml:space="preserve">
-    <value>Kurve „{0}“ ist aus - das Mainboard regelt selbst.</value>
+    <value>Kurve „{0}“ ist aus - die Hardware regelt selbst.</value>
+  </data>
+  <data name="Overview.ControlHardwareAutoUnreadableTooltip" xml:space="preserve">
+    <value>Kurve „{0}“ hat keinen lesbaren Sensor - solange regelt die Hardware den Lüfter selbst. Prüf den Sensor der Kurve.</value>
+  </data>
+  <data name="Overview.ControlFullSpeed" xml:space="preserve">
+    <value>Volle Drehzahl</value>
+  </data>
+  <data name="Overview.ControlFullSpeedTooltip" xml:space="preserve">
+    <value>Keine aktive Kurve - Hardware-Auto steht für diesen Lüfter gerade nicht zur Verfügung, deshalb hält LinFan ihn auf voller Drehzahl. Gib ihm eine Kurve, damit er leiser läuft.</value>
+  </data>
+  <data name="Overview.ControlFullSpeedCurveOffTooltip" xml:space="preserve">
+    <value>Kurve „{0}“ ist aus - Hardware-Auto steht für diesen Lüfter gerade nicht zur Verfügung, deshalb läuft er auf voller Drehzahl. Schalte die Kurve ein, damit er leiser läuft.</value>
+  </data>
+  <data name="Overview.ControlFullSpeedUnreadableTooltip" xml:space="preserve">
+    <value>Kurve „{0}“ kann ihren Sensor nicht lesen - zur Sicherheit läuft der Lüfter auf voller Drehzahl. Prüf den Sensor der Kurve.</value>
+  </data>
+  <data name="Overview.ControlFullSpeedPumpTooltip" xml:space="preserve">
+    <value>Die Pumpe läuft auf voller Drehzahl: Gerade regelt keine Kurve sie, und Hardware-Auto könnte eine Pumpe anhalten, deshalb nutzt LinFan es nie. Mit einer laufenden Kurve dreht sie langsamer.</value>
   </data>
   <data name="Overview.ControlCalibrating" xml:space="preserve">
     <value>Kalibrierung</value>
@@ -731,8 +800,11 @@
   <data name="MainWindow.ManualPowerTooltip" xml:space="preserve">
     <value>Manuelle Lüfterleistung in % - nur im Manuell-Modus aktiv.</value>
   </data>
+  <data name="MainWindow.ManualBusyTooltip" xml:space="preserve">
+    <value>LinFan misst gerade Lüfter und steuert diesen dafür selbst - manuell geht wieder, sobald das fertig ist.</value>
+  </data>
   <data name="MainWindow.CalibrateTooltip" xml:space="preserve">
-    <value>Ermittelt den minimalen PWM-Wert, bei dem dieser Lüfter sicher anläuft.</value>
+    <value>Findet heraus, ab welcher Leistung der Lüfter sicher anläuft.</value>
   </data>
   <data name="MainWindow.Calibrate" xml:space="preserve">
     <value>Kalibrieren</value>
@@ -744,7 +816,7 @@
     <value>Temperatursensoren</value>
   </data>
   <data name="MainWindow.SensorListSubtitle" xml:space="preserve">
-    <value>Live-Temperatur · Anzeigename, Gruppe &amp; Sichtbarkeit. Die Reihenfolge der Gruppen gilt auch in der Übersicht und im Kurven-Editor.</value>
+    <value>Gib deinen Sensoren Namen, ordne sie in Gruppen und blende aus, was du nicht brauchst. Gruppen und Reihenfolge gelten auch in der Übersicht und im Kurven-Editor.</value>
   </data>
   <data name="MainWindow.SearchPlaceholder" xml:space="preserve">
     <value>Name oder Hardware-ID suchen …</value>
@@ -771,25 +843,22 @@
     <value>Ausgeblendete anzeigen ({0})</value>
   </data>
   <data name="MainWindow.ShowHiddenSensorsTooltip" xml:space="preserve">
-    <value>Ausgeblendete Sensoren fehlen in der Übersicht und im Kurven-Editor. Hier lassen sie sich trotzdem anzeigen, um sie zu bearbeiten oder wieder einzublenden.</value>
-  </data>
-  <data name="MainWindow.ShowHiddenFansTooltip" xml:space="preserve">
-    <value>Ausgeblendete Lüfter fehlen in der Übersicht, werden aber weiter geregelt. Hier lassen sie sich trotzdem anzeigen, um sie zu bearbeiten oder wieder einzublenden.</value>
+    <value>Ausgeblendete Sensoren siehst du weder in der Übersicht noch im Kurven-Editor. Hier kannst du sie anzeigen, um sie zu bearbeiten oder wieder einzublenden.</value>
   </data>
   <data name="MainWindow.ShowAirflow" xml:space="preserve">
     <value>Airflow ansehen</value>
   </data>
   <data name="MainWindow.ShowAirflowTooltip" xml:space="preserve">
-    <value>Gehäuse-Schema, Druckbilanz und passende Kurven aus den Positionen (Einstellungen › Airflow).</value>
+    <value>Zeigt dein Gehäuse mit allen Lüftern, die Druckbilanz und passende Kurven (Einstellungen › Airflow).</value>
   </data>
   <data name="MainWindow.NameRequired" xml:space="preserve">
     <value>Name erforderlich</value>
   </data>
   <data name="MainWindow.ToggleVisibleSensorTooltip" xml:space="preserve">
-    <value>Überall außer in den Einstellungen ein-/ausblenden (gemessen wird weiterhin).</value>
+    <value>Blendet den Sensor überall außer hier aus. Gemessen wird er weiter, auch für Kurven.</value>
   </data>
   <data name="MainWindow.HardwareAddressTooltip" xml:space="preserve">
-    <value>Hardware-Adresse (Kernel-/hwmon-Pfad).</value>
+    <value>Hardware-Adresse, unter der dein System ihn kennt.</value>
   </data>
   <data name="MainWindow.AutoGroup" xml:space="preserve">
     <value>Automatisch gruppieren</value>
@@ -813,19 +882,19 @@
     <value>Gruppenname</value>
   </data>
   <data name="MainWindow.GroupNameTooltip" xml:space="preserve">
-    <value>Gruppenname - direkt hier umbenennen. Der Name einer anderen Gruppe führt beide zusammen.</value>
+    <value>Gruppenname. Klick hinein, um ihn zu ändern. Gibst du den Namen einer anderen Gruppe ein, werden beide zusammengeführt.</value>
   </data>
   <data name="MainWindow.GroupNameDuplicate" xml:space="preserve">
-    <value>Name doppelt</value>
+    <value>Name gibt es schon</value>
   </data>
   <data name="MainWindow.GroupNameDuplicateTooltip" xml:space="preserve">
-    <value>Diese Gruppe gibt es schon - übernimmst du den Namen, werden beide zusammengeführt.</value>
+    <value>Diese Gruppe gibt es schon. Übernimmst du den Namen, werden beide zusammengeführt.</value>
   </data>
   <data name="MainWindow.GroupMoveUp" xml:space="preserve">
     <value>Nach oben</value>
   </data>
   <data name="MainWindow.GroupMoveUpTooltip" xml:space="preserve">
-    <value>Nach oben - bestimmt die Reihenfolge, auch in der Übersicht und im Kurven-Editor.</value>
+    <value>Nach oben. Die Reihenfolge gilt auch in der Übersicht und im Kurven-Editor.</value>
   </data>
   <data name="MainWindow.GroupMoveDown" xml:space="preserve">
     <value>Nach unten</value>
@@ -837,10 +906,10 @@
     <value>Gruppe löschen</value>
   </data>
   <data name="MainWindow.GroupDeleteTooltip" xml:space="preserve">
-    <value>Gruppe löschen - ihre Sensoren werden „Ungruppiert“.</value>
+    <value>Gruppe löschen. Ihre Sensoren landen in „Ungruppiert“.</value>
   </data>
   <data name="MainWindow.GroupEmptyHint" xml:space="preserve">
-    <value>Noch leer - Sensoren über „Gruppe“ in der Zeile, per Mehrfachauswahl oder per Ziehen am Griff hierher verschieben.</value>
+    <value>Noch leer. Zieh Sensoren am Griff hierher oder wähl diese Gruppe in einer Zeile unter „Gruppe“.</value>
   </data>
   <data name="MainWindow.SensorGripTooltip" xml:space="preserve">
     <value>Ziehen, um den Sensor in eine andere Gruppe zu verschieben.</value>
@@ -849,13 +918,13 @@
     <value>Gruppe</value>
   </data>
   <data name="MainWindow.GroupChipTooltip" xml:space="preserve">
-    <value>Gruppe wählen - verschiebt den Sensor in diesen Block.</value>
+    <value>Gruppe wählen. Der Sensor wandert in diese Gruppe.</value>
   </data>
   <data name="SensorGroups.NothingToGroup" xml:space="preserve">
     <value>Alle Sensoren sind bereits gruppiert.</value>
   </data>
   <data name="SensorGroups.AutoGroupTooltip" xml:space="preserve">
-    <value>Ordnet die ungruppierten Sensoren ({0}) anhand ihres Treibers zu - CPU, GPU, Speicher, Mainboard oder Sonstige. Bestehende Zuordnungen bleiben.</value>
+    <value>Ordnet die ungruppierten Sensoren ({0}) nach ihrem Treiber zu: CPU, GPU, Speicher, Mainboard oder Sonstige. Was schon zugeordnet ist, bleibt.</value>
   </data>
   <data name="SensorGroups.CountEmpty" xml:space="preserve">
     <value>leer</value>
@@ -894,7 +963,7 @@
     <value>+ Neue Gruppe …</value>
   </data>
   <data name="SensorGroups.Created" xml:space="preserve">
-    <value>Gruppe „{0}“ angelegt - Namen direkt im Gruppenkopf ändern.</value>
+    <value>Gruppe „{0}“ angelegt. Den Namen änderst du direkt im Gruppenkopf.</value>
   </data>
   <data name="SensorGroups.AutoGroupedOne" xml:space="preserve">
     <value>1 Sensor automatisch gruppiert.</value>
@@ -915,22 +984,22 @@
     <value>Gruppe „{0}“ gelöscht.</value>
   </data>
   <data name="SensorGroups.DeletedOne" xml:space="preserve">
-    <value>Gruppe „{0}“ gelöscht - 1 Sensor ist jetzt „Ungruppiert“.</value>
+    <value>Gruppe „{0}“ gelöscht. 1 Sensor ist jetzt in „Ungruppiert“.</value>
   </data>
   <data name="SensorGroups.DeletedMany" xml:space="preserve">
-    <value>Gruppe „{0}“ gelöscht - {1} Sensoren sind jetzt „Ungruppiert“.</value>
+    <value>Gruppe „{0}“ gelöscht. {1} Sensoren sind jetzt in „Ungruppiert“.</value>
   </data>
   <data name="MainWindow.FanListSubtitle" xml:space="preserve">
-    <value>Live-Drehzahl · Name, Position &amp; Sichtbarkeit. Die Einbau-Position bestimmt den Block in der Übersicht und ist Grundlage für den Airflow-Abgleich.</value>
+    <value>Gib deinen Lüftern Namen und sag LinFan, wo sie sitzen. Nach der Position richten sich die Übersicht und der Airflow-Abgleich.</value>
   </data>
   <data name="MainWindow.FanGripTooltip" xml:space="preserve">
     <value>Ziehen, um die Einbau-Position zu ändern.</value>
   </data>
   <data name="MainWindow.FanSelectAllTooltip" xml:space="preserve">
-    <value>Alle Lüfter dieses Blocks auswählen.</value>
+    <value>Alle Lüfter dieses Blocks auswählen - dann „Angehakte kalibrieren“ oder die anderen Aktionen über der Liste nutzen.</value>
   </data>
   <data name="MainWindow.PositionChipTooltip" xml:space="preserve">
-    <value>Einbau-Position im Gehäuse wählen - verschiebt den Lüfter in diesen Block.</value>
+    <value>Wo sitzt der Lüfter im Gehäuse? Er wandert in den passenden Block.</value>
   </data>
   <data name="MainWindow.SetPosition" xml:space="preserve">
     <value>Position setzen</value>
@@ -942,16 +1011,16 @@
     <value>nicht gesetzt</value>
   </data>
   <data name="FanSections.FlowIntake" xml:space="preserve">
-    <value>Einlass - bläst Luft ins Gehäuse.</value>
+    <value>Einlass: bläst Luft ins Gehäuse.</value>
   </data>
   <data name="FanSections.FlowExhaust" xml:space="preserve">
-    <value>Auslass - bläst Luft hinaus.</value>
+    <value>Auslass: bläst Luft hinaus.</value>
   </data>
   <data name="FanSections.FlowInternal" xml:space="preserve">
-    <value>Kühler bzw. intern - zählt nicht in der Druckbilanz.</value>
+    <value>Kühler oder intern: zählt nicht zur Druckbilanz.</value>
   </data>
   <data name="FanSections.FlowNone" xml:space="preserve">
-    <value>Keine Position - zählt nicht in der Druckbilanz.</value>
+    <value>Keine Position: zählt nicht zur Druckbilanz.</value>
   </data>
   <data name="FanSections.OneFan" xml:space="preserve">
     <value>1 Lüfter</value>
@@ -975,16 +1044,34 @@
     <value>Position: {0}</value>
   </data>
   <data name="FanSections.BlockedOffline" xml:space="preserve">
-    <value>Gesperrt - der Hintergrunddienst ist nicht erreichbar.</value>
+    <value>Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.</value>
+  </data>
+  <data name="FanSections.BlockedUnreadable" xml:space="preserve">
+    <value>Gesperrt, weil der Hintergrunddienst Daten sendet, die diese App nicht lesen kann.</value>
   </data>
   <data name="FanSections.BlockedBusy" xml:space="preserve">
-    <value>Gesperrt - gerade läuft eine Kalibrierung, Identifikation oder Tacho-Kopplung.</value>
+    <value>Gesperrt, weil gerade eine Kalibrierung, Identifizierung oder Tacho-Kopplung läuft.</value>
   </data>
   <data name="FanSections.BlockedNoTach" xml:space="preserve">
-    <value>Gesperrt - dieser Lüfter hat keinen eigenen, erkannten Drehzahl-Sensor zum Messen. Zuerst einen Tacho koppeln.</value>
+    <value>Gesperrt, weil dieser Lüfter keinen eigenen erkannten Drehzahl-Sensor zum Messen hat. Kopple zuerst einen Tacho.</value>
   </data>
   <data name="FanSections.BlockedDryRun" xml:space="preserve">
-    <value>Im Dry-Run nicht möglich - der Hintergrunddienst läuft ohne Root- bzw. Administratorrechte und schreibt nichts an die Lüfter.</value>
+    <value>Im Dry-Run nicht möglich: Der Hintergrunddienst läuft ohne Root- oder Administratorrechte und schreibt nichts an die Lüfter.</value>
+  </data>
+  <data name="FanSections.BlockedPumpUnsaved" xml:space="preserve">
+    <value>Gesperrt, bis der Hintergrunddienst die Wasserpumpen-Markierung übernommen hat - erst speichern. Bis dahin schützt er die Pumpe nicht.</value>
+  </data>
+  <data name="FanSections.PositionSetOne" xml:space="preserve">
+    <value>Position: {0}.</value>
+  </data>
+  <data name="FanSections.PositionSet" xml:space="preserve">
+    <value>{0} Lüfter → {1}.</value>
+  </data>
+  <data name="FanSections.StopControl" xml:space="preserve">
+    <value>Nicht mehr steuern</value>
+  </data>
+  <data name="FanSections.ResumeControl" xml:space="preserve">
+    <value>Wieder steuern</value>
   </data>
   <data name="FanSections.Hide" xml:space="preserve">
     <value>Ausblenden</value>
@@ -992,11 +1079,38 @@
   <data name="FanSections.Show" xml:space="preserve">
     <value>Einblenden</value>
   </data>
-  <data name="FanSections.PositionSetOne" xml:space="preserve">
-    <value>Position: {0}.</value>
+  <data name="FanSections.ControlName" xml:space="preserve">
+    <value>Von LinFan steuern: {0}</value>
   </data>
-  <data name="FanSections.PositionSet" xml:space="preserve">
-    <value>{0} Lüfter → {1}.</value>
+  <data name="FanSections.ControlOnTooltip" xml:space="preserve">
+    <value>Aus: Die Hardware regelt ihn selbst (Hardware-Auto).</value>
+  </data>
+  <data name="FanSections.ControlOffTooltip" xml:space="preserve">
+    <value>Ein: LinFan regelt ihn.</value>
+  </data>
+  <data name="FanSections.ControlPumpTooltip" xml:space="preserve">
+    <value>Eine Pumpe steuert LinFan immer - die automatische Regelung des Mainboards könnte sie sonst anhalten.</value>
+  </data>
+  <data name="FanSections.ChipHardwareAuto" xml:space="preserve">
+    <value>Hardware-Auto</value>
+  </data>
+  <data name="FanSections.ChipHidden" xml:space="preserve">
+    <value>ausgeblendet</value>
+  </data>
+  <data name="FanSections.Unmanaged" xml:space="preserve">
+    <value>Nicht gesteuert</value>
+  </data>
+  <data name="FanSections.UnmanagedNote" xml:space="preserve">
+    <value>LinFan steuert diese Lüfter nicht. Die Übersicht zeigt sie nicht, die Kurven überspringen sie. Die mit „Hardware-Auto“ zählen im Airflow weiter mit.</value>
+  </data>
+  <data name="FanSections.UnmanagedToggle" xml:space="preserve">
+    <value>Nicht gesteuerte Lüfter ein- oder ausklappen.</value>
+  </data>
+  <data name="FanSections.FlowUnmanaged" xml:space="preserve">
+    <value>LinFan steuert diese Lüfter nicht.</value>
+  </data>
+  <data name="FanSections.UnmanagedAdvanced" xml:space="preserve">
+    <value>Leistungsbereich, manuelle Steuerung und Kalibrierung gibt es nur, wenn LinFan den Lüfter regelt.</value>
   </data>
   <data name="FanPositionMenu.Coolers" xml:space="preserve">
     <value>Kühler</value>
@@ -1053,16 +1167,16 @@
     <value>Kalibrierung fehlgeschlagen oder abgebrochen.</value>
   </data>
   <data name="MainWindow.ToggleVisibleFanTooltip" xml:space="preserve">
-    <value>Überall außer in den Einstellungen ein-/ausblenden (geregelt wird er weiterhin).</value>
+    <value>Blendet den Lüfter überall außer hier aus. Steuern kann LinFan ihn ohnehin nicht.</value>
   </data>
   <data name="MainWindow.Position" xml:space="preserve">
     <value>Position</value>
   </data>
   <data name="MainWindow.AdvancedToggleTooltip" xml:space="preserve">
-    <value>Leistungsbereich, Kalibrierung &amp; Test ein-/ausklappen.</value>
+    <value>Leistungsbereich, manuelle Steuerung, Kalibrierung und Wasserpumpe ein- oder ausklappen.</value>
   </data>
   <data name="MainWindow.AdvancedHeader" xml:space="preserve">
-    <value>Erweitert · Leistungsbereich, Kalibrierung &amp; Test</value>
+    <value>Erweitert · Leistungsbereich &amp; Kalibrierung</value>
   </data>
   <data name="MainWindow.Min" xml:space="preserve">
     <value>Min</value>
@@ -1077,7 +1191,7 @@
     <value>Obergrenze: der Lüfter wird nie über diese Leistung geregelt.</value>
   </data>
   <data name="MainWindow.IdentifyTooltip" xml:space="preserve">
-    <value>Dreht den Lüfter kurz auf 100 % hoch (andere werden gedrosselt), um ihn physisch zu identifizieren.</value>
+    <value>Dreht den Lüfter kurz auf 100 % und drosselt die anderen. So hörst und siehst du, welcher es ist.</value>
   </data>
   <data name="MainWindow.Identify" xml:space="preserve">
     <value>Identifizieren</value>
@@ -1230,79 +1344,37 @@
     <value>Willkommen bei LinFan</value>
   </data>
   <data name="Onboarding.WelcomeIntro" xml:space="preserve">
-    <value>Dieser Assistent richtet LinFan für dein System ein. Du wirst durch die Kalibrierung der Lüfter und die Wahl eines Arbeitsprofils geführt.</value>
+    <value>Der Assistent richtet LinFan für deinen Rechner ein. Er kalibriert die Lüfter, du sagst ihm, wo sie sitzen, und wählst ein Profil.</value>
   </data>
   <data name="Onboarding.WelcomeSkipHint" xml:space="preserve">
-    <value>Du kannst den Assistenten jederzeit überspringen und die Einstellungen später im Hauptfenster vornehmen.</value>
+    <value>Du kannst jederzeit überspringen und alles später in den Einstellungen erledigen.</value>
   </data>
   <data name="Onboarding.ConfigSetAside" xml:space="preserve">
     <value>Deine bisherige Konfiguration war unbrauchbar und liegt jetzt unter {0}. Der Assistent richtet LinFan neu ein.</value>
   </data>
   <data name="Onboarding.CalibrationDryRun" xml:space="preserve">
-    <value>Kalibrieren geht im Dry-Run nicht - der Hintergrunddienst läuft ohne Root- bzw. Administratorrechte. Überspring den Schritt; kalibrieren kannst du unter Einstellungen › Lüfter, sobald der Dienst mit diesen Rechten läuft.</value>
+    <value>Kalibrieren geht im Dry-Run nicht: Der Dienst läuft ohne Root- bzw. Administratorrechte. Kalibrieren kannst du später unter Einstellungen › Lüfter, sobald er mit diesen Rechten läuft.</value>
   </data>
-  <data name="Onboarding.CalibrationTitle" xml:space="preserve">
-    <value>Lüfter einrichten</value>
-  </data>
-  <data name="Onboarding.CalibrationIntro" xml:space="preserve">
-    <value>Für jeden steuerbaren Lüfter wird zuerst der Drehzahl-Sensor gekoppelt (Lüfter antreiben, reagierenden Tacho zuordnen) und dann der minimale PWM-Wert kalibriert, bei dem er noch anläuft. Lüfter ohne Tacho werden übersprungen.</value>
-  </data>
-  <data name="Onboarding.ControllableFansLabel" xml:space="preserve">
-    <value>Steuerbare Lüfter:</value>
+  <data name="Onboarding.CalibrationDuration" xml:space="preserve">
+    <value>Das dauert einige Minuten, und die Lüfter werden dabei kurz laut.</value>
   </data>
   <data name="Onboarding.NoControllableFans" xml:space="preserve">
-    <value>(keine steuerbaren Lüfter erkannt)</value>
+    <value>Kein steuerbarer Lüfter erkannt.</value>
   </data>
   <data name="Onboarding.CalibrateButton" xml:space="preserve">
-    <value>Kalibrieren (empfohlen)</value>
+    <value>Kalibrieren</value>
   </data>
   <data name="Onboarding.SkipWizard" xml:space="preserve">
     <value>Einrichtung überspringen</value>
   </data>
-  <data name="Onboarding.SkipCalibration" xml:space="preserve">
-    <value>Kalibrierung überspringen</value>
-  </data>
-  <data name="Onboarding.DevicesTitle" xml:space="preserve">
-    <value>Geräte einrichten</value>
-  </data>
-  <data name="Onboarding.DevicesIntro" xml:space="preserve">
-    <value>Optional: Benenne deine Lüfter, ordne ihnen ihre Einbau-Position zu (Grundlage für den Airflow-Abgleich) und wähle, welche Sensoren LinFan anzeigt.</value>
-  </data>
-  <data name="Onboarding.FanPositionsLabel" xml:space="preserve">
-    <value>Lüfter-Namen und -Positionen (optional)</value>
-  </data>
   <data name="Onboarding.IdentifyTooltip" xml:space="preserve">
-    <value>Dreht den Lüfter kurz auf 100 % hoch (andere werden gedrosselt), um ihn physisch zu identifizieren.</value>
+    <value>Dreht den Lüfter kurz auf 100 % und drosselt die anderen. So hörst und siehst du, welcher es ist.</value>
   </data>
   <data name="Onboarding.IdentifyButton" xml:space="preserve">
     <value>Identifizieren</value>
   </data>
-  <data name="Onboarding.PickLocationTooltip" xml:space="preserve">
-    <value>Einbau-Position im Gehäuse wählen (interaktive Vorschau).</value>
-  </data>
-  <data name="Onboarding.ManualControlLabel" xml:space="preserve">
-    <value>Manuell steuern</value>
-  </data>
-  <data name="Onboarding.ManualControlTooltip" xml:space="preserve">
-    <value>Lüfter vorübergehend von Hand regeln (0 % = Hardware-Untergrenze, manche Lüfter halten dort eine Mindestdrehzahl). Beim Verlassen des Schritts zurück auf Auto.</value>
-  </data>
-  <data name="Onboarding.SensorsLabel" xml:space="preserve">
-    <value>Sichtbare Sensoren</value>
-  </data>
-  <data name="Onboarding.SensorsHint" xml:space="preserve">
-    <value>Abgewählte Sensoren werden überall außer in den Einstellungen ausgeblendet (gemessen wird weiterhin). Sensoren ohne aktuellen Messwert sind vorab ausgeblendet.</value>
-  </data>
   <data name="Onboarding.ProfileTitle" xml:space="preserve">
-    <value>Profil wählen</value>
-  </data>
-  <data name="Onboarding.AirflowProfilesIntro" xml:space="preserve">
-    <value>Lüfter-Positionen erkannt: Alle drei Profile entstehen aus der Airflow-Analyse - jeder Lüfter folgt einer Kurve für seine Rolle (CPU, GPU, Einlass, Auslass).</value>
-  </data>
-  <data name="Onboarding.PressureVerdict" xml:space="preserve">
-    <value>Druckbilanz: {0}</value>
-  </data>
-  <data name="Onboarding.AirflowFansLabel" xml:space="preserve">
-    <value>Rolle und Kurve je Lüfter</value>
+    <value>Profil</value>
   </data>
   <data name="Onboarding.PrimarySensorLabel" xml:space="preserve">
     <value>Primärer Temperatursensor</value>
@@ -1320,34 +1392,10 @@
     <value>Lüfterprofil</value>
   </data>
   <data name="Onboarding.DoneTitle" xml:space="preserve">
-    <value>Einrichtung abgeschlossen</value>
-  </data>
-  <data name="Onboarding.DoneIntro" xml:space="preserve">
-    <value>LinFan ist jetzt eingerichtet. So findest du dich im Hauptfenster zurecht:</value>
-  </data>
-  <data name="Onboarding.DoneOverview" xml:space="preserve">
-    <value>• Übersicht - Live-Temperaturen, Drehzahlen und die aktiven Kurven im Blick.</value>
-  </data>
-  <data name="Onboarding.DoneCurves" xml:space="preserve">
-    <value>• Profile &amp; Kurven - Lüfterkurven anpassen und Lüfter zuordnen. Profile wechselst du über das Profil-Menü oben rechts.</value>
-  </data>
-  <data name="Onboarding.DoneSettings" xml:space="preserve">
-    <value>• Einstellungen (Zahnrad oben rechts) - Geräte umbenennen, Positionen und Sichtbarkeit anpassen, Airflow ansehen oder diesen Assistenten erneut starten.</value>
+    <value>Fertig eingerichtet</value>
   </data>
   <data name="Onboarding.Close" xml:space="preserve">
     <value>Schließen</value>
-  </data>
-  <data name="OnboardingCtrl.DoneCalibrated" xml:space="preserve">
-    <value>Kalibrierte Lüfter: {0} von {1}</value>
-  </data>
-  <data name="OnboardingCtrl.DonePositions" xml:space="preserve">
-    <value>Positionen zugeordnet: {0} von {1}</value>
-  </data>
-  <data name="OnboardingCtrl.DoneProfileAirflow" xml:space="preserve">
-    <value>Aktives Profil: {0} - rollenbasierte Airflow-Kurven</value>
-  </data>
-  <data name="OnboardingCtrl.DoneProfileFallback" xml:space="preserve">
-    <value>Aktives Profil: {0} - gesteuert vom Primärsensor {1}</value>
   </data>
   <data name="Onboarding.Back" xml:space="preserve">
     <value>Zurück</value>
@@ -1359,31 +1407,10 @@
     <value>Fertigstellen</value>
   </data>
   <data name="Onboarding.WelcomeSteps" xml:space="preserve">
-    <value>Vier Schritte: Kalibrierung · Geräte · Profil · Fertig.</value>
-  </data>
-  <data name="OnboardingCtrl.StepCalibration" xml:space="preserve">
-    <value>Kalibrierung</value>
-  </data>
-  <data name="OnboardingCtrl.StepDevices" xml:space="preserve">
-    <value>Geräte</value>
-  </data>
-  <data name="OnboardingCtrl.StepProfile" xml:space="preserve">
-    <value>Profil</value>
+    <value>Drei Schritte: Lüfter, Airflow &amp; Profil, Fertig.</value>
   </data>
   <data name="OnboardingCtrl.StepDone" xml:space="preserve">
     <value>Fertig</value>
-  </data>
-  <data name="Onboarding.SensorGroupsHint" xml:space="preserve">
-    <value>Gruppen wurden anhand der Treiber vorgeschlagen. Umbenennen, sortieren und Sensoren verschieben geht später unter Einstellungen › Sensoren.</value>
-  </data>
-  <data name="OnboardingCtrl.SensorGroupCountOne" xml:space="preserve">
-    <value>1 Sensor</value>
-  </data>
-  <data name="OnboardingCtrl.SensorGroupCountMany" xml:space="preserve">
-    <value>{0} Sensoren</value>
-  </data>
-  <data name="OnboardingCtrl.SensorGroupVisible" xml:space="preserve">
-    <value>{0} von {1} sichtbar</value>
   </data>
   <data name="SensorCategory.Cpu" xml:space="preserve">
     <value>CPU</value>
@@ -1445,7 +1472,7 @@
     <value>Welcher Lüfter ist es?</value>
   </data>
   <data name="FanLocationDialog.NudgeSub" xml:space="preserve">
-    <value>Anstoßen dreht ihn hoch - beim Schließen läuft er wieder nach Kurve.</value>
+    <value>Anstoßen dreht ihn hoch. Beim Schließen läuft er wieder wie vorher.</value>
   </data>
   <data name="FanLocationDialog.Nudge" xml:space="preserve">
     <value>Anstoßen</value>
@@ -1454,10 +1481,10 @@
     <value>Anstoßen beenden</value>
   </data>
   <data name="FanLocationDialog.NudgeTooltip" xml:space="preserve">
-    <value>Dreht diesen Lüfter testweise hoch, um ihn im Gehäuse zu finden. Beim Schließen zurück auf Auto/Kurve.</value>
+    <value>Dreht den Lüfter kurz hoch, damit du ihn im Gehäuse findest. Beim Schließen läuft er wieder wie vorher.</value>
   </data>
   <data name="FanLocationDialog.NudgeBlocked" xml:space="preserve">
-    <value>Gesperrt - der Hintergrunddienst ist nicht erreichbar, läuft im Dry-Run oder eine Geräte-Aktion läuft.</value>
+    <value>Gesperrt, weil der Hintergrunddienst nicht erreichbar ist, im Dry-Run läuft, gerade eine Geräte-Aktion läuft oder eine Wasserpumpen-Markierung noch nicht gespeichert ist.</value>
   </data>
   <data name="FanLocationDialog.NudgePower" xml:space="preserve">
     <value>Leistung beim Anstoßen in %</value>
@@ -1504,9 +1531,6 @@
   <data name="MainCtrl.LoadingCurves" xml:space="preserve">
     <value>Lade Kurven …</value>
   </data>
-  <data name="OnboardingCtrl.CalibrationHeadline" xml:space="preserve">
-    <value>Lüfter {0} von {1}: {2}</value>
-  </data>
   <data name="OnboardingCtrl.CouplingStarting" xml:space="preserve">
     <value>Drehzahl-Sensor koppeln - Lüfter {0} von {1} …</value>
   </data>
@@ -1523,19 +1547,25 @@
     <value>Kopplung Lüfter {0} von {1}: Zeitüberschreitung</value>
   </data>
   <data name="OnboardingFanRow.Coupling" xml:space="preserve">
-    <value>koppeln …</value>
+    <value>Tacho koppeln</value>
   </data>
   <data name="OnboardingFanRow.Calibrating" xml:space="preserve">
-    <value>kalibrieren …</value>
+    <value>Anlauf messen</value>
   </data>
   <data name="OnboardingFanRow.Done" xml:space="preserve">
-    <value>fertig</value>
+    <value>kalibriert</value>
   </data>
   <data name="OnboardingFanRow.NoTacho" xml:space="preserve">
     <value>kein Tacho</value>
   </data>
+  <data name="Onboarding.AutoMarkedNote" xml:space="preserve">
+    <value>LinFan hat diesen Anschluss angesteuert und keine Drehzahl gemessen - vermutlich ist hier kein Lüfter angeschlossen. Ist doch einer dran, schalte „{0}“ ein oder wähle seine Position im Schema.</value>
+  </data>
+  <data name="OnboardingFanRow.NoFanFound" xml:space="preserve">
+    <value>Kein Lüfter erkannt</value>
+  </data>
   <data name="OnboardingFanRow.Ambiguous" xml:space="preserve">
-    <value>nicht eindeutig</value>
+    <value>Tacho nicht eindeutig</value>
   </data>
   <data name="OnboardingFanRow.Failed" xml:space="preserve">
     <value>fehlgeschlagen</value>
@@ -1562,10 +1592,10 @@
     <value>Fehler bei {0}: {1}</value>
   </data>
   <data name="OnboardingCtrl.CalibrationDone" xml:space="preserve">
-    <value>Lüfter {0} kalibriert (Anlauf-PWM: {1})</value>
+    <value>„{0}“ kalibriert: läuft ab {1} % an.</value>
   </data>
   <data name="OnboardingCtrl.CalibrationPhase" xml:space="preserve">
-    <value>{0} - pwm {1}, {2} rpm</value>
+    <value>{0}, {1} RPM</value>
   </data>
   <data name="OnboardingCtrl.CalibrationStarting" xml:space="preserve">
     <value>Lüfter {0}/{1} - starte …</value>
@@ -1575,9 +1605,6 @@
   </data>
   <data name="OnboardingCtrl.CalibrationInterrupted" xml:space="preserve">
     <value>Kalibrierung unterbrochen: {0}</value>
-  </data>
-  <data name="OnboardingCtrl.CalibrationAborted" xml:space="preserve">
-    <value>Kalibrierung abgebrochen.</value>
   </data>
   <data name="OnboardingCtrl.NoTemperatureSensor" xml:space="preserve">
     <value>Kein Temperatursensor gefunden.</value>
@@ -1605,6 +1632,15 @@
   </data>
   <data name="CurveEditorCtrl.FansAssigned" xml:space="preserve">
     <value>{0} Lüfter gewählt</value>
+  </data>
+  <data name="CurveEditorCtrl.QuotedFan" xml:space="preserve">
+    <value>„{0}“</value>
+  </data>
+  <data name="CurveEditorCtrl.UnmanagedFan" xml:space="preserve">
+    <value>{0} läuft gerade auf Hardware-Auto. Die Kurve überspringt ihn.</value>
+  </data>
+  <data name="CurveEditorCtrl.UnmanagedFans" xml:space="preserve">
+    <value>{0} laufen gerade auf Hardware-Auto. Die Kurve überspringt sie.</value>
   </data>
   <data name="CurveEditorCtrl.NewProfileName" xml:space="preserve">
     <value>Neues Profil</value>
@@ -1735,6 +1771,9 @@
   <data name="FanLocationOption.Radiator" xml:space="preserve">
     <value>Radiator (AIO/Custom)</value>
   </data>
+  <data name="FanLocationOption.Motherboard" xml:space="preserve">
+    <value>Mainboard (Onboard-Lüfter)</value>
+  </data>
   <data name="FanLocationOption.CaseFrontIntake" xml:space="preserve">
     <value>Gehäuse vorn · Einlass</value>
   </data>
@@ -1771,6 +1810,9 @@
   <data name="FanLocationOption.Other" xml:space="preserve">
     <value>Sonstige</value>
   </data>
+  <data name="FanLocationOption.NotConnected" xml:space="preserve">
+    <value>Nicht angeschlossen</value>
+  </data>
   <data name="FanLocationOption.FanWall" xml:space="preserve">
     <value>Lüfterwand (Server)</value>
   </data>
@@ -1785,6 +1827,9 @@
   </data>
   <data name="FanLocationOption.Group.Radiator" xml:space="preserve">
     <value>Radiator</value>
+  </data>
+  <data name="FanLocationOption.Group.Motherboard" xml:space="preserve">
+    <value>Mainboard</value>
   </data>
   <data name="FanLocationOption.Group.FrontIntake" xml:space="preserve">
     <value>Front · Einlass</value>
@@ -1821,6 +1866,9 @@
   </data>
   <data name="FanLocationOption.Group.Other" xml:space="preserve">
     <value>Sonstige</value>
+  </data>
+  <data name="FanLocationOption.Group.NotConnected" xml:space="preserve">
+    <value>Nicht angeschlossen</value>
   </data>
   <data name="FanLocationOption.Group.FanWall" xml:space="preserve">
     <value>Lüfterwand</value>
@@ -1882,11 +1930,17 @@
   <data name="FanDiagram.Radiator" xml:space="preserve">
     <value>Radiator</value>
   </data>
+  <data name="FanDiagram.Motherboard" xml:space="preserve">
+    <value>Mainboard</value>
+  </data>
   <data name="FanDiagram.Psu" xml:space="preserve">
     <value>Netzteil</value>
   </data>
   <data name="FanDiagram.Other" xml:space="preserve">
     <value>Sonstige</value>
+  </data>
+  <data name="FanDiagram.NotConnected" xml:space="preserve">
+    <value>Nicht angeschlossen</value>
   </data>
   <data name="FanDiagram.Unspecified" xml:space="preserve">
     <value>Ohne Position</value>
@@ -1928,7 +1982,7 @@
     <value>Gehäuse: {0}</value>
   </data>
   <data name="CaseType.ChipTooltip" xml:space="preserve">
-    <value>Gehäuse-Typ - bestimmt Schema, Positionen und Druckbilanz</value>
+    <value>Gehäuse-Typ: legt Schema, mögliche Positionen und Druckbilanz fest</value>
   </data>
   <data name="CaseType.Tower" xml:space="preserve">
     <value>Tower</value>
@@ -2023,6 +2077,9 @@
   <data name="CurveEditRow.SourceCount" xml:space="preserve">
     <value>{0} Sensoren</value>
   </data>
+  <data name="CurveEditRow.UndetectedSource" xml:space="preserve">
+    <value>{0} (nicht erkannt)</value>
+  </data>
   <data name="CurveEditRow.ActiveHint" xml:space="preserve">
     <value>Aktiv: Quell-Sensor und mindestens ein Lüfter zugeordnet.</value>
   </data>
@@ -2031,6 +2088,9 @@
   </data>
   <data name="CurveEditRow.InactiveNoFan" xml:space="preserve">
     <value>Inaktiv: kein Lüfter zugeordnet.</value>
+  </data>
+  <data name="CurveEditRow.InactiveUnmanaged" xml:space="preserve">
+    <value>Inaktiv: Die Lüfter dieser Kurve laufen gerade auf Hardware-Auto.</value>
   </data>
   <data name="CurveEditRow.InactiveProfile" xml:space="preserve">
     <value>Inaktiv: diese Kurve gehört zu einem Profil, das gerade nicht läuft.</value>
@@ -2048,16 +2108,19 @@
     <value>Abgebrochen: {0}</value>
   </data>
   <data name="FanAssignRow.CalibDone" xml:space="preserve">
-    <value>Fertig - Anlauf bei pwm {0}</value>
+    <value>Fertig. Der Lüfter läuft ab {0} % an.</value>
   </data>
   <data name="FanAssignRow.CalibDoneNoSafeStart" xml:space="preserve">
-    <value>Fertig - kein sicherer Anlaufpunkt gefunden</value>
+    <value>Fertig. Einen sicheren Anlaufpunkt hat LinFan nicht gefunden.</value>
+  </data>
+  <data name="FanAssignRow.CalibDoneIrregular" xml:space="preserve">
+    <value>Fertig. Der Lüfter läuft ab {0} % an, seine Drehzahl fiel aber trotz steigender PWM - Sensor und Anschluss prüfen.</value>
   </data>
   <data name="FanAssignRow.PowerRangeTitle" xml:space="preserve">
     <value>Leistungsbereich</value>
   </data>
   <data name="FanAssignRow.PowerRangeDesc" xml:space="preserve">
-    <value>Die Kurve regelt den Lüfter nur innerhalb dieses Bereichs - nicht langsamer als Min, nicht schneller als Max.</value>
+    <value>Die Kurve fährt den Lüfter nie langsamer als Min und nie schneller als Max.</value>
   </data>
   <data name="FanAssignRow.PwmValue" xml:space="preserve">
     <value>pwm {0}</value>
@@ -2066,7 +2129,7 @@
     <value>Anlauf {0} %</value>
   </data>
   <data name="FanAssignRow.BelowStart" xml:space="preserve">
-    <value>Min liegt unter dem Anlaufpunkt ({0} %) - darunter kann der Lüfter stehen bleiben.</value>
+    <value>Min liegt unter dem Anlaufpunkt ({0} %). Darunter kann der Lüfter stehen bleiben.</value>
   </data>
   <data name="FanAssignRow.SetMinToStart" xml:space="preserve">
     <value>Min auf {0} % setzen</value>
@@ -2075,7 +2138,7 @@
     <value>Kalibrierung &amp; Tacho</value>
   </data>
   <data name="FanAssignRow.CalibrationDesc" xml:space="preserve">
-    <value>Anlaufpunkt und Drehzahl-Sensor dieses Lüfters.</value>
+    <value>Ab wann der Lüfter anläuft und welcher Sensor seine Drehzahl misst.</value>
   </data>
   <data name="FanAssignRow.StartPoint" xml:space="preserve">
     <value>Anlaufpunkt</value>
@@ -2100,18 +2163,6 @@
   </data>
   <data name="FanAssignRow.ChipCalibrationMismatch" xml:space="preserve">
     <value>passt nicht mehr</value>
-  </data>
-  <data name="FanAssignRow.MismatchStalls" xml:space="preserve">
-    <value>Dreht kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.</value>
-  </data>
-  <data name="FanAssignRow.MismatchSlower" xml:space="preserve">
-    <value>Dreht deutlich langsamer, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.</value>
-  </data>
-  <data name="FanAssignRow.MismatchFaster" xml:space="preserve">
-    <value>Dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.</value>
-  </data>
-  <data name="FanAssignRow.MismatchOtherSensor" xml:space="preserve">
-    <value>Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.</value>
   </data>
   <data name="FanAssignRow.Recalibrate" xml:space="preserve">
     <value>Neu kalibrieren</value>
@@ -2155,50 +2206,59 @@
   <data name="FanAssignRow.AssignByHand" xml:space="preserve">
     <value>Manuell zuordnen …</value>
   </data>
-  <data name="FanAssignRow.TestTitle" xml:space="preserve">
-    <value>Testen</value>
+  <data name="FanAssignRow.ManualSwitch" xml:space="preserve">
+    <value>Manuell steuern</value>
   </data>
-  <data name="FanAssignRow.TestDesc" xml:space="preserve">
-    <value>Lüfter kurz von Hand regeln, um ihn zu hören oder zuzuordnen. Beim Zuklappen von „Erweitert“ geht er zurück auf die Kurve.</value>
+  <data name="FanAssignRow.ManualTooltip" xml:space="preserve">
+    <value>Regle den Lüfter kurz von Hand, um ihn zu hören oder zu finden. Schaltest du aus oder klappst du „Erweitert“ zu, läuft er wieder wie vorher.</value>
   </data>
-  <data name="FanAssignRow.TestCurve" xml:space="preserve">
-    <value>Kurve</value>
+  <data name="FanAssignRow.ManualPower" xml:space="preserve">
+    <value>Leistung von Hand</value>
   </data>
-  <data name="FanAssignRow.TestManual" xml:space="preserve">
-    <value>Manuell</value>
+  <data name="FanAssignRow.ManualHint" xml:space="preserve">
+    <value>Der Lüfter läuft so, bis du ausschaltest oder „Erweitert“ zuklappst - dann übernimmt wieder die Kurve. Min und Max sind so lange gesperrt; das blasse Band zeigt sie. Manche Lüfter bleiben auch bei 0 % nicht stehen. Einen Lüfter finden geht mit „Identifizieren“ leichter.</value>
   </data>
-  <data name="FanAssignRow.TestMode" xml:space="preserve">
-    <value>Steuerung beim Testen</value>
+  <data name="FanAssignRow.ManualTooltipPump" xml:space="preserve">
+    <value>Regle die Pumpe kurz von Hand. Schaltest du aus oder klappst du „Erweitert“ zu, läuft sie wieder wie vorher.</value>
   </data>
-  <data name="FanAssignRow.TestPower" xml:space="preserve">
-    <value>Leistung beim Testen</value>
+  <data name="FanAssignRow.ManualHintPump" xml:space="preserve">
+    <value>Unter {0} % geht die Pumpe nicht - LinFan schützt sie.</value>
+  </data>
+  <data name="FanAssignRow.ManualLocksRange" xml:space="preserve">
+    <value>Schalte „Manuell steuern“ erst aus.</value>
+  </data>
+  <data name="FanAssignRow.PowerNow" xml:space="preserve">
+    <value>Leistung jetzt</value>
   </data>
   <data name="FanAssignRow.RpmLive" xml:space="preserve">
     <value>RPM live</value>
   </data>
-  <data name="FanAssignRow.TestFloorHint" xml:space="preserve">
-    <value>0 % ist die Hardware-Untergrenze. Zum Finden eines Lüfters lieber „Identifizieren“ nutzen.</value>
-  </data>
   <data name="FanAssignRow.ReadOnlyNote" xml:space="preserve">
-    <value>Nur Anzeige - Leistungsbereich, Kalibrierung und Testen gibt es nur für steuerbare Lüfter.</value>
+    <value>Diesen Lüfter kann LinFan nur anzeigen, nicht steuern. Leistungsbereich, manuelle Steuerung und Kalibrierung gibt es deshalb nicht.</value>
   </data>
   <data name="FanAssignRow.Identifying" xml:space="preserve">
-    <value>Identifiziere … (100 %, andere gedrosselt)</value>
+    <value>Läuft auf 100 %, die anderen sind gedrosselt …</value>
   </data>
   <data name="CalibrationStatus.Aborted" xml:space="preserve">
     <value>Kalibrierung abgebrochen: {0}</value>
   </data>
   <data name="CalibrationStatus.Done" xml:space="preserve">
-    <value>Kalibrierung fertig - Anlaufpunkt bei pwm {0}</value>
+    <value>Kalibrierung fertig. Der Lüfter läuft ab {0} % an.</value>
+  </data>
+  <data name="CalibrationStatus.DoneNoSafeStart" xml:space="preserve">
+    <value>Kalibrierung fertig. Einen sicheren Anlaufpunkt hat LinFan nicht gefunden.</value>
+  </data>
+  <data name="CalibrationStatus.DoneIrregular" xml:space="preserve">
+    <value>Kalibrierung fertig. Der Lüfter läuft ab {0} % an, seine Drehzahl fiel aber trotz steigender PWM - Sensor und Anschluss prüfen.</value>
   </data>
   <data name="CalibrationStatus.Calibrating" xml:space="preserve">
     <value>Kalibriere {0}</value>
   </data>
   <data name="CalibrationBadge.NoSafeStart" xml:space="preserve">
-    <value>Bereits kalibriert · kein sicherer Anlaufpunkt gefunden</value>
+    <value>Kalibriert: kein sicherer Anlaufpunkt gefunden</value>
   </data>
   <data name="CalibrationBadge.StartAt" xml:space="preserve">
-    <value>Bereits kalibriert · Anlauf bei {0} %</value>
+    <value>Kalibriert: läuft ab {0} % an</value>
   </data>
   <data name="IpcLiveMonitor.Unreachable" xml:space="preserve">
     <value>Hintergrunddienst nicht erreichbar ({0}) - Wiederverbinden …</value>
@@ -2218,8 +2278,11 @@
   <data name="Ipc.Phase.Starting" xml:space="preserve">
     <value>Start …</value>
   </data>
+  <data name="Ipc.Phase.SearchingStart" xml:space="preserve">
+    <value>Suche den Anlaufpunkt …</value>
+  </data>
   <data name="Ipc.Phase.Measuring" xml:space="preserve">
-    <value>Messe {0} %</value>
+    <value>Messe bei {0} % Leistung</value>
   </data>
   <data name="Ipc.Fail.Canceled" xml:space="preserve">
     <value>Abgebrochen</value>
@@ -2232,6 +2295,15 @@
   </data>
   <data name="Ipc.Fail.Busy" xml:space="preserve">
     <value>Eine andere Lüfter-Aktion läuft noch - bitte erneut versuchen.</value>
+  </data>
+  <data name="Ipc.Fail.NoSpeedResponse" xml:space="preserve">
+    <value>Der Drehzahl-Sensor meldet Drehung, folgt dem Lüfter aber nicht - falscher Sensor oder dieser Kanal steuert den Lüfter nicht. Nichts gespeichert.</value>
+  </data>
+  <data name="Ipc.Fail.NeverTurned" xml:space="preserve">
+    <value>Der Lüfter hat sich bei keiner Stufe gedreht, auch nicht bei voller Leistung - ist er angeschlossen und der richtige Drehzahl-Sensor zugeordnet? Nichts gespeichert.</value>
+  </data>
+  <data name="Ipc.Fail.PumpNeverTurned" xml:space="preserve">
+    <value>Die Pumpe hat sich auch bei voller Leistung nicht gedreht - bitte prüfen, ob sie läuft. Nichts gespeichert.</value>
   </data>
   <data name="Ipc.Fail.NoTacho" xml:space="preserve">
     <value>Kein Tachosignal - Kalibrierung nicht möglich.</value>
@@ -2246,13 +2318,16 @@
     <value>Drehzahl-Sensor zugeordnet.</value>
   </data>
   <data name="Ipc.Tach.NoResponse" xml:space="preserve">
-    <value>Kein Drehzahlsignal gefunden (Lüfter ohne Tacho).</value>
+    <value>Kein Drehzahlsignal gefunden - vielleicht ist hier kein Lüfter angeschlossen, oder er meldet keine Drehzahl.</value>
   </data>
   <data name="Ipc.Tach.Ambiguous" xml:space="preserve">
     <value>Nicht eindeutig - bitte manuell zuordnen.</value>
   </data>
   <data name="FanAssignRow.TachAuto" xml:space="preserve">
     <value>Automatisch (Hardware)</value>
+  </data>
+  <data name="FanAssignRow.TachAutoTaken" xml:space="preserve">
+    <value>Keiner - {0} ist {1} zugeordnet</value>
   </data>
   <data name="FanAssignRow.TachAutoNamed" xml:space="preserve">
     <value>Automatisch: {0}</value>
@@ -2264,10 +2339,10 @@
     <value>Nicht erkannt: {0}</value>
   </data>
   <data name="FanAssignRow.Coupling" xml:space="preserve">
-    <value>Koppeln … (treibt an, misst Drehzahlen)</value>
+    <value>Sucht den Drehzahl-Sensor …</value>
   </data>
   <data name="MainWindow.CoupleSensorTooltip" xml:space="preserve">
-    <value>Findet automatisch den Drehzahl-Sensor dieses Lüfters: treibt den Lüfter an, drosselt die anderen und ordnet den reagierenden Tacho zu.</value>
+    <value>Sucht den Drehzahl-Sensor dieses Lüfters: LinFan dreht ihn hoch, drosselt die anderen und nimmt den Sensor, der reagiert.</value>
   </data>
   <data name="MainWindow.CancelCouple" xml:space="preserve">
     <value>Koppeln abbrechen</value>
@@ -2279,7 +2354,7 @@
     <value>Drehzahl-Sensor</value>
   </data>
   <data name="MainWindow.TachometerTooltip" xml:space="preserve">
-    <value>Drehzahl-Sensor von Hand wählen. Sensoren, die schon ein anderer Lüfter nutzt, sind gesperrt.</value>
+    <value>Drehzahl-Sensor selbst wählen. Sensoren, die schon ein anderer Lüfter nutzt, sind nicht wählbar.</value>
   </data>
   <data name="MainWindow.TabSettings" xml:space="preserve">
     <value>Einstellungen</value>
@@ -2303,13 +2378,13 @@
     <value>Airflow</value>
   </data>
   <data name="Airflow.Subtitle" xml:space="preserve">
-    <value>Aus den Einbau-Positionen: Druckbilanz im Gehäuse und passende Kurven je Profil. Ändert sich eine Position, rechnet alles sofort neu.</value>
+    <value>Aus den Positionen deiner Lüfter berechnet LinFan, wie die Luft durchs Gehäuse strömt, und schlägt passende Kurven vor. Änderst du eine Position, rechnet alles sofort neu.</value>
   </data>
   <data name="Airflow.CaseTitle" xml:space="preserve">
     <value>Gehäuse</value>
   </data>
   <data name="Airflow.CaseSub" xml:space="preserve">
-    <value>Lüfter anklicken, um die Position zu ändern.</value>
+    <value>Klick auf einen Lüfter, um seine Position zu ändern.</value>
   </data>
   <data name="Airflow.CaseName" xml:space="preserve">
     <value>Gehäuse-Schema mit Lüftern</value>
@@ -2318,10 +2393,13 @@
     <value>Bauteil</value>
   </data>
   <data name="Airflow.FanTooltip" xml:space="preserve">
-    <value>{0} · {1} - klicken, um die Position zu ändern</value>
+    <value>{0} · {1}. Klick, um die Position zu ändern.</value>
   </data>
   <data name="Airflow.FanTooltipReadOnly" xml:space="preserve">
-    <value>{0} · {1} · nicht steuerbar - klicken, um die Position zu ändern</value>
+    <value>{0} · {1} · nicht steuerbar. Klick, um die Position zu ändern.</value>
+  </data>
+  <data name="Airflow.FanTooltipHardwareAuto" xml:space="preserve">
+    <value>{0} · {1} · Hardware-Auto. Klick, um die Position zu ändern.</value>
   </data>
   <data name="Airflow.BalanceTitle" xml:space="preserve">
     <value>Druckbilanz</value>
@@ -2330,7 +2408,7 @@
     <value>nach Drehzahl</value>
   </data>
   <data name="Airflow.BasisRpmTooltip" xml:space="preserve">
-    <value>Summe der kalibrierten Höchstdrehzahl aller Gehäuselüfter - alle sind kalibriert.</value>
+    <value>Alle Gehäuselüfter sind kalibriert. Gezählt wird ihre höchste Drehzahl.</value>
   </data>
   <data name="Airflow.BasisCount" xml:space="preserve">
     <value>nach Anzahl</value>
@@ -2369,43 +2447,46 @@
     <value>Überdruck</value>
   </data>
   <data name="Airflow.VerdictUnknown" xml:space="preserve">
-    <value>Nicht bestimmbar.</value>
+    <value>Noch nicht bestimmbar.</value>
   </data>
   <data name="Airflow.VerdictNotApplicable" xml:space="preserve">
-    <value>Offener Aufbau - ohne Gehäuse gibt es keine Druckbilanz.</value>
+    <value>Offener Aufbau: Ohne Gehäuse gibt es keine Druckbilanz.</value>
   </data>
   <data name="Airflow.VerdictLaptop" xml:space="preserve">
-    <value>Laptop - die Lüfter saugen direkt an und blasen direkt aus; eine Druckbilanz gibt es hier nicht.</value>
+    <value>Laptop: Die Lüfter saugen direkt an und blasen direkt aus. Eine Druckbilanz gibt es hier nicht.</value>
   </data>
   <data name="Airflow.VerdictFanWallOnly" xml:space="preserve">
-    <value>Nur die Lüfterwand - sie bewegt die Luft im Gehäuse; ohne Lüfter vorn oder hinten gibt es keine Druckbilanz.</value>
+    <value>Nur die Lüfterwand: Sie bewegt die Luft im Gehäuse. Ohne Lüfter vorn oder hinten gibt es keine Druckbilanz.</value>
   </data>
   <data name="Airflow.VerdictOnlyExhaust" xml:space="preserve">
-    <value>Nur Auslass - starker Unterdruck, Frischluft kommt nur durch Ritzen.</value>
+    <value>Nur Auslass: starker Unterdruck. Frische Luft kommt nur durch Ritzen herein.</value>
   </data>
   <data name="Airflow.VerdictOnlyIntake" xml:space="preserve">
-    <value>Nur Einlass - starker Überdruck, warme Luft staut sich eher.</value>
+    <value>Nur Einlass: starker Überdruck. Warme Luft staut sich leichter.</value>
   </data>
   <data name="Airflow.VerdictNegative" xml:space="preserve">
-    <value>Unterdruck - zieht Staub durch Ritzen und Laufwerksschächte.</value>
+    <value>Unterdruck: Staub kommt durch Ritzen und Laufwerksschächte herein.</value>
   </data>
   <data name="Airflow.VerdictBalanced" xml:space="preserve">
     <value>Ausgeglichen.</value>
   </data>
   <data name="Airflow.VerdictSlightPositive" xml:space="preserve">
-    <value>Leichter Überdruck - gut gegen Staub.</value>
+    <value>Leichter Überdruck: gut gegen Staub.</value>
   </data>
   <data name="Airflow.VerdictStrongPositive" xml:space="preserve">
-    <value>Starker Überdruck - warme Luft staut sich eher; Auslass etwas erhöhen.</value>
+    <value>Starker Überdruck: Warme Luft staut sich leichter. Lass die Auslass-Lüfter etwas schneller laufen.</value>
   </data>
   <data name="Airflow.HintsName" xml:space="preserve">
     <value>Hinweise</value>
   </data>
   <data name="Airflow.HintNoPosition" xml:space="preserve">
-    <value>„{0}“ hat keine Einbau-Position - bis dahin gilt die Standardkurve.</value>
+    <value>„{0}“ hat noch keine Position. Bis dahin gilt die Standardkurve.</value>
+  </data>
+  <data name="Airflow.HintNotConnectedTurns" xml:space="preserve">
+    <value>„{0}“ dreht sich, ist aber als „Nicht angeschlossen“ markiert. Gib ihm eine Position, damit LinFan ihn im Luftstrom mitzählt.</value>
   </data>
   <data name="Airflow.HintNoPositionReadOnly" xml:space="preserve">
-    <value>„{0}“ hat keine Einbau-Position.</value>
+    <value>„{0}“ hat noch keine Position.</value>
   </data>
   <data name="Airflow.SetPosition" xml:space="preserve">
     <value>Position setzen</value>
@@ -2414,16 +2495,16 @@
     <value>Öffnet „Position wählen“ mit dem Gehäuse-Diagramm.</value>
   </data>
   <data name="Airflow.HintUncalibratedOne" xml:space="preserve">
-    <value>„{0}“ ist nicht kalibriert - die Druckbilanz ist nur nach Anzahl geschätzt.</value>
+    <value>„{0}“ ist nicht kalibriert. Die Druckbilanz ist deshalb nur nach Anzahl geschätzt.</value>
   </data>
   <data name="Airflow.HintUncalibrated" xml:space="preserve">
-    <value>{0} Gehäuselüfter sind nicht kalibriert - die Druckbilanz ist nur nach Anzahl geschätzt.</value>
+    <value>{0} Gehäuselüfter sind nicht kalibriert. Die Druckbilanz ist deshalb nur nach Anzahl geschätzt.</value>
   </data>
   <data name="Airflow.CalibrateFan" xml:space="preserve">
     <value>„{0}“ kalibrieren</value>
   </data>
   <data name="Airflow.CalibrateTooltip" xml:space="preserve">
-    <value>Ermittelt Anlaufpunkt und Drehzahl dieses Lüfters - der Fortschritt steht unter Lüfter › Erweitert.</value>
+    <value>Findet heraus, ab wann der Lüfter anläuft und wie schnell er höchstens dreht. Den Fortschritt siehst du unter Lüfter › Erweitert.</value>
   </data>
   <data name="Airflow.HintNoIntake" xml:space="preserve">
     <value>Kein Einlass-Lüfter. Ist einer falsch herum eingetragen?</value>
@@ -2435,22 +2516,22 @@
     <value>Richtung prüfen</value>
   </data>
   <data name="Airflow.CheckDirectionTooltip" xml:space="preserve">
-    <value>Öffnet „Position wählen“ - dort lässt sich Einlass ⇄ Auslass umschalten.</value>
+    <value>Öffnet „Position wählen“. Dort kannst du Einlass und Auslass tauschen.</value>
   </data>
   <data name="Airflow.HintNoCaseFans" xml:space="preserve">
-    <value>Noch kein Gehäuselüfter mit Position - ohne sie gibt es keine Druckbilanz.</value>
+    <value>Noch hat kein Gehäuselüfter eine Position. Ohne Positionen gibt es keine Druckbilanz.</value>
   </data>
   <data name="Airflow.HintNotInCaseOne" xml:space="preserve">
-    <value>„{0}“ hat eine Position, die es bei „{1}“ nicht gibt - zählt nicht zur Druckbilanz.</value>
+    <value>„{0}“ hat eine Position, die es bei „{1}“ nicht gibt. Er zählt nicht zur Druckbilanz.</value>
   </data>
   <data name="Airflow.HintNotInCase" xml:space="preserve">
-    <value>{0} Lüfter haben eine Position, die es bei „{1}“ nicht gibt - sie zählen nicht zur Druckbilanz.</value>
+    <value>{0} Lüfter haben eine Position, die es bei „{1}“ nicht gibt. Sie zählen nicht zur Druckbilanz.</value>
   </data>
   <data name="Airflow.HintNotInCaseOneOpen" xml:space="preserve">
-    <value>„{0}“ hat eine Position, die es bei „{1}“ nicht gibt - im offenen Aufbau zählen nur Bauteil-Lüfter.</value>
+    <value>„{0}“ hat eine Position, die es bei „{1}“ nicht gibt. Im offenen Aufbau zählen nur Bauteil-Lüfter.</value>
   </data>
   <data name="Airflow.HintNotInCaseOpen" xml:space="preserve">
-    <value>{0} Lüfter haben eine Position, die es bei „{1}“ nicht gibt - im offenen Aufbau zählen nur Bauteil-Lüfter.</value>
+    <value>{0} Lüfter haben eine Position, die es bei „{1}“ nicht gibt. Im offenen Aufbau zählen nur Bauteil-Lüfter.</value>
   </data>
   <data name="Airflow.HintNotInCaseOneLaptop" xml:space="preserve">
     <value>„{0}“ hat eine Position, die es bei „{1}“ nicht gibt.</value>
@@ -2462,7 +2543,7 @@
     <value>Öffnet „Position wählen“ mit dem Schema für „{0}“.</value>
   </data>
   <data name="Airflow.HintMixedSide" xml:space="preserve">
-    <value>{0}: {1} × Einlass und {2} × Auslass auf derselben Seite - ein Teil der Frischluft wird direkt wieder abgesaugt. Die Druckbilanz zählt jeden Lüfter nach seiner Richtung.</value>
+    <value>{0}: {1} × Einlass und {2} × Auslass auf derselben Seite. Ein Teil der frischen Luft wird gleich wieder abgesaugt. Die Druckbilanz zählt jeden Lüfter nach seiner Richtung.</value>
   </data>
   <data name="Airflow.HintAgainstFlowOne" xml:space="preserve">
     <value>„{0}“ bläst gegen die übliche Server-Richtung (vorn → hinten). Stimmt die Einbaurichtung?</value>
@@ -2516,7 +2597,7 @@
     <value>Im Editor öffnen</value>
   </data>
   <data name="Airflow.Emptied" xml:space="preserve">
-    <value>Danach ohne Lüfter (bleiben im Profil): {0}.</value>
+    <value>Diese Kurven haben danach keine Lüfter mehr, bleiben aber im Profil: {0}.</value>
   </data>
   <data name="Airflow.EmptiedCurve" xml:space="preserve">
     <value>„{0}“</value>
@@ -2525,7 +2606,7 @@
     <value>In „{0}“ übernehmen</value>
   </data>
   <data name="Airflow.ApplyTooltip" xml:space="preserve">
-    <value>Schreibt die angehakten Änderungen in „{0}“ - danach speichern.</value>
+    <value>Übernimmt die angehakten Änderungen in „{0}“. Danach noch speichern.</value>
   </data>
   <data name="Airflow.NothingPicked" xml:space="preserve">
     <value>Nichts angehakt.</value>
@@ -2540,28 +2621,28 @@
     <value>Als neues Profil anlegen</value>
   </data>
   <data name="Airflow.CreateTooltip" xml:space="preserve">
-    <value>Kopie des Profils mit den angehakten Änderungen - das Original bleibt unverändert.</value>
+    <value>Legt eine Kopie des Profils mit den angehakten Änderungen an. Das Original bleibt, wie es ist.</value>
   </data>
   <data name="Airflow.NewProfileName" xml:space="preserve">
     <value>{0} · Airflow</value>
   </data>
   <data name="Airflow.NotRunning" xml:space="preserve">
-    <value>„{0}“ läuft gerade nicht - wirkt erst nach dem Profilwechsel. </value>
+    <value>„{0}“ läuft gerade nicht. Alles wirkt erst nach dem Wechsel. </value>
   </data>
   <data name="Airflow.SaveToApply" xml:space="preserve">
-    <value>Landet im Editor; erst Speichern wendet es an.</value>
+    <value>Die Änderungen landen im Editor und gelten erst, wenn du speicherst.</value>
   </data>
   <data name="Airflow.Applied" xml:space="preserve">
-    <value>Airflow-Vorschlag in „{0}“ übernommen - jetzt speichern.</value>
+    <value>Airflow-Vorschlag in „{0}“ übernommen. Jetzt noch speichern.</value>
   </data>
   <data name="Airflow.Created" xml:space="preserve">
-    <value>Profil „{0}“ angelegt - jetzt speichern.</value>
+    <value>Profil „{0}“ angelegt. Jetzt noch speichern.</value>
   </data>
   <data name="Airflow.RolesTitle" xml:space="preserve">
     <value>Rollen-Kurven</value>
   </data>
   <data name="Airflow.RolesSub" xml:space="preserve">
-    <value>Jede Position bekommt eine Rolle. Fehlt die Kurve im Profil, legt der Vorschlag sie aus der Vorlage an.</value>
+    <value>Jede Position hat eine Rolle mit eigener Kurve. Fehlt die Kurve im Profil, legt der Vorschlag sie aus der Vorlage an.</value>
   </data>
   <data name="Airflow.RoleCpu" xml:space="preserve">
     <value>CPU / Radiator</value>
@@ -2591,7 +2672,7 @@
     <value>Standard</value>
   </data>
   <data name="Airflow.RoleDefaultWho" xml:space="preserve">
-    <value>Lüfter ohne Position oder „Sonstige“</value>
+    <value>Mainboard, Lüfter ohne Position oder „Sonstige“</value>
   </data>
   <data name="Airflow.CurveExists" xml:space="preserve">
     <value>vorhanden</value>
@@ -2605,14 +2686,38 @@
   <data name="Airflow.CurveOffTooltip" xml:space="preserve">
     <value>Das Profil hat diese Kurve, sie ist aber ausgeschaltet - ihre Lüfter laufen auf Hardware-Auto, bis du sie im Kurven-Editor einschaltest.</value>
   </data>
+  <data name="Airflow.SourcesAvg" xml:space="preserve">
+    <value>Mittelwert aus {0}</value>
+  </data>
+  <data name="Airflow.SourcesMax" xml:space="preserve">
+    <value>Höchster von {0}</value>
+  </data>
+  <data name="Airflow.AggregationLabel" xml:space="preserve">
+    <value>Bei mehreren Sensoren zählt</value>
+  </data>
+  <data name="Airflow.AggregationChangeTitle" xml:space="preserve">
+    <value>{0} · {1} Sensoren</value>
+  </data>
+  <data name="AirflowAggregation.Automatic" xml:space="preserve">
+    <value>Automatisch</value>
+  </data>
+  <data name="AirflowAggregation.Maximum" xml:space="preserve">
+    <value>Maximum</value>
+  </data>
+  <data name="AirflowAggregation.AutomaticHint" xml:space="preserve">
+    <value>CPU- und GPU-Kurven mitteln ihre Sensoren (Tctl und Hot-Spot liegen dauerhaft höher), Gehäuse-Kurven folgen dem heißesten.</value>
+  </data>
+  <data name="AirflowAggregation.MaximumHint" xml:space="preserve">
+    <value>Jede Rollen-Kurve folgt ihrem heißesten Sensor - sicherer, aber lauter.</value>
+  </data>
+  <data name="AirflowAggregation.AutomaticSummary" xml:space="preserve">
+    <value>Komponenten mitteln ihre Sensoren, das Gehäuse folgt dem heißesten.</value>
+  </data>
+  <data name="AirflowAggregation.MaximumSummary" xml:space="preserve">
+    <value>Sicherer: der heißeste Sensor zählt.</value>
+  </data>
   <data name="Airflow.NoSensor" xml:space="preserve">
     <value>kein Sensor</value>
-  </data>
-  <data name="Airflow.SensorsAvg" xml:space="preserve">
-    <value>{0} Sensoren · Mittelwert</value>
-  </data>
-  <data name="Airflow.SensorsMax" xml:space="preserve">
-    <value>{0} Sensoren · Maximum</value>
   </data>
   <data name="Airflow.NoFan" xml:space="preserve">
     <value>kein Lüfter</value>
@@ -2620,8 +2725,8 @@
   <data name="Settings.SectionAppearance" xml:space="preserve">
     <value>Darstellung</value>
   </data>
-  <data name="Settings.SectionBackground" xml:space="preserve">
-    <value>Start &amp; Hintergrund</value>
+  <data name="Settings.SectionProgram" xml:space="preserve">
+    <value>Programm</value>
   </data>
   <data name="Settings.SectionBackup" xml:space="preserve">
     <value>Sicherung &amp; Einrichtung</value>
@@ -2630,7 +2735,7 @@
     <value>Einrichtungsassistent</value>
   </data>
   <data name="Settings.AppearanceDesc" xml:space="preserve">
-    <value>Farbschema, Akzentfarbe und Sprache der Oberfläche.</value>
+    <value>Farben, Akzentfarbe und Sprache von LinFan.</value>
   </data>
   <data name="Theme.System" xml:space="preserve">
     <value>System</value>
@@ -2656,11 +2761,38 @@
   <data name="Theme.TerminalHint" xml:space="preserve">
     <value>Phosphor-Grün, Monospace, eckig</value>
   </data>
+  <data name="Theme.TerminalTintedHint" xml:space="preserve">
+    <value>Phosphor in deiner Akzentfarbe, eckig</value>
+  </data>
   <data name="Theme.HighContrast" xml:space="preserve">
     <value>Hoher Kontrast</value>
   </data>
   <data name="Theme.HighContrastHint" xml:space="preserve">
     <value>Schwarz/Weiß, kräftige Ränder</value>
+  </data>
+  <data name="Theme.Blueprint" xml:space="preserve">
+    <value>Bauplan</value>
+  </data>
+  <data name="Theme.BlueprintHint" xml:space="preserve">
+    <value>Helle Linien auf Blau, Eck-Marken</value>
+  </data>
+  <data name="Theme.BlueprintTintedHint" xml:space="preserve">
+    <value>Helle Linien auf deiner Akzentfarbe</value>
+  </data>
+  <data name="Theme.Brutal" xml:space="preserve">
+    <value>Brutal</value>
+  </data>
+  <data name="Theme.BrutalHint" xml:space="preserve">
+    <value>Dunkel, harte Kanten und Schatten</value>
+  </data>
+  <data name="Theme.Cockpit" xml:space="preserve">
+    <value>Cockpit</value>
+  </data>
+  <data name="Theme.CockpitHint" xml:space="preserve">
+    <value>Sci-Fi: Navy, angeschrägte Ecken</value>
+  </data>
+  <data name="Theme.CockpitTintedHint" xml:space="preserve">
+    <value>Sci-Fi in deiner Akzentfarbe, angeschrägt</value>
   </data>
   <data name="Settings.ThemeGroupName" xml:space="preserve">
     <value>Farbschema</value>
@@ -2669,7 +2801,7 @@
     <value>Akzentfarbe</value>
   </data>
   <data name="Settings.AccentHint" xml:space="preserve">
-    <value>Für Knöpfe, Schalter, Auswahl und Kurven. Jedes Theme bekommt davon eine lesbare Variante - helle Themes etwas dunkler, dunkle etwas heller.</value>
+    <value>Für Knöpfe, Schalter, Auswahl und Kurven. LinFan passt sie je Theme so an, dass alles gut lesbar bleibt.</value>
   </data>
   <data name="Accent.Standard" xml:space="preserve">
     <value>Standard</value>
@@ -2702,7 +2834,7 @@
     <value>{0} - im Theme „{1}“ {2}</value>
   </data>
   <data name="Accent.CustomTooltip" xml:space="preserve">
-    <value>Eigene Farbe als Hex-Wert</value>
+    <value>Eigene Farbe: Farbwähler oder Hex-Wert</value>
   </data>
   <data name="Accent.Hex" xml:space="preserve">
     <value>Hex</value>
@@ -2723,16 +2855,19 @@
     <value>für Lesbarkeit angepasst</value>
   </data>
   <data name="Accent.AdjustedTooltip" xml:space="preserve">
-    <value>Die gewählte Farbe wäre auf diesem Theme zu kontrastarm - LinFan hellt sie auf bzw. dunkelt sie ab.</value>
+    <value>Die Farbe wäre in diesem Theme schlecht lesbar. LinFan hellt sie deshalb etwas auf oder dunkelt sie ab.</value>
+  </data>
+  <data name="Accent.TintNote" xml:space="preserve">
+    <value>Im Theme „{0}“ färbt die Akzentfarbe auch Hintergrund, Schrift und Rahmen.</value>
   </data>
   <data name="Accent.ClashWarning" xml:space="preserve">
-    <value>Liegt nah an Warn- und Auslass-Orange - Hinweise und Auslass-Flächen heben sich schwächer ab.</value>
+    <value>Diese Farbe ähnelt dem Orange von Warnungen und Auslass. Hinweise fallen dann weniger auf.</value>
   </data>
   <data name="Accent.ClashDanger" xml:space="preserve">
-    <value>Liegt nah am Fehler-Rot - kritische Hinweise heben sich schwächer ab.</value>
+    <value>Diese Farbe ähnelt dem Rot von Fehlern. Kritische Hinweise fallen dann weniger auf.</value>
   </data>
   <data name="Accent.ClashSuccess" xml:space="preserve">
-    <value>Liegt nah am Erfolgs-Grün - „OK“-Markierungen heben sich schwächer ab.</value>
+    <value>Diese Farbe ähnelt dem Grün für „OK“. Erfolgsmeldungen fallen dann weniger auf.</value>
   </data>
   <data name="Accent.PreviewSelected" xml:space="preserve">
     <value>Ausgewählt</value>
@@ -2740,8 +2875,20 @@
   <data name="Accent.PreviewLink" xml:space="preserve">
     <value>Kurve öffnen ›</value>
   </data>
+  <data name="ColorPicker.FieldName" xml:space="preserve">
+    <value>Sättigung {0} %, Helligkeit {1} %</value>
+  </data>
+  <data name="ColorPicker.HueName" xml:space="preserve">
+    <value>Farbton {0}°</value>
+  </data>
+  <data name="ColorPicker.FieldHint" xml:space="preserve">
+    <value>Sättigung (←/→) und Helligkeit (↑/↓)</value>
+  </data>
+  <data name="ColorPicker.HueHint" xml:space="preserve">
+    <value>Farbton (Pfeiltasten, Pos1/Ende)</value>
+  </data>
   <data name="Settings.LanguageHint" xml:space="preserve">
-    <value>„System“ folgt der Sprache des Betriebssystems.</value>
+    <value>„System“ übernimmt die Sprache deines Betriebssystems.</value>
   </data>
   <data name="Settings.LanguageChipName" xml:space="preserve">
     <value>Sprache: {0}</value>
@@ -2749,23 +2896,32 @@
   <data name="Settings.LanguageSystemDetail" xml:space="preserve">
     <value>Betriebssystem · {0}</value>
   </data>
-  <data name="Settings.BackgroundDesc" xml:space="preserve">
-    <value>Verhalten beim Schließen des Fensters und beim Start.</value>
+  <data name="Settings.ProgramDesc" xml:space="preserve">
+    <value>Start, Sicherheit und Updates.</value>
+  </data>
+  <data name="Settings.SectionDiagnostics" xml:space="preserve">
+    <value>Diagnose</value>
+  </data>
+  <data name="Settings.DiagnosticsDesc" xml:space="preserve">
+    <value>Was Dienst und Fenster protokollieren und wo LinFan seine Dateien ablegt - für die Fehlersuche und Fehlerberichte.</value>
   </data>
   <data name="Settings.BackupDesc" xml:space="preserve">
-    <value>Konfiguration sichern, Einrichtung wiederholen oder alles zurücksetzen.</value>
+    <value>Sichere deine Einstellungen, starte die Einrichtung neu oder setz alles zurück.</value>
   </data>
   <data name="Settings.ActionsOffline" xml:space="preserve">
-    <value>Gesperrt, solange der Hintergrunddienst nicht erreichbar ist.</value>
+    <value>Geht wieder, sobald der Hintergrunddienst erreichbar ist.</value>
+  </data>
+  <data name="Settings.ActionsUnreadable" xml:space="preserve">
+    <value>Gesperrt, solange diese App die Daten des Hintergrunddienstes nicht lesen kann.</value>
   </data>
   <data name="Settings.BackupTitle" xml:space="preserve">
     <value>Backup</value>
   </data>
   <data name="Settings.BackupRowDesc" xml:space="preserve">
-    <value>Sensoren, Lüfter, Profile, Kurven und Kalibrierungen sowie Theme und Sprache in einer Datei. Importieren ersetzt die aktuelle Konfiguration.</value>
+    <value>Speichert Sensoren, Lüfter, Profile, Kurven, Kalibrierungen, Theme und Sprache in einer Datei. Beim Importieren ersetzt sie deine aktuellen Einstellungen.</value>
   </data>
   <data name="Settings.OnboardingDesc" xml:space="preserve">
-    <value>Kalibrierung, Geräte und Profilwahl noch einmal Schritt für Schritt. Namen, Gruppen und Kalibrierungen bleiben erhalten; Profile und Kurven ersetzt der Assistent durch neue.</value>
+    <value>Geht Kalibrierung, Geräte und Profilwahl noch einmal Schritt für Schritt mit dir durch. Namen, Gruppen und Kalibrierungen bleiben. Deine Profile und Kurven ersetzt der Assistent durch neue.</value>
   </data>
   <data name="Settings.Export" xml:space="preserve">
     <value>Backup exportieren…</value>
@@ -2783,7 +2939,7 @@
     <value>Importieren …</value>
   </data>
   <data name="Settings.ImportTooltip" xml:space="preserve">
-    <value>Einstellungen aus einer Backup-Datei wiederherstellen - ersetzt die aktuelle Konfiguration.</value>
+    <value>Stellt deine Einstellungen aus einer Backup-Datei wieder her und ersetzt die aktuellen.</value>
   </data>
   <data name="Settings.ImportConfirmTitle" xml:space="preserve">
     <value>Backup importieren?</value>
@@ -2809,13 +2965,13 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>Vor dem Zurücksetzen alles in eine Datei sichern.</value>
   </data>
   <data name="Settings.ResetDesc" xml:space="preserve">
-    <value>Löscht alle Namen, Gruppen, Profile, Kurven und Kalibrierungen. Lässt sich nicht rückgängig machen - vorher ein Backup exportieren.</value>
+    <value>Löscht alle Namen, Gruppen, Profile, Kurven und Kalibrierungen. Das lässt sich nicht rückgängig machen, exportiere vorher am besten ein Backup.</value>
   </data>
   <data name="Settings.ResetConfirmTitle" xml:space="preserve">
     <value>Konfiguration zurücksetzen?</value>
   </data>
   <data name="Settings.ResetConfirmMessage" xml:space="preserve">
-    <value>Löscht alle Namen, Gruppen, Profile, Kurven und Kalibrierungen und stellt den Werkszustand her. Kann nicht rückgängig gemacht werden.</value>
+    <value>LinFan löscht alle Namen, Gruppen, Profile, Kurven und Kalibrierungen und startet wie neu. Das lässt sich nicht rückgängig machen.</value>
   </data>
   <data name="Settings.ResetConfirm" xml:space="preserve">
     <value>Zurücksetzen</value>
@@ -2853,6 +3009,27 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   <data name="Settings.ImportNotConfirmed" xml:space="preserve">
     <value>Der Hintergrunddienst hat den Import nicht bestätigt - seine Konfiguration ist womöglich unverändert. Prüfe sie und das Log des Dienstes.</value>
   </data>
+  <data name="Settings.BackupImportedCorrected" xml:space="preserve">
+    <value>Backup importiert - der Hintergrunddienst hat Einträge korrigiert, die er so nicht übernehmen konnte ({0}). Sein Log nennt sie.</value>
+  </data>
+  <data name="Settings.ImportRejectedLimits" xml:space="preserve">
+    <value>Der Hintergrunddienst hat das Backup abgelehnt: es überschreitet seine Grenzen. Seine Konfiguration ist unverändert.</value>
+  </data>
+  <data name="Settings.ImportFailedService" xml:space="preserve">
+    <value>Der Hintergrunddienst konnte das Backup nicht übernehmen oder speichern - seine Konfiguration ist unverändert. Details im Log des Dienstes.</value>
+  </data>
+  <data name="Settings.ConfigSuperseded" xml:space="preserve">
+    <value>Ein anderer Import oder Reset kam an, bevor der Hintergrunddienst diesen übernommen hatte, und hat ihn ersetzt - prüfe seine Konfiguration.</value>
+  </data>
+  <data name="Settings.Resetting" xml:space="preserve">
+    <value>Wird zurückgesetzt … warte auf die Bestätigung des Dienstes.</value>
+  </data>
+  <data name="Settings.ResetNotConfirmed" xml:space="preserve">
+    <value>Der Hintergrunddienst hat den Reset nicht bestätigt - seine Konfiguration ist womöglich unverändert. Prüfe sie und das Log des Dienstes.</value>
+  </data>
+  <data name="Settings.ResetFailedService" xml:space="preserve">
+    <value>Der Hintergrunddienst konnte den Reset nicht speichern - seine Konfiguration ist unverändert. Details im Log des Dienstes.</value>
+  </data>
   <data name="Settings.ConfigReset" xml:space="preserve">
     <value>Auf Werkszustand zurückgesetzt.</value>
   </data>
@@ -2872,7 +3049,7 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>Beim Start auf Updates prüfen</value>
   </data>
   <data name="Settings.CheckForUpdatesTooltip" xml:space="preserve">
-    <value>Fragt bei jedem Start bei GitHub nach einer neueren Version.</value>
+    <value>Prüft bei jedem Start auf GitHub, ob es eine neue Version gibt.</value>
   </data>
   <data name="Settings.OpenRepository" xml:space="preserve">
     <value>LinFan auf GitHub</value>
@@ -2901,41 +3078,11 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   <data name="CurveEditorCtrl.AirflowCurveDefault" xml:space="preserve">
     <value>Airflow · Standard</value>
   </data>
-  <data name="CurveEditorCtrl.AirflowReasonHardwareAuto" xml:space="preserve">
-    <value>Bleibt auf Hardware-Auto (keine Software-Kurve).</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowReasonNoPosition" xml:space="preserve">
-    <value>Keine Position angegeben - neutrale Standardkurve; für besseren Vorschlag Position setzen.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowReasonLocationCurve" xml:space="preserve">
-    <value>{0} → Kurve: {1}</value>
-  </data>
   <data name="CurveEditorCtrl.AirflowHintNoSensors" xml:space="preserve">
-    <value>Keine Sensoren konfiguriert - Quell-Sensor der vorgeschlagenen Kurven bitte manuell wählen.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintCountEstimate" xml:space="preserve">
-    <value>Ohne vollständige Kalibrierung nur nach Lüfter-Anzahl geschätzt (kein Drehzahl-Proxy).</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNoIntake" xml:space="preserve">
-    <value>Kein Einlasslüfter erkannt - Frischluftzufuhr prüfen.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNoExhaust" xml:space="preserve">
-    <value>Kein Auslasslüfter erkannt - Wärmeabfuhr prüfen.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNegativePressure" xml:space="preserve">
-    <value>Unterdruck: mehr Auslass als Einlass - mehr Einlass erwägen oder Auslass drosseln (zieht sonst Staub durch Ritzen).</value>
+    <value>Keine Sensoren eingerichtet. Wähl den Quell-Sensor der vorgeschlagenen Kurven selbst.</value>
   </data>
   <data name="CurveEditorCtrl.AirflowHintNoCpuSensor" xml:space="preserve">
-    <value>Kein CPU-Sensor per Name erkannt - Quelle der CPU-Kurve bitte prüfen.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNotInCase" xml:space="preserve">
-    <value>Ein Lüfter hat eine Position, die es beim gewählten Gehäuse-Typ nicht gibt - er zählt nicht zur Druckbilanz.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintMixedSide" xml:space="preserve">
-    <value>Einlass und Auslass auf derselben Seite - ein Teil der Frischluft wird direkt wieder abgesaugt.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintAgainstFlow" xml:space="preserve">
-    <value>Ein Lüfter bläst gegen die übliche Server-Richtung (vorn → hinten).</value>
+    <value>Keinen CPU-Sensor am Namen erkannt. Prüf die Quelle der CPU-Kurve.</value>
   </data>
   <data name="Overview.HintHardwareReplacedFansOne" xml:space="preserve">
     <value>„{0}“ wurde gegen ein anderes Gerät getauscht - Anlaufpunkt ungeprüft, neu kalibrieren empfohlen.</value>
@@ -2958,17 +3105,50 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   <data name="Overview.ActionReview" xml:space="preserve">
     <value>Ansehen …</value>
   </data>
+  <data name="Overview.HintSensorDriver" xml:space="preserve">
+    <value>LinFan sieht die Lüfter und Temperaturen deines Mainboards noch nicht - ihr Treiber ist nicht geladen.</value>
+  </data>
+  <data name="Overview.HintPawnIo" xml:space="preserve">
+    <value>LinFan sieht die Lüfter und Temperaturen deines Mainboards nicht - der Treiber PawnIO fehlt oder ist veraltet.</value>
+  </data>
+  <data name="Overview.ActionToSensorDriver" xml:space="preserve">
+    <value>Einrichten …</value>
+  </data>
   <data name="Overview.HintCalibrationSlower" xml:space="preserve">
     <value>{0} dreht deutlich langsamer, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.</value>
   </data>
   <data name="Overview.HintCalibrationFaster" xml:space="preserve">
-    <value>{0} dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.</value>
+    <value>{0} dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht, oder reagiert er nicht mehr auf die Einstellung (Stecker prüfen)? Neu kalibrieren empfohlen.</value>
   </data>
   <data name="Overview.HintCalibrationOtherSensor" xml:space="preserve">
     <value>{0}: Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.</value>
   </data>
   <data name="Overview.HintCalibrationStalls" xml:space="preserve">
     <value>{0} dreht bei {1} % kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.</value>
+  </data>
+  <data name="Overview.HintCalibrationStalledBefore" xml:space="preserve">
+    <value>{0} ist zuvor bei einer Einstellung stehen geblieben, bei der er laut Kalibrierung drehen sollte - neu kalibrieren empfohlen.</value>
+  </data>
+  <data name="Overview.HintSilentRestartFailed" xml:space="preserve">
+    <value>{0} ist nach dem Anhalten nicht wieder angelaufen, deshalb hat LinFan ihn auf volle Drehzahl gesetzt, bis er dreht. Bis du ihn neu kalibrierst, hält er bei 0 % nicht mehr an - nach einem Neustart des Computers versucht LinFan es erneut. Lüfter und Kabel prüfen, dann neu kalibrieren.</value>
+  </data>
+  <data name="Overview.HintCalibrationOutdatedOne" xml:space="preserve">
+    <value>Neu: Lüfter können bei 0 % ganz anhalten. Ob 1 deiner Lüfter das kann, prüft eine neue Kalibrierung. Bis dahin läuft alles wie bisher.</value>
+  </data>
+  <data name="Overview.HintCalibrationOutdated" xml:space="preserve">
+    <value>Neu: Lüfter können bei 0 % ganz anhalten. Ob {0} deiner Lüfter das können, prüft eine neue Kalibrierung. Bis dahin läuft alles wie bisher.</value>
+  </data>
+  <data name="Overview.HintDismissTooltip" xml:space="preserve">
+    <value>Unter Einstellungen › Diagnose lässt er sich wieder anzeigen.</value>
+  </data>
+  <data name="Overview.HintDismiss" xml:space="preserve">
+    <value>Nicht mehr anzeigen</value>
+  </data>
+  <data name="Overview.CalibrationHintHidden" xml:space="preserve">
+    <value>Der Hinweis zur neuen Kalibrierung ist ausgeblendet.</value>
+  </data>
+  <data name="Overview.CalibrationHintShowAgain" xml:space="preserve">
+    <value>Wieder anzeigen</value>
   </data>
   <data name="HardwareDialog.WindowTitle" xml:space="preserve">
     <value>Geänderte Hardware</value>
@@ -3080,5 +3260,923 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   </data>
   <data name="HardwareDialog.DiscardsUnsaved" xml:space="preserve">
     <value>Deine ungespeicherten Änderungen werden dabei verworfen.</value>
+  </data>
+  <data name="Overview.HintFailSafePumpStopped" xml:space="preserve">
+    <value>Pumpe steht - alle Lüfter laufen auf voller Drehzahl, bis sie wieder dreht.</value>
+  </data>
+  <data name="Overview.HintFailSafePumpStoppedDryRun" xml:space="preserve">
+    <value>Eine Pumpe steht - im Dry-Run meldet der Fail-Safe das nur und schreibt nichts.</value>
+  </data>
+  <data name="Overview.HintPumpUnwatched" xml:space="preserve">
+    <value>Pumpe „{0}“ wird nicht überwacht - Drehzahl-Sensor fest zuordnen.</value>
+  </data>
+  <data name="Overview.ActionToFan" xml:space="preserve">
+    <value>Zum Lüfter</value>
+  </data>
+  <data name="Overview.PumpBadge" xml:space="preserve">
+    <value>Pumpe</value>
+  </data>
+  <data name="Overview.PumpBadgeTooltip" xml:space="preserve">
+    <value>Wasserpumpe: nie unter 30 %, nie an Hardware-Auto zurückgegeben.</value>
+  </data>
+  <data name="Overview.ControlFailSafePumpTooltip" xml:space="preserve">
+    <value>Eine Pumpe steht: der Fail-Safe fährt jeden Lüfter auf volle Drehzahl, bis sie wieder dreht.</value>
+  </data>
+  <data name="FanAssignRow.DeviceTitle" xml:space="preserve">
+    <value>Angeschlossen</value>
+  </data>
+  <data name="FanAssignRow.DeviceChoice" xml:space="preserve">
+    <value>Gerät an diesem Kanal</value>
+  </data>
+  <data name="FanAssignRow.DeviceFan" xml:space="preserve">
+    <value>Lüfter</value>
+  </data>
+  <data name="FanAssignRow.DevicePump" xml:space="preserve">
+    <value>Wasserpumpe</value>
+  </data>
+  <data name="FanAssignRow.DeviceFanDesc" xml:space="preserve">
+    <value>Hängt hier statt eines Lüfters eine Wasserpumpe, stell das um. LinFan lässt sie dann nie unter 30 % laufen und hält sie nie an.</value>
+  </data>
+  <data name="FanAssignRow.DevicePumpDesc" xml:space="preserve">
+    <value>Wasserpumpe: nie unter 30 %, immer von LinFan gesteuert. Bleibt sie stehen, drehen alle Lüfter auf volle Leistung - dafür oben ihren Drehzahl-Sensor wählen.</value>
+  </data>
+  <data name="FanAssignRow.PowerRangePumpDesc" xml:space="preserve">
+    <value>Die Kurve fährt die Pumpe nie langsamer als Min und nie schneller als Max. Min bleibt mindestens 30 %.</value>
+  </data>
+  <data name="FanAssignRow.PumpUnwatched" xml:space="preserve">
+    <value>Pumpe wird nicht überwacht - Drehzahl-Sensor fest zuordnen. Bis dahin schützt sie nur die 30-%-Untergrenze.</value>
+  </data>
+  <data name="FanAssignRow.PumpPinTach" xml:space="preserve">
+    <value>„{0}“ ({1}) als Drehzahl-Sensor fest zuordnen</value>
+  </data>
+  <data name="Overview.HintPumpLatched" xml:space="preserve">
+    <value>Pumpe „{0}“ ist stehen geblieben und läuft seitdem auf 100 %. Prüf ihren Anschluss. Mit „Bestätigen“ kehrt sie zu ihrer Kurve zurück.</value>
+  </data>
+  <data name="Overview.HintPumpLatchedDryRun" xml:space="preserve">
+    <value>Pumpe „{0}“ ist stehen geblieben. Im Dry-Run hält LinFan sie nicht auf 100 %, es meldet das nur. „Bestätigen“ beendet die Meldung.</value>
+  </data>
+  <data name="Overview.ActionAcknowledge" xml:space="preserve">
+    <value>Bestätigen</value>
+  </data>
+  <data name="Overview.ControlFailSafeLatchedTooltip" xml:space="preserve">
+    <value>Diese Pumpe ist stehen geblieben. Sie läuft auf voller Drehzahl, bis du es in der Übersicht bestätigst.</value>
+  </data>
+  <data name="HardwareDialog.PumpWarningOne" xml:space="preserve">
+    <value>Pumpe „{0}“ verliert ohne ihren Eintrag den Pumpen-Schutz: Sie geht an Hardware-Auto, und dessen Kurve kann sie anhalten. Richtest du sie neu ein, markier sie wieder als Pumpe.</value>
+  </data>
+  <data name="HardwareDialog.PumpWarning" xml:space="preserve">
+    <value>{0} Pumpen verlieren ohne ihre Einträge den Pumpen-Schutz: Sie gehen an Hardware-Auto, und dessen Kurve kann sie anhalten. Richtest du sie neu ein, markier sie wieder als Pumpen.</value>
+  </data>
+  <data name="Onboarding.AirflowFanTooltip" xml:space="preserve">
+    <value>„{0}“, {1}. Ein Klick führt zurück zu den Lüftern.</value>
+  </data>
+  <data name="Onboarding.AirflowIntro" xml:space="preserve">
+    <value>So strömt die Luft nach deinen Angaben. Jede Position bekommt eine Rolle mit eigener Kurve, das Profil bestimmt, wie leise oder kräftig sie laufen.</value>
+  </data>
+  <data name="Onboarding.AirflowIntroNoPositions" xml:space="preserve">
+    <value>Noch hat kein Lüfter eine Position. Dann richten sich alle Lüfter nach einem Sensor.</value>
+  </data>
+  <data name="Onboarding.AirflowTitle" xml:space="preserve">
+    <value>Airflow &amp; Profil</value>
+  </data>
+  <data name="Onboarding.CalibrateTooltip" xml:space="preserve">
+    <value>Misst nacheinander jeden Lüfter, den LinFan steuert: ab wann er anläuft und wie schnell er höchstens dreht.</value>
+  </data>
+  <data name="Onboarding.CaseHint" xml:space="preserve">
+    <value>Lüfter rechts wählen, Stelle anklicken</value>
+  </data>
+  <data name="Onboarding.CaseTitle" xml:space="preserve">
+    <value>Gehäuse</value>
+  </data>
+  <data name="Onboarding.ControlLabel" xml:space="preserve">
+    <value>Von LinFan steuern</value>
+  </data>
+  <data name="Onboarding.PumpLabel" xml:space="preserve">
+    <value>Das ist eine Wasserpumpe</value>
+  </data>
+  <data name="Onboarding.PumpName" xml:space="preserve">
+    <value>{0} ist eine Wasserpumpe</value>
+  </data>
+  <data name="Onboarding.PumpTooltip" xml:space="preserve">
+    <value>Einschalten, wenn hier statt eines Lüfters die Pumpe einer Wasserkühlung hängt (z. B. AIO: CPU-Kühler mit Schläuchen zu einem Radiator). Ohne Wasserkühlung aus lassen. Der Anschluss heißt am Kabel oder im Mainboard-Handbuch oft PUMP oder AIO_PUMP. Gilt sofort, schon vor jeder Kalibrierung: LinFan übernimmt die Pumpe, lässt sie nie unter 30 % laufen und hält sie nie an. Steht die Pumpe nicht in der Liste oder hat sie keinen Schalter, steuert LinFan sie nicht - dann ist nichts zu tun.</value>
+  </data>
+  <data name="Onboarding.BlockedPumpPending" xml:space="preserve">
+    <value>Einen Moment - LinFan übernimmt gerade die Pumpe. Bis dahin warten Kalibrieren und Identifizieren, damit die Pumpe nie angehalten wird.</value>
+  </data>
+  <data name="Onboarding.PumpSaveFailed" xml:space="preserve">
+    <value>Die Wasserpumpen-Markierung ließ sich nicht speichern, darum bleibt das Kalibrieren gesperrt. Schalte „Das ist eine Wasserpumpe“ aus und wieder ein, um es erneut zu versuchen.</value>
+  </data>
+  <data name="Onboarding.PumpSwitchCalibrating" xml:space="preserve">
+    <value>Gesperrt, solange die Kalibrierung läuft. Ist das die Pumpe? Oben auf „Abbrechen“ klicken, „Das ist eine Wasserpumpe“ einschalten und neu kalibrieren.</value>
+  </data>
+  <data name="Onboarding.PumpSwitchSaving" xml:space="preserve">
+    <value>Einen Moment - LinFan speichert die Änderung.</value>
+  </data>
+  <data name="Onboarding.DoneTileCalibrated" xml:space="preserve">
+    <value>Lüfter kalibriert</value>
+  </data>
+  <data name="Onboarding.DoneTileCase" xml:space="preserve">
+    <value>Gehäuse</value>
+  </data>
+  <data name="Onboarding.DoneTilePlaced" xml:space="preserve">
+    <value>Lüfter mit Position</value>
+  </data>
+  <data name="Onboarding.DoneTileProfile" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="Onboarding.DoneTileTooltip" xml:space="preserve">
+    <value>Zurück zu diesem Schritt.</value>
+  </data>
+  <data name="Onboarding.FanListName" xml:space="preserve">
+    <value>Lüfter</value>
+  </data>
+  <data name="Onboarding.FanNameField" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Onboarding.FanNameFieldName" xml:space="preserve">
+    <value>Name des ausgewählten Lüfters oder der Pumpe</value>
+  </data>
+  <data name="Onboarding.FansTitle" xml:space="preserve">
+    <value>Lüfter einrichten</value>
+  </data>
+  <data name="Onboarding.HintBackTooltip" xml:space="preserve">
+    <value>Zurück zu den Lüftern, mit diesem Lüfter ausgewählt.</value>
+  </data>
+  <data name="Onboarding.HintCalibrateTooltip" xml:space="preserve">
+    <value>Zurück zu den Lüftern und die Kalibrierung starten.</value>
+  </data>
+  <data name="Onboarding.HintDirectionTooltip" xml:space="preserve">
+    <value>Zurück zu den Lüftern. Dort schaltest du Einlass und Auslass um.</value>
+  </data>
+  <data name="Onboarding.HintInCaseTooltip" xml:space="preserve">
+    <value>Zurück zu den Lüftern, mit dem Schema für „{0}“.</value>
+  </data>
+  <data name="Onboarding.NextCurves" xml:space="preserve">
+    <value>Kurven anpassen. Das Profil wechselst du oben rechts.</value>
+  </data>
+  <data name="Onboarding.NextCurvesTitle" xml:space="preserve">
+    <value>Profile &amp; Kurven</value>
+  </data>
+  <data name="Onboarding.NextOverview" xml:space="preserve">
+    <value>Temperaturen, Drehzahlen und die laufenden Kurven auf einen Blick.</value>
+  </data>
+  <data name="Onboarding.NextOverviewTitle" xml:space="preserve">
+    <value>Übersicht</value>
+  </data>
+  <data name="Onboarding.NextSensors" xml:space="preserve">
+    <value>Ohne Messwert sind sie schon ausgeblendet. Gruppieren kannst du sie unter Einstellungen › Sensoren.</value>
+  </data>
+  <data name="Onboarding.NextSensorsTitle" xml:space="preserve">
+    <value>Sensoren</value>
+  </data>
+  <data name="Onboarding.NextSettings" xml:space="preserve">
+    <value>Namen, Positionen, Airflow und Akzentfarbe. Hier startest du den Assistenten auch neu.</value>
+  </data>
+  <data name="Onboarding.NextSettingsTitle" xml:space="preserve">
+    <value>Einstellungen</value>
+  </data>
+  <data name="Onboarding.NextTitle" xml:space="preserve">
+    <value>So geht es weiter</value>
+  </data>
+  <data name="Onboarding.PositionChip" xml:space="preserve">
+    <value>Position</value>
+  </data>
+  <data name="Onboarding.PositionChipTooltip" xml:space="preserve">
+    <value>Einbau-Position aus der Liste wählen.</value>
+  </data>
+  <data name="Onboarding.PositionsHint" xml:space="preserve">
+    <value>Mit Positionen bekommt jede Rolle ihre eigene Kurve, und LinFan zeigt die Druckbilanz.</value>
+  </data>
+  <data name="Onboarding.ProfileRolesHint" xml:space="preserve">
+    <value>Alle drei Profile entstehen so. Wechseln kannst du später oben rechts.</value>
+  </data>
+  <data name="Onboarding.Quoted" xml:space="preserve">
+    <value>„{0}“</value>
+  </data>
+  <data name="Onboarding.RecalibrateButton" xml:space="preserve">
+    <value>Neu kalibrieren</value>
+  </data>
+  <data name="Onboarding.SchemaName" xml:space="preserve">
+    <value>Einbau-Position von „{0}“</value>
+  </data>
+  <data name="Onboarding.StepGoTo" xml:space="preserve">
+    <value>Zu „{0}“</value>
+  </data>
+  <data name="Onboarding.StepLockedCalibrating" xml:space="preserve">
+    <value>Gesperrt, solange die Kalibrierung läuft.</value>
+  </data>
+  <data name="Onboarding.StepLockedDone" xml:space="preserve">
+    <value>Erst mit „Fertigstellen“.</value>
+  </data>
+  <data name="Onboarding.StepsName" xml:space="preserve">
+    <value>Fortschritt der Einrichtung</value>
+  </data>
+  <data name="Onboarding.StopCalibration" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="Onboarding.ThemeHint" xml:space="preserve">
+    <value>Akzentfarbe und Sprache unter Einstellungen › Darstellung</value>
+  </data>
+  <data name="Onboarding.ThemeTitle" xml:space="preserve">
+    <value>Wie soll LinFan aussehen?</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationDoneNoStart" xml:space="preserve">
+    <value>„{0}“ ist gemessen, ohne sicheren Anlaufpunkt.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedText" xml:space="preserve">
+    <value>Anlaufpunkt und Drehzahl sind gemessen.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitle" xml:space="preserve">
+    <value>Kalibrierung fertig: {0} von {1} Lüftern</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationHere" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Er bleibt kurz stehen und läuft dann hoch. Laut Auswahl sitzt er hier: {1}. Stimmt das nicht, klick die richtige Stelle.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationHerePump" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Die Pumpe startet mit voller Leistung und wird dann schrittweise langsamer - stehen bleibt sie dabei nie. Laut Auswahl sitzt sie hier: {1}. Stimmt das nicht, klick die richtige Stelle.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleText" xml:space="preserve">
+    <value>Misst die Lüfter nacheinander. Dabei siehst du, welcher wo sitzt.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationPumpFirst" xml:space="preserve">
+    <value>Wasserkühlung? Wähle zuerst in der Lüfterliste die Pumpe und schalte „Das ist eine Wasserpumpe“ ein - sonst hält die Kalibrierung sie wie einen Lüfter kurz an.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleTitle" xml:space="preserve">
+    <value>Kalibrierung (empfohlen)</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitle" xml:space="preserve">
+    <value>Kalibrierung: Lüfter {0} von {1}</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedText" xml:space="preserve">
+    <value>Kalibriert sind {0} von {1} Lüftern. Den Rest kannst du später unter Einstellungen › Lüfter kalibrieren.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTitle" xml:space="preserve">
+    <value>Kalibrierung abgebrochen</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationUnclearText" xml:space="preserve">
+    <value>Ohne eindeutigen Tacho nicht kalibriert: {0}. Den Tacho ordnest du später unter Einstellungen › Lüfter zu.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationWhere" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Er bleibt kurz stehen und läuft dann hoch. Wo sitzt er? Klick die Stelle im Gehäuse.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationWherePump" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Die Pumpe startet mit voller Leistung und wird dann schrittweise langsamer - stehen bleibt sie dabei nie. Wo sitzt sie? Klick die Stelle im Gehäuse.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationPickToPlace" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Er bleibt kurz stehen und läuft dann hoch. Um ihn zu platzieren, wähl ihn in der Liste aus.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationPickToPlacePump" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Die Pumpe startet mit voller Leistung und wird dann schrittweise langsamer - stehen bleibt sie dabei nie. Um sie zu platzieren, wähl sie in der Liste aus.</value>
+  </data>
+  <data name="OnboardingCtrl.CouplingPhase" xml:space="preserve">
+    <value>Tacho koppeln, {0}</value>
+  </data>
+  <data name="OnboardingCtrl.DoneLeadAirflow" xml:space="preserve">
+    <value>LinFan regelt deine Lüfter ab jetzt mit dem Profil „{0}“, eine Kurve je Rolle.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneLeadSensor" xml:space="preserve">
+    <value>LinFan regelt deine Lüfter ab jetzt mit dem Profil „{0}“ nach „{1}“.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneLeftAlone" xml:space="preserve">
+    <value>Hardware-Auto regelt: {0}. Das änderst du unter Einstellungen › Lüfter.</value>
+  </data>
+  <data name="OnboardingCtrl.StepAirflow" xml:space="preserve">
+    <value>Airflow &amp; Profil</value>
+  </data>
+  <data name="OnboardingCtrl.StepFans" xml:space="preserve">
+    <value>Lüfter</value>
+  </data>
+  <data name="OnboardingFanRow.ReadOnly" xml:space="preserve">
+    <value>nur Anzeige</value>
+  </data>
+  <data name="OnboardingFanRow.Uncalibrated" xml:space="preserve">
+    <value>nicht kalibriert</value>
+  </data>
+  <data name="OnboardingFanRow.Waiting" xml:space="preserve">
+    <value>wartet</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFailedText" xml:space="preserve">
+    <value>Die Messung schlug fehl bei {0}. Kalibrieren kannst du später unter Einstellungen › Lüfter.</value>
+  </data>
+  <data name="Program.AutostartTitle" xml:space="preserve">
+    <value>Mit dem System starten</value>
+  </data>
+  <data name="Program.AutostartDesc" xml:space="preserve">
+    <value>LinFan öffnet sich nach der Anmeldung. Deine Lüfter regelt der Dienst auch ohne das Fenster, ab dem Systemstart.</value>
+  </data>
+  <data name="Program.AutostartMinimized" xml:space="preserve">
+    <value>Nur im Benachrichtigungsfeld starten</value>
+  </data>
+  <data name="Program.AutostartMinimizedTooltip" xml:space="preserve">
+    <value>LinFan startet ohne Fenster, nur mit dem Symbol im Benachrichtigungsfeld.</value>
+  </data>
+  <data name="Program.AutostartHowLinux" xml:space="preserve">
+    <value>Legt einen Eintrag in ~/.config/autostart an.</value>
+  </data>
+  <data name="Program.AutostartHowWindows" xml:space="preserve">
+    <value>Legt einen Autostart-Eintrag für dein Benutzerkonto an.</value>
+  </data>
+  <data name="Program.AutostartFailed" xml:space="preserve">
+    <value>Der Autostart-Eintrag ließ sich nicht ändern.</value>
+  </data>
+  <data name="Program.TrayTitle" xml:space="preserve">
+    <value>Beim Schließen im Hintergrund bleiben</value>
+  </data>
+  <data name="Program.TrayDesc" xml:space="preserve">
+    <value>Schließt du das Fenster, bleibt LinFan im Benachrichtigungsfeld und meldet dir Warnungen. Ist das aus, schließt du LinFan ganz. Deine Lüfter laufen so oder so weiter.</value>
+  </data>
+  <data name="Program.LimitTitle" xml:space="preserve">
+    <value>Fail-Safe ab</value>
+  </data>
+  <data name="Program.LimitDesc" xml:space="preserve">
+    <value>Wird ein Sensor so heiß, übernimmt die Hardware alle Lüfter (Hardware-Auto), bis es wieder kühler ist. Pumpen laufen dann auf voller Drehzahl. Das schützt dich auch, wenn das Fenster geschlossen ist.</value>
+  </data>
+  <data name="Program.LimitSliderName" xml:space="preserve">
+    <value>Fail-Safe-Temperatur in °C</value>
+  </data>
+  <data name="FailSafe.SuggestionKnown" xml:space="preserve">
+    <value>Vorschlag für „{0}“: {1} °C, {2} °C über ihrer Drosselgrenze ({3} °C). Bis dahin bremst sich die CPU selbst. Die Grenze gilt für jeden Sensor, auch Grafikkarte und SSD.</value>
+  </data>
+  <data name="FailSafe.SuggestionUnknownCpu" xml:space="preserve">
+    <value>Für „{0}“ ist keine Drosselgrenze bekannt. Vorschlag ist der Standard von {1} °C.</value>
+  </data>
+  <data name="FailSafe.SuggestionNoCpu" xml:space="preserve">
+    <value>CPU nicht erkannt. Vorschlag ist der Standard von {0} °C.</value>
+  </data>
+  <data name="FailSafe.WarnBelowThrottle" xml:space="preserve">
+    <value>Nicht über der Drosselgrenze der CPU ({0} °C). Unter Last läuft sie regelmäßig dort - der Fail-Safe kann dann bei normaler Arbeit auslösen.</value>
+  </data>
+  <data name="Program.LimitSuggested" xml:space="preserve">
+    <value>Vorschlag ({0} °C)</value>
+  </data>
+  <data name="Program.LimitSuggestedTooltip" xml:space="preserve">
+    <value>Zurück auf den Vorschlag für deine CPU.</value>
+  </data>
+  <data name="Onboarding.FailSafeChipSuggested" xml:space="preserve">
+    <value>Vorschlag</value>
+  </data>
+  <data name="Onboarding.FailSafeChipManual" xml:space="preserve">
+    <value>von Hand</value>
+  </data>
+  <data name="OnboardingCtrl.FailSafeSendFailed" xml:space="preserve">
+    <value>Die Einrichtung ist gespeichert, die Fail-Safe-Grenze nicht. Du änderst sie unter Einstellungen › Programm.</value>
+  </data>
+  <data name="Onboarding.FailSafeChange" xml:space="preserve">
+    <value>„Fertigstellen“ setzt die Grenze von {0} °C auf {1} °C.</value>
+  </data>
+  <data name="Program.LimitLockedOffline" xml:space="preserve">
+    <value>Der Dienst ist nicht erreichbar.</value>
+  </data>
+  <data name="Program.LimitLockedDryRun" xml:space="preserve">
+    <value>Im Dry-Run regelt der Dienst keine Lüfter.</value>
+  </data>
+  <data name="Program.LimitLockedOldService" xml:space="preserve">
+    <value>Der Dienst ist älter als dieses Fenster und kennt die Einstellung noch nicht.</value>
+  </data>
+  <data name="Program.LimitHottest" xml:space="preserve">
+    <value>Gerade am wärmsten: „{0}“ mit {1} °C. Bis zum Fail-Safe fehlen noch {2} °C.</value>
+  </data>
+  <data name="Program.LimitHottestOver" xml:space="preserve">
+    <value>Gerade am wärmsten: „{0}“ mit {1} °C.</value>
+  </data>
+  <data name="Program.LimitWarnActive" xml:space="preserve">
+    <value>Der Fail-Safe ist gerade aktiv. Die Hardware regelt deine Lüfter, bis es wieder kühler ist.</value>
+  </data>
+  <data name="Program.LimitWarnNarrow" xml:space="preserve">
+    <value>Nur noch {0} °C bis zur Grenze. Schon bei normaler Last kann der Fail-Safe auslösen.</value>
+  </data>
+  <data name="Program.LimitWarnBelowTemplates" xml:space="preserve">
+    <value>So früh greift der Fail-Safe, bevor die Kurven aus den Vorlagen 100 % erreichen (bei {0} °C). Er übernimmt dann, obwohl deine Lüfter noch Luft nach oben haben.</value>
+  </data>
+  <data name="Program.UpdateDownload" xml:space="preserve">
+    <value>Herunterladen …</value>
+  </data>
+  <data name="Program.UpdateDownloadTooltip" xml:space="preserve">
+    <value>Öffnet die Release-Seite auf GitHub.</value>
+  </data>
+  <data name="Settings.UpdateChecking" xml:space="preserve">
+    <value>LinFan sucht auf GitHub nach Updates …</value>
+  </data>
+  <data name="Settings.UpdateNewer" xml:space="preserve">
+    <value>Version {0} ist da. Deine Einstellungen bleiben beim Update erhalten.</value>
+  </data>
+  <data name="Settings.UpdateUpToDate" xml:space="preserve">
+    <value>Du bist auf dem neuesten Stand. Zuletzt geprüft um {0}.</value>
+  </data>
+  <data name="Settings.UpdateFailed" xml:space="preserve">
+    <value>GitHub war um {0} nicht erreichbar. Versuch es später noch einmal.</value>
+  </data>
+  <data name="Settings.UpdateNotChecked" xml:space="preserve">
+    <value>Noch nicht nach Updates gesucht.</value>
+  </data>
+  <data name="Settings.UpdateCheckingButton" xml:space="preserve">
+    <value>Prüft …</value>
+  </data>
+  <data name="Settings.UpdateCheckNow" xml:space="preserve">
+    <value>Jetzt prüfen</value>
+  </data>
+  <data name="Settings.DevBuildTooltip" xml:space="preserve">
+    <value>Ein Entwicklungs-Build. Nenne in einem Fehlerbericht die ganze Version.</value>
+  </data>
+  <data name="Program.PathsTitle" xml:space="preserve">
+    <value>Speicherorte</value>
+  </data>
+  <data name="Program.PathsNote" xml:space="preserve">
+    <value>Hier liegen Programm, Einstellungen und Protokolle.</value>
+  </data>
+  <data name="Program.PathsNoteLinux" xml:space="preserve">
+    <value>Hier liegen Programm, Einstellungen und Protokolle. Der Dienst schreibt außerdem ins System-Journal; kopieren gibt dir den Befehl, um es anzusehen.</value>
+  </data>
+  <data name="Program.PathProgram" xml:space="preserve">
+    <value>Programm</value>
+  </data>
+  <data name="Program.PathSettings" xml:space="preserve">
+    <value>Einstellungen</value>
+  </data>
+  <data name="Program.PathServiceConfig" xml:space="preserve">
+    <value>Dienst-Konfiguration</value>
+  </data>
+  <data name="Program.PathGuiLog" xml:space="preserve">
+    <value>Protokoll (Fenster)</value>
+  </data>
+  <data name="Program.PathServiceLog" xml:space="preserve">
+    <value>Protokoll (Dienst)</value>
+  </data>
+  <data name="Program.PathJournal" xml:space="preserve">
+    <value>System-Journal (Dienst)</value>
+  </data>
+  <data name="Program.CopyPath" xml:space="preserve">
+    <value>Pfad kopieren</value>
+  </data>
+  <data name="Program.CopyCommand" xml:space="preserve">
+    <value>Befehl kopieren</value>
+  </data>
+  <data name="Program.Copied" xml:space="preserve">
+    <value>Kopiert</value>
+  </data>
+  <data name="Program.CopyName" xml:space="preserve">
+    <value>{0} kopieren</value>
+  </data>
+  <data name="Program.OpenName" xml:space="preserve">
+    <value>{0} im Dateimanager öffnen</value>
+  </data>
+  <data name="Program.OpenTooltip" xml:space="preserve">
+    <value>Im Dateimanager öffnen.</value>
+  </data>
+  <data name="Program.LimitWarnBelowNow" xml:space="preserve">
+    <value>Die Grenze liegt unter der aktuellen Temperatur. Der Fail-Safe greift sofort und übergibt alle Lüfter an die Hardware.</value>
+  </data>
+  <data name="Program.Log" xml:space="preserve">
+    <value>Protokoll</value>
+  </data>
+  <data name="Program.LogLive" xml:space="preserve">
+    <value>live</value>
+  </data>
+  <data name="Program.LogDesc" xml:space="preserve">
+    <value>Was Dienst und Fenster gerade melden. Kopieren und die Diagnose ersetzen Benutzer- und Rechnernamen.</value>
+  </data>
+  <data name="Program.LogFilterAll" xml:space="preserve">
+    <value>Alle</value>
+  </data>
+  <data name="Program.LogFilterWarnings" xml:space="preserve">
+    <value>Warnungen · {0}</value>
+  </data>
+  <data name="Program.LogFilterErrors" xml:space="preserve">
+    <value>Fehler · {0}</value>
+  </data>
+  <data name="Program.LogFilter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Program.LogEmpty" xml:space="preserve">
+    <value>Noch keine Einträge.</value>
+  </data>
+  <data name="Program.LogEmptyWarnings" xml:space="preserve">
+    <value>Keine Warnungen.</value>
+  </data>
+  <data name="Program.LogEmptyErrors" xml:space="preserve">
+    <value>Keine Fehler.</value>
+  </data>
+  <data name="Program.LogFromService" xml:space="preserve">
+    <value>Dienst</value>
+  </data>
+  <data name="Program.LogFromWindow" xml:space="preserve">
+    <value>Fenster</value>
+  </data>
+  <data name="Program.LogOffline" xml:space="preserve">
+    <value>Der Dienst ist nicht erreichbar. Zu sehen ist sein letzter Stand.</value>
+  </data>
+  <data name="Program.LogOldService" xml:space="preserve">
+    <value>Der Dienst ist älter als dieses Fenster und sendet sein Protokoll noch nicht. Zu sehen sind nur die Einträge des Fensters.</value>
+  </data>
+  <data name="Program.LogVerbose" xml:space="preserve">
+    <value>Ausführlich protokollieren</value>
+  </data>
+  <data name="Program.LogVerboseDesc" xml:space="preserve">
+    <value>Zeichnet {0} Minuten lang zusätzlich jeden Regelschritt auf. Nur hier zu sehen, nicht in den Protokolldateien.</value>
+  </data>
+  <data name="Program.LogTrace" xml:space="preserve">
+    <value>Plausibilitäts-Trace (Entwicklungs-Build)</value>
+  </data>
+  <data name="Program.LogTraceDesc" xml:space="preserve">
+    <value>Schreibt die Drehzahl jedes Lüfters gegen seine Kalibrierung in plausibility.log neben dem Dienst-Protokoll - für Langzeittests. Bleibt über Neustarts an.</value>
+  </data>
+  <data name="Program.LogVerboseUntil" xml:space="preserve">
+    <value>An bis {0} Uhr, danach wieder normal.</value>
+  </data>
+  <data name="Program.LogCopy" xml:space="preserve">
+    <value>Kopieren</value>
+  </data>
+  <data name="Program.LogCopied" xml:space="preserve">
+    <value>Kopiert</value>
+  </data>
+  <data name="Program.LogCopyTooltip" xml:space="preserve">
+    <value>Kopiert die gefilterten Einträge.</value>
+  </data>
+  <data name="Program.SaveDiagnosis" xml:space="preserve">
+    <value>Diagnose speichern …</value>
+  </data>
+  <data name="Program.SaveDiagnosisTooltip" xml:space="preserve">
+    <value>Speichert Protokolle, Versionen, den aktuellen Zustand und die Konfiguration als ZIP für einen Fehlerbericht.</value>
+  </data>
+  <data name="Program.DiagnosisSaved" xml:space="preserve">
+    <value>Diagnose gespeichert.</value>
+  </data>
+  <data name="Program.DiagnosisFailed" xml:space="preserve">
+    <value>Die Diagnose ließ sich nicht speichern.</value>
+  </data>
+  <data name="Program.DiagnosisCollecting" xml:space="preserve">
+    <value>Diagnose wird gesammelt …</value>
+  </data>
+  <data name="Log.Connected" xml:space="preserve">
+    <value>Mit dem Dienst verbunden.</value>
+  </data>
+  <data name="Log.Unreachable" xml:space="preserve">
+    <value>Keine Verbindung zum Dienst.</value>
+  </data>
+  <data name="Log.AccessDenied" xml:space="preserve">
+    <value>Zugriff auf den Dienst verweigert (Gruppe „linfan“ fehlt).</value>
+  </data>
+  <data name="Log.CommandSent" xml:space="preserve">
+    <value>Gesendet: {0}</value>
+  </data>
+  <data name="Onboarding.WelcomeStepsLaptop" xml:space="preserve">
+    <value>Drei Schritte: Lüfter, Profil, Fertig.</value>
+  </data>
+  <data name="Onboarding.DeviceTitle" xml:space="preserve">
+    <value>Was für ein Gerät?</value>
+  </data>
+  <data name="Onboarding.DeviceHint" xml:space="preserve">
+    <value>Davon hängt ab, welche Einbau-Positionen es gibt. Ändern kannst du das später unter Einstellungen › Airflow.</value>
+  </data>
+  <data name="Onboarding.CaseTypeChange" xml:space="preserve">
+    <value>Ändern</value>
+  </data>
+  <data name="Onboarding.CaseTypeChangeTooltip" xml:space="preserve">
+    <value>Zurück zur Willkommensseite, dort wählst du den Gerätetyp.</value>
+  </data>
+  <data name="Onboarding.CoolsLabel" xml:space="preserve">
+    <value>Kühlt</value>
+  </data>
+  <data name="Onboarding.CoolsCpu" xml:space="preserve">
+    <value>CPU</value>
+  </data>
+  <data name="Onboarding.CoolsGpu" xml:space="preserve">
+    <value>GPU</value>
+  </data>
+  <data name="Onboarding.CoolsBoth" xml:space="preserve">
+    <value>Beides</value>
+  </data>
+  <data name="Onboarding.CoolsName" xml:space="preserve">
+    <value>Was der Lüfter kühlt</value>
+  </data>
+  <data name="Onboarding.ProfileStepTitle" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="Onboarding.ProfileIntroLaptop" xml:space="preserve">
+    <value>Jeder Lüfter bekommt eine Kurve nach dem, was er kühlt. Das Profil bestimmt, wie leise oder kräftig sie laufen.</value>
+  </data>
+  <data name="OnboardingCtrl.StepProfile" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleTextSingle" xml:space="preserve">
+    <value>Misst, ab wann der Lüfter anläuft und wie schnell er höchstens dreht.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleTextLaptop" xml:space="preserve">
+    <value>Misst die Lüfter nacheinander. Dabei hörst du, welcher welcher ist.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationMeasuring" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Er bleibt kurz stehen und läuft dann hoch.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationMeasuringPump" xml:space="preserve">
+    <value>„{0}“ wird gerade gemessen: Die Pumpe startet mit voller Leistung und wird dann schrittweise langsamer - stehen bleibt sie dabei nie.</value>
+  </data>
+  <data name="Onboarding.CalibrateFanButton" xml:space="preserve">
+    <value>Kalibrieren</value>
+  </data>
+  <data name="Onboarding.RecalibrateFanButton" xml:space="preserve">
+    <value>Neu kalibrieren</value>
+  </data>
+  <data name="Onboarding.CalibrateFanTooltip" xml:space="preserve">
+    <value>Misst nur diesen Lüfter: ab wann er anläuft und wie schnell er höchstens dreht.</value>
+  </data>
+  <data name="FanDiagram.LaptopBoth" xml:space="preserve">
+    <value>CPU &amp; GPU</value>
+  </data>
+  <data name="Airflow.RoleCpuLaptop" xml:space="preserve">
+    <value>CPU</value>
+  </data>
+  <data name="Airflow.RoleBothWhoLaptop" xml:space="preserve">
+    <value>Lüfter, die CPU und GPU kühlen</value>
+  </data>
+  <data name="Onboarding.CalibrateFanLeftAlone" xml:space="preserve">
+    <value>LinFan steuert diesen Lüfter nicht. Schalte „Von LinFan steuern“ ein, um ihn zu kalibrieren.</value>
+  </data>
+  <data name="SensorDriver.Title" xml:space="preserve">
+    <value>Lüfter und Temperaturen des Mainboards fehlen</value>
+  </data>
+  <data name="SensorDriver.NotLoadedText" xml:space="preserve">
+    <value>Der Treiber für den Sensorchip des Mainboards ist nicht geladen, deshalb sieht LinFan weder dessen Lüfteranschlüsse noch dessen Temperaturen. Linux lädt diesen Treiber nicht von selbst. LinFan kann den passenden finden und ihn bei jedem Start laden - dafür fragt das System nach deinem Passwort. Am Lauf der Lüfter ändert das nichts. Du kannst das auch überspringen; LinFan steuert dann nur die Lüfter, die es schon sieht.</value>
+  </data>
+  <data name="SensorDriver.NotInstalledText" xml:space="preserve">
+    <value>Um den Sensorchip des Mainboards und den Prozessor zu lesen, braucht LinFan den kostenlosen Treiber PawnIO - er ist nicht installiert oder veraltet. Bis dahin sieht LinFan weder die Lüfter des Mainboards noch die Prozessortemperatur; die Lüfter folgen weiter den BIOS-Einstellungen. Installiere oder aktualisiere PawnIO von pawnio.eu und starte danach den Computer neu - erst dann findet LinFan es. Du kannst das auch überspringen; LinFan steuert dann nur die Lüfter, die es schon sieht.</value>
+  </data>
+  <data name="SensorDriver.RestartAssistant" xml:space="preserve">
+    <value>Nach dem Neustart LinFan öffnen und unter Einstellungen › Sicherung &amp; Einrichtung den Assistenten neu starten - dann kann er auch die Lüfter des Mainboards einrichten.</value>
+  </data>
+  <data name="SensorDriver.WithoutChipText" xml:space="preserve">
+    <value>Ein Treiber für den Sensorchip des Mainboards ist geladen, aber die Firmware des Mainboards behält den Chip für sich. LinFan sieht deshalb weder die Lüfter noch die Temperaturen des Mainboards; sie folgen weiter den BIOS-Einstellungen.</value>
+  </data>
+  <data name="SensorDriver.WithoutChipRisk" xml:space="preserve">
+    <value>Für Fachleute gibt es eine Umgehung, aber dann nutzen Firmware und Treiber den Chip gleichzeitig: Messwerte können falsch sein, Lüfter können sich fehlerhaft verhalten. LinFan nutzt sie bewusst nicht.</value>
+  </data>
+  <data name="SensorDriver.UnknownText" xml:space="preserve">
+    <value>Der Dienst meldet, dass die Sensoren des Mainboards fehlen - aus einem Grund, den diese LinFan-Version nicht kennt. Ein Update von LinFan kann ihn erklären.</value>
+  </data>
+  <data name="SensorDriver.Load" xml:space="preserve">
+    <value>Treiber laden</value>
+  </data>
+  <data name="SensorDriver.LoadTooltip" xml:space="preserve">
+    <value>Probiert die Sensortreiber durch, die Linux mitbringt, und behält den, der zu deinem Mainboard passt.</value>
+  </data>
+  <data name="SensorDriver.OpenPawnIo" xml:space="preserve">
+    <value>PawnIO herunterladen …</value>
+  </data>
+  <data name="SensorDriver.OpenPawnIoTooltip" xml:space="preserve">
+    <value>Öffnet die Website von PawnIO (pawnio.eu) im Browser.</value>
+  </data>
+  <data name="SensorDriver.ManualCommand" xml:space="preserve">
+    <value>Im Terminal ausführen:</value>
+  </data>
+  <data name="SensorDriver.Running" xml:space="preserve">
+    <value>Treiber wird geladen … Falls gefragt, gib dein Passwort im Systemdialog ein (er kann hinter diesem Fenster aufgehen).</value>
+  </data>
+  <data name="SensorDriver.ResultLoaded" xml:space="preserve">
+    <value>Treiber geladen; er wird ab jetzt bei jedem Start geladen. Lüfter und Temperaturen des Mainboards erscheinen in wenigen Sekunden.</value>
+  </data>
+  <data name="SensorDriver.ResultNoChip" xml:space="preserve">
+    <value>LinFan hat keinen passenden Treiber für dieses Mainboard gefunden. Manche neueren Boards brauchen einen Treiber, der separat installiert werden muss - die Details nennen ihn für Fachleute. Bis dahin steuert LinFan nur die Lüfter, die es schon sieht (etwa die der Grafikkarte); die Mainboard-Lüfter folgen weiter den BIOS-Einstellungen.</value>
+  </data>
+  <data name="SensorDriver.ResultConflict" xml:space="preserve">
+    <value>Der Sensorchip wurde gefunden, aber die Firmware des Mainboards behält ihn für sich. LinFan lässt das so: Teilen sich beide den Chip, können Messwerte falsch sein und Lüfter unregelmäßig laufen. Die Mainboard-Lüfter folgen weiter den BIOS-Einstellungen.</value>
+  </data>
+  <data name="SensorDriver.ResultDismissed" xml:space="preserve">
+    <value>Abgebrochen - nichts wurde geändert.</value>
+  </data>
+  <data name="SensorDriver.ResultAuthFailed" xml:space="preserve">
+    <value>Das Passwort wurde nicht angenommen, oder dieses Konto darf keine Systemänderungen vornehmen. Versuch es erneut oder frag, wer diesen Rechner verwaltet.</value>
+  </data>
+  <data name="SensorDriver.ResultNotStarted" xml:space="preserve">
+    <value>LinFan konnte nicht nach dem Passwort fragen. Führe stattdessen den Befehl unten im Terminal aus.</value>
+  </data>
+  <data name="SensorDriver.ResultFailed" xml:space="preserve">
+    <value>Der Treiber ließ sich nicht laden. Die Details helfen, wenn du das Problem meldest.</value>
+  </data>
+  <data name="SensorDriver.DriverTooltip" xml:space="preserve">
+    <value>Treiber: {0}</value>
+  </data>
+  <data name="SensorDriver.WithoutChipRiskTooltip" xml:space="preserve">
+    <value>Die Option ignore_resource_conflict=1 des Kernelmoduls</value>
+  </data>
+  <data name="SensorDriver.ExitCode" xml:space="preserve">
+    <value>Exit-Code {0}</value>
+  </data>
+  <data name="SensorDriver.Retry" xml:space="preserve">
+    <value>Erneut versuchen</value>
+  </data>
+  <data name="SensorDriver.Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="SensorDriver.TerminalInstead" xml:space="preserve">
+    <value>Lieber im Terminal</value>
+  </data>
+  <data name="SensorDriver.Found" xml:space="preserve">
+    <value>Mainboard-Lüfter gefunden - sie erscheinen im nächsten Schritt.</value>
+  </data>
+  <data name="SensorDriver.Dismiss" xml:space="preserve">
+    <value>Nicht mehr anzeigen</value>
+  </data>
+  <data name="SensorDriver.DismissTooltip" xml:space="preserve">
+    <value>Blendet diesen Hinweis aus. Unter Einstellungen › Diagnose kannst du ihn wieder anzeigen. Tritt ein anderes Problem auf, erscheint er erneut.</value>
+  </data>
+  <data name="SensorDriver.Hidden" xml:space="preserve">
+    <value>Der Hinweis „Lüfter und Temperaturen des Mainboards fehlen“ ist ausgeblendet.</value>
+  </data>
+  <data name="SensorDriver.ShowAgain" xml:space="preserve">
+    <value>Wieder anzeigen</value>
+  </data>
+  <data name="SensorDriver.HiddenToast" xml:space="preserve">
+    <value>Hinweis ausgeblendet - unter Einstellungen › Diagnose lässt er sich wieder anzeigen.</value>
+  </data>
+  <data name="FanAssignRow.BelowStartMayStop" xml:space="preserve">
+    <value>Min liegt unter dem Anlaufpunkt ({0} %). Dort kann der Lüfter ungewollt stehen bleiben.</value>
+  </data>
+  <data name="SilentStop.Label" xml:space="preserve">
+    <value>Bei 0 % anhalten</value>
+  </data>
+  <data name="SilentStop.Tooltip" xml:space="preserve">
+    <value>Ist es kühl genug, dass die Kurve 0 % vorgibt, hält der Lüfter ganz an - leiser geht es nicht. Steigt die Kurve wieder, läuft er mit einem kurzen Anstoß an.</value>
+  </data>
+  <data name="SilentStop.SwitchName" xml:space="preserve">
+    <value>{0}: bei 0 % anhalten</value>
+  </data>
+  <data name="SilentStop.Inactive" xml:space="preserve">
+    <value>Gerade nicht aktiv: {0}</value>
+  </data>
+  <data name="SilentStop.ReasonPump" xml:space="preserve">
+    <value>Eine Pumpe muss immer laufen.</value>
+  </data>
+  <data name="SilentStop.ReasonUncalibrated" xml:space="preserve">
+    <value>Erst kalibrieren - dabei prüft LinFan, ob der Lüfter sicher anhalten und wieder anlaufen kann.</value>
+  </data>
+  <data name="SilentStop.ReasonOutdated" xml:space="preserve">
+    <value>Mit einer älteren LinFan-Version kalibriert. Einmal neu kalibrieren - erst dann weiß LinFan, ob der Lüfter sicher anhalten und wieder anlaufen kann.</value>
+  </data>
+  <data name="SilentStop.ReasonNeverStood" xml:space="preserve">
+    <value>Bei der Kalibrierung hat dieser Lüfter bei 0 % nicht ganz angehalten - viele Lüfter drehen immer ein wenig weiter. Er läuft darum mit seiner Mindestleistung weiter.</value>
+  </data>
+  <data name="SilentStop.ReasonNoSpeed" xml:space="preserve">
+    <value>LinFan liest für diesen Lüfter keine Drehzahl - ohne sie lässt sich nicht prüfen, ob er wieder anläuft. Er läuft darum mit seiner Mindestleistung weiter.</value>
+  </data>
+  <data name="SilentStop.ReasonOtherSensor" xml:space="preserve">
+    <value>Die Drehzahl kommt jetzt von einem anderen Sensor als bei der Kalibrierung. Bitte neu kalibrieren.</value>
+  </data>
+  <data name="SilentStop.ReasonGeneric" xml:space="preserve">
+    <value>Für diesen Lüfter gerade nicht möglich. Neu kalibrieren hilft oft.</value>
+  </data>
+  <data name="SilentStop.FloorNote" xml:space="preserve">
+    <value>Bei 0 % hält er an, sonst läuft er mit mindestens {0} % - so viel braucht er, um sicher anzulaufen.</value>
+  </data>
+  <data name="SilentStop.AllowAction" xml:space="preserve">
+    <value>Stattdessen bei 0 % anhalten</value>
+  </data>
+  <data name="SilentStop.OutdatedChip" xml:space="preserve">
+    <value>Neu kalibrieren</value>
+  </data>
+  <data name="SilentStop.Section" xml:space="preserve">
+    <value>Bei 0 % anhalten</value>
+  </data>
+  <data name="SilentStop.SectionSome" xml:space="preserve">
+    <value>Bei 0 % anhalten · {0} von {1}</value>
+  </data>
+  <data name="SilentStop.SectionName" xml:space="preserve">
+    <value>{0}: Lüfter bei 0 % anhalten</value>
+  </data>
+  <data name="SilentStop.SectionTooltip" xml:space="preserve">
+    <value>Schaltet „Bei 0 % anhalten“ für alle Lüfter hier ein oder aus, die sicher anhalten und wieder anlaufen können.</value>
+  </data>
+  <data name="SilentStop.ChangeChip" xml:space="preserve">
+    <value>darf bei 0 % anhalten</value>
+  </data>
+  <data name="SilentStop.ChangeChipTooltip" xml:space="preserve">
+    <value>Übernehmen schaltet für diesen Lüfter auch „Bei 0 % anhalten“ ein: Wo die Kurve auf 0 % steht, hält er an.</value>
+  </data>
+  <data name="SilentStop.ReasonNoStart" xml:space="preserve">
+    <value>Bei der Kalibrierung lief der Lüfter nie sicher an. LinFan kann ihn darum nicht anhalten lassen - bitte neu kalibrieren.</value>
+  </data>
+  <data name="SilentStop.FloorOnlyNote" xml:space="preserve">
+    <value>Er läuft mit mindestens {0} % - so viel braucht er, um sicher anzulaufen.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneSilentStop" xml:space="preserve">
+    <value>Im Profil „{0}“ halten Gehäuselüfter an, wenn es kühl ist - das ist gewollt. Das änderst du unter Einstellungen › Lüfter.</value>
+  </data>
+  <data name="FanSections.CalibrateAll" xml:space="preserve">
+    <value>Alle kalibrieren</value>
+  </data>
+  <data name="FanSections.CalibrateAllTooltip" xml:space="preserve">
+    <value>Misst alle von LinFan gesteuerten Lüfter nacheinander, damit LinFan den Drehzahlbereich jedes Lüfters kennt.</value>
+  </data>
+  <data name="FanSections.CalibrateNoFans" xml:space="preserve">
+    <value>Kein gesteuerter Lüfter mit Drehzahl-Sensor zum Kalibrieren.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitle" xml:space="preserve">
+    <value>{0} Lüfter kalibrieren?</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitleOne" xml:space="preserve">
+    <value>Diesen Lüfter kalibrieren?</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmText" xml:space="preserve">
+    <value>Die Lüfter laufen nacheinander kurz auf und ab. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen; bereits kalibrierte Lüfter behalten ihr Ergebnis.</value>
+  </data>
+  <data name="FanSections.CalibrateSkippedOne" xml:space="preserve">
+    <value>1 Lüfter ohne Drehzahl-Sensor wird übersprungen.</value>
+  </data>
+  <data name="FanSections.CalibrateSkipped" xml:space="preserve">
+    <value>{0} Lüfter ohne Drehzahl-Sensor werden übersprungen.</value>
+  </data>
+  <data name="FanSections.CalibrateStart" xml:space="preserve">
+    <value>Kalibrierung starten</value>
+  </data>
+  <data name="FanSections.CalibrateDismiss" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="FanSections.CalibrateStop" xml:space="preserve">
+    <value>Kalibrierung abbrechen</value>
+  </data>
+  <data name="Overview.ActionRecalibrateOutdated" xml:space="preserve">
+    <value>Jetzt kalibrieren …</value>
+  </data>
+  <data name="FanSections.CalibrateSelected" xml:space="preserve">
+    <value>Angehakte kalibrieren</value>
+  </data>
+  <data name="FanSections.CalibrateSelectedTooltip" xml:space="preserve">
+    <value>Misst die angehakten Lüfter nacheinander, damit LinFan ihren Drehzahlbereich kennt.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextPump" xml:space="preserve">
+    <value>Die Lüfter und Pumpen laufen nacheinander kurz auf und ab. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen; bereits kalibrierte Lüfter und Pumpen behalten ihr Ergebnis.</value>
+  </data>
+  <data name="FanSections.CalibrateResult" xml:space="preserve">
+    <value>Kalibrierung fertig: {0} von {1} Lüftern gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStop" xml:space="preserve">
+    <value>{0} davon können bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über ihrem Abschnitt. Sie halten nur an, wo ihre Kurve 0 % vorgibt (z. B. im Profil „{1}“).</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopNoProfile" xml:space="preserve">
+    <value>{0} davon können bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über ihrem Abschnitt. Sie halten nur an, wo ihre Kurve 0 % vorgibt.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStop" xml:space="preserve">
+    <value>Keiner davon hält bei 0 % ganz an - das ist bei vielen Lüftern so. Sie laufen weiter mit ihrer Mindestleistung.</value>
+  </data>
+  <data name="FanSections.CalibrateResultFailed" xml:space="preserve">
+    <value>„{0}“ ließ sich nicht messen: {1}</value>
+  </data>
+  <data name="FanSections.CalibrateResultClose" xml:space="preserve">
+    <value>Schließen</value>
+  </data>
+  <data name="FanSections.CalibrateFailTimeout" xml:space="preserve">
+    <value>keine Antwort in der erwarteten Zeit</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitlePump" xml:space="preserve">
+    <value>{0} Lüfter und Pumpen kalibrieren?</value>
+  </data>
+  <data name="FanSections.CalibrateResultPump" xml:space="preserve">
+    <value>Kalibrierung fertig: {0} von {1} Lüftern und Pumpen gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopped" xml:space="preserve">
+    <value>Kalibrierung abgebrochen: {0} von {1} Lüftern gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStoppedPump" xml:space="preserve">
+    <value>Kalibrierung abgebrochen: {0} von {1} Lüftern und Pumpen gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopOne" xml:space="preserve">
+    <value>1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt (z. B. im Profil „{0}“).</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopOneNoProfile" xml:space="preserve">
+    <value>1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt.</value>
+  </data>
+  <data name="FanSections.CalibrateFailUnknown" xml:space="preserve">
+    <value>Ursache unbekannt - siehe Protokoll</value>
+  </data>
+  <data name="SilentStop.OutdatedChipTooltip" xml:space="preserve">
+    <value>Mit einer älteren LinFan-Version kalibriert. Ein Klick kalibriert neu (dauert etwas und ist kurz laut) und prüft dabei, ob der Lüfter bei 0 % anhalten kann.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneNotConnected" xml:space="preserve">
+    <value>Als „Nicht angeschlossen“ markiert: {0}. Ist doch ein Lüfter dran, wähle seine Position unter Einstellungen › Lüfter.</value>
+  </data>
+  <data name="Overview.LoopToggleTooltipPump" xml:space="preserve">
+    <value>Kurve an/aus - „aus“ stellt die zugeordneten Lüfter auf Hardware-Auto. Eine Pumpe läuft dann stattdessen auf voller Drehzahl: LinFan gibt sie nie an Hardware-Auto.</value>
+  </data>
+  <data name="FanAssignRow.CalibrationPumpDesc" xml:space="preserve">
+    <value>Ab wann die Pumpe anläuft und welcher Sensor ihre Drehzahl misst.</value>
+  </data>
+  <data name="MainWindow.MinPumpTooltip" xml:space="preserve">
+    <value>Untergrenze: die Pumpe wird nie unter diese Leistung geregelt (mindestens 30 %).</value>
+  </data>
+  <data name="Overview.HintStandstillPump" xml:space="preserve">
+    <value>{0} meldet 0 RPM bei {1} % - steht die Pumpe?</value>
+  </data>
+  <data name="Overview.ControlPumpLatched" xml:space="preserve">
+    <value>Volle Drehzahl (nach Stillstand)</value>
+  </data>
+  <data name="Overview.ControlPumpLatchedDryRun" xml:space="preserve">
+    <value>Stillstand (Dry-Run)</value>
+  </data>
+  <data name="Overview.ControlPumpLatchedDryRunTooltip" xml:space="preserve">
+    <value>Diese Pumpe ist stehen geblieben. Im Dry-Run hält LinFan sie nicht auf voller Drehzahl, es meldet das nur. „Bestätigen“ in der Übersicht beendet die Meldung.</value>
+  </data>
+  <data name="Overview.ChipPumpLatched" xml:space="preserve">
+    <value>bis zum Bestätigen auf voller Drehzahl gehalten - die Kurve regelt sie solange nicht</value>
+  </data>
+  <data name="Overview.ControlPumpLatchedTooltip" xml:space="preserve">
+    <value>Diese Pumpe ist stehen geblieben und läuft seitdem auf voller Drehzahl. Prüf ihren Anschluss - mit „Bestätigen“ in der Übersicht kehrt sie zu ihrer Kurve zurück.</value>
   </data>
 </root>

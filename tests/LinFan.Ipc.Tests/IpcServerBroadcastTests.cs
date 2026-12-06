@@ -34,8 +34,9 @@ public class IpcServerBroadcastTests
         await server.StartAsync(cts.Token);
         await transport.AllAccepted.WaitAsync(TimeSpan.FromSeconds(15));
 
+        // A new instance per tick, like the daemon: a client gets a given one at most once.
         for (int i = 0; i < 20; i++)
-            Assert.True(server.BroadcastAsync(Snapshot).IsCompleted, $"Broadcast {i} waited on a stalled client.");
+            Assert.True(server.BroadcastAsync(Snapshot with { }).IsCompleted, $"Broadcast {i} waited on a stalled client.");
 
         await dropped.Task.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.True(stalled.Disposed);
@@ -82,7 +83,7 @@ public class IpcServerBroadcastTests
         const int broadcasts = 20;
         for (int i = 0; i < broadcasts; i++)
         {
-            await server.BroadcastAsync(Snapshot).WaitAsync(TimeSpan.FromSeconds(5));
+            await server.BroadcastAsync(Snapshot with { }).WaitAsync(TimeSpan.FromSeconds(5));
             await healthy.WaitForWritesAsync(i + 1).WaitAsync(TimeSpan.FromSeconds(15));
         }
 

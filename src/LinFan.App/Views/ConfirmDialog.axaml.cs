@@ -14,15 +14,14 @@ public partial class ConfirmDialog : Window
 {
     public ConfirmDialog() => InitializeComponent();
 
-    public ConfirmDialog(string title, string message, string confirmText, bool destructive = true)
+    public ConfirmDialog(string title, string message, string confirmText)
         : this()
     {
         Title = title;
         HeadingText.Text = title;
         MessageText.Text = message;
         ConfirmButton.Content = confirmText;
-        if (destructive)
-            ConfirmButton.Classes.Add("danger");
+        ConfirmButton.Classes.Add("danger");
     }
 
     private void OnConfirm(object? sender, RoutedEventArgs e) => Close(true);

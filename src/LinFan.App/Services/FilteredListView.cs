@@ -29,4 +29,27 @@ internal static class FilteredListView
         foreach (T item in list)
             target.Add(item);
     }
+
+    /// <summary>
+    /// Brings <paramref name="list"/> to the items and order of <paramref name="target"/> in place: gone items removed,
+    /// kept ones moved, new ones inserted - never cleared, so a bound view keeps its containers (and their focus).
+    /// </summary>
+    public static void Reorder<T>(ObservableCollection<T> list, IReadOnlyList<T> target)
+    {
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            if (!target.Contains(list[i]))
+                list.RemoveAt(i);
+        }
+        for (int i = 0; i < target.Count; i++)
+        {
+            if (i < list.Count && EqualityComparer<T>.Default.Equals(list[i], target[i]))
+                continue;
+            int at = list.IndexOf(target[i]);
+            if (at >= 0)
+                list.Move(at, i);
+            else
+                list.Insert(i, target[i]);
+        }
+    }
 }

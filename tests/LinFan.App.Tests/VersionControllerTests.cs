@@ -26,6 +26,14 @@ public sealed class VersionControllerTests
     public void Short_CutsTheCommitToItsShortForm(string informational, string expected) =>
         Assert.Equal(expected, VersionController.Short(informational));
 
+    [Theory]
+    [InlineData("0.6.0-dev+716f3460570e", true)]
+    [InlineData("0.6.0-rc.1", true)]
+    [InlineData("0.5.0+a-b", false)] // a dash in the build metadata is no pre-release
+    [InlineData("0.5.0", false)]
+    public void IsPreRelease_LooksAtTheVersionOnly(string informational, bool expected) =>
+        Assert.Equal(expected, VersionController.IsPreRelease(informational));
+
     [Fact]
     public void AppLabel_NamesTheBuild()
     {

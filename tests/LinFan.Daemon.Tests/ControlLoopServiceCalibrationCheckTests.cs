@@ -22,7 +22,7 @@ public partial class ControlLoopServiceTests
         Name = "c",
         SourceSensorIds = ["t"],
         SmoothingSeconds = 0,
-        Points = [new CurvePoint(30, 50), new CurvePoint(80, 100)], // 40 °C → 60 % → PWM 153
+        Points = [new CurvePoint(30, 80), new CurvePoint(80, 80)], // 80 % → PWM 204, above the start region of the calibration
     };
 
     /// <summary>
@@ -56,9 +56,75 @@ public partial class ControlLoopServiceTests
 
     private static ControlLoopService CheckedService(
         FakeHardware hw, FakeConfigStore store, FakeIpcServer ipc, CalibrationPlausibility? check,
-        ILogger<ControlLoopService>? log = null, bool dryRun = false) =>
+        ILogger<ControlLoopService>? log = null, bool dryRun = false, string? tracePath = null) =>
         new(hw, hw, store, ipc, log ?? NullLogger<ControlLoopService>.Instance, FastTick, dryRunOverride: dryRun,
-            calibrationPlausibility: check);
+            calibrationPlausibility: check, plausibilityTracePath: tracePath);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThePlausibilityTrace_IsWritten_OnlyWhenTheConfigSwitchesItOn(bool on)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "linfan-trace-" + Guid.NewGuid().ToString("N"));
+        string trace = Path.Combine(dir, PlausibilityTraceWriter.FileName);
+        try
+        {
+            var hw = FanRig();
+            var ipc = new FakeIpcServer();
+            FakeConfigStore store = CheckedStore();
+            store.Stored = store.Stored! with { PlausibilityTrace = on };
+            var service = CheckedService(hw, store, ipc, FiveSecondTicks(), tracePath: trace);
+            using var cts = new CancellationTokenSource();
+
+            await StartAndWaitReadyAsync(service, ipc, cts.Token);
+            await WaitUntilAsync(() => ipc.Broadcasts.Count >= 8);
+            await service.StopAsync(cts.Token);
+
+            Assert.Equal(on, File.Exists(trace));
+            if (on)
+                Assert.Contains(File.ReadAllLines(trace), l => l.Contains("fan=hwmon7/pwm1 ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>The GUI's switch (<see cref="IpcCommand.SetPlausibilityTrace"/>): saved, reported and acted on.</summary>
+    [Fact]
+    public async Task SetPlausibilityTrace_IsSaved_ReportedAndWritten_AndSwitchesOffAgain()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "linfan-trace-" + Guid.NewGuid().ToString("N"));
+        string trace = Path.Combine(dir, PlausibilityTraceWriter.FileName);
+        try
+        {
+            var hw = FanRig();
+            var ipc = new FakeIpcServer();
+            FakeConfigStore store = CheckedStore();
+            var service = CheckedService(hw, store, ipc, FiveSecondTicks(), tracePath: trace);
+            using var cts = new CancellationTokenSource();
+            await StartAndWaitReadyAsync(service, ipc, cts.Token);
+            await WaitUntilAsync(() => LastSnapshot(ipc)?.PlausibilityTrace == false);
+
+            ipc.Emit(new IpcCommand(IpcCommand.SetPlausibilityTrace, Value: 1));
+
+            await WaitUntilAsync(() => LastSnapshot(ipc)?.PlausibilityTrace == true);
+            Assert.True(store.Stored!.PlausibilityTrace);
+            await WaitUntilAsync(() => File.Exists(trace));
+
+            ipc.Emit(new IpcCommand(IpcCommand.SetPlausibilityTrace, Value: 0));
+
+            await WaitUntilAsync(() => LastSnapshot(ipc)?.PlausibilityTrace == false);
+            Assert.False(store.Stored!.PlausibilityTrace);
+            await service.StopAsync(cts.Token);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
 
     /// <summary>The check as the daemon makes it, with a tick of 5 s on a clock that moves 5 s per tick.</summary>
     private static CalibrationPlausibility FiveSecondTicks() =>
@@ -124,8 +190,8 @@ public partial class ControlLoopServiceTests
         for (int i = 0; i < 4; i++)
         {
             ControlTick tick = loop.Tick(config);
-            SnapshotBuilder.Build(hw, hw, DaemonStatus.Active, dryRun: false, tick, config, ConfigMapper.ToIpc(config),
-                configRevision: 1, new HashSet<string>(), calibration: null);
+            SnapshotBuilder.Build(hw, hw, DaemonStatus.Active, dryRun: false, tick, new SnapshotConfigIndex(config),
+                ConfigMapper.ToIpc(config), configRevision: 1, new HashSet<string>(), calibration: null);
             perTick = (hw.GetPwmCalls - before.GetPwm, hw.ReadValueCalls - before.ReadValue);
             before = (hw.GetPwmCalls, hw.ReadValueCalls);
         }
@@ -139,7 +205,7 @@ public partial class ControlLoopServiceTests
         (IpcSnapshot last, List<(int, int)> perTick) = await RunCheckedAsync(ticks: 20);
 
         IpcFan fan = CheckedFan(last);
-        Assert.Equal(("Slower", "Curve", 153), (fan.CalibrationMismatch, fan.ControlState, fan.Pwm)); // driven as before
+        Assert.Equal(("Slower", "Curve", 204), (fan.CalibrationMismatch, fan.ControlState, fan.Pwm)); // driven as before
         (int, int) withoutTheCheck = ReadsOfATickAndItsSnapshot();
         Assert.All(perTick.Skip(2), reads => Assert.Equal(withoutTheCheck, reads));
     }
@@ -163,15 +229,15 @@ public partial class ControlLoopServiceTests
         await WaitUntilAsync(() => ipc.Broadcasts.Count >= 5);
         await service.StopAsync(cts.Token);
 
-        Assert.Contains(("hwmon7/pwm1", (byte)153), hw.Writes);          // the curve drives the fan
+        Assert.Contains(("hwmon7/pwm1", (byte)204), hw.Writes);          // the curve drives the fan
         Assert.All(ipc.Broadcasts, b =>
         {
             Assert.Equal("None", b.FailSafe);                            // no tick failed
             Assert.Equal("Curve", CheckedFan(b).ControlState);
             Assert.Null(CheckedFan(b).CalibrationMismatch);              // without the findings, not without the snapshot
         });
-        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Kalibrierung nicht mit der Drehzahl abgleichbar", StringComparison.Ordinal));
-        Assert.DoesNotContain(log.Snapshot(), e => e.Message.StartsWith("Snapshot-Broadcast fehlgeschlagen", StringComparison.Ordinal));
-        Assert.DoesNotContain(log.Snapshot(), e => e.Message.StartsWith("Tick fehlgeschlagen", StringComparison.Ordinal));
+        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Calibration not comparable with the speed", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Snapshot(), e => e.Message.StartsWith("Snapshot broadcast failed", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Snapshot(), e => e.Message.StartsWith("Tick failed", StringComparison.Ordinal));
     }
 }

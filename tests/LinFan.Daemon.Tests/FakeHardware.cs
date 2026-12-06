@@ -3,11 +3,82 @@
 using LinFan.Core.Abstractions;
 using LinFan.Core.Models;
 
+// The failure switches (Fail*) are set only by the daemon tests; LinFan.EndToEnd.Tests links this file and never does.
+#pragma warning disable CS0649
+
 namespace LinFan.Daemon.Tests;
 
-/// <summary>In-Memory-Backend für Tests: implementiert beide Hardware-Rollen, scriptbar und protokollierend.</summary>
-internal sealed class FakeHardware : ISensorBackend, IFanController
+/// <summary>In-memory backend for tests: both hardware roles, scriptable and recording.</summary>
+internal sealed class FakeHardware : ISensorBackend, IFanController, IHardwareRescan, IBackendDiagnostics,
+    ISystemShutdownNotice
 {
+    /// <summary>Set by <see cref="SystemShuttingDown"/>.</summary>
+    public volatile bool SystemShutdownNoticed;
+
+    public void SystemShuttingDown() => SystemShutdownNoticed = true;
+
+    /// <summary>The driver the backend reports it opened without (Windows: PawnIO).</summary>
+    public SensorDriverHint? MissingDriver { get; set; }
+
+    public string? StartupWarning => null;
+
+    /// <summary>
+    /// Hardware that shows up at the next <see cref="Rescan"/> - queued from the test thread, applied on the caller's
+    /// (the daemon's loop) thread, so the lists never change under a reader.
+    /// </summary>
+    public System.Collections.Concurrent.ConcurrentQueue<Action<FakeHardware>> AppearAtRescan { get; } = new();
+
+    /// <summary>Known fans the next <see cref="Rescan"/> reports as come back (a driver reloaded).</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> ComeBackAtRescan { get; } = new();
+
+    /// <summary>Known fans the next <see cref="Rescan"/> reports as gone.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> LoseAtRescan { get; } = new();
+
+    /// <summary>Known sensors the next <see cref="Rescan"/> reports as gone.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> LoseSensorAtRescan { get; } = new();
+
+    /// <summary>Known sensors the next <see cref="Rescan"/> reports as come back.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> SensorBackAtRescan { get; } = new();
+
+    /// <summary>What <see cref="Rescan"/> reports as <see cref="HardwareRescan.AppearedStateUnknown"/> (Windows: <c>false</c>).</summary>
+    public volatile bool AppearedStateUnknown = true;
+
+    /// <summary>Makes <see cref="Rescan"/> throw - a backend whose rescan broke.</summary>
+    public volatile bool FailRescan;
+
+    public HardwareRescan? Rescan()
+    {
+        if (FailRescan)
+            throw new IOException("rescan failed (simulated)");
+        var known = Fans.Select(f => f.Id).ToHashSet();
+        bool changed = false;
+        while (AppearAtRescan.TryDequeue(out var appear))
+        {
+            appear(this);
+            changed = true;
+        }
+        var appeared = Fans.Select(f => f.Id).Where(id => !known.Contains(id)).ToList();
+        while (ComeBackAtRescan.TryDequeue(out string? id))
+            appeared.Add(new FanId(id));
+        var lost = new List<FanId>();
+        while (LoseAtRescan.TryDequeue(out string? id))
+            lost.Add(new FanId(id));
+        var sensorsLost = new List<SensorId>();
+        while (LoseSensorAtRescan.TryDequeue(out string? id))
+            sensorsLost.Add(new SensorId(id));
+        var sensorsBack = new List<SensorId>();
+        while (SensorBackAtRescan.TryDequeue(out string? id))
+            sensorsBack.Add(new SensorId(id));
+        return changed || appeared.Count > 0 || lost.Count > 0 || sensorsLost.Count > 0 || sensorsBack.Count > 0
+            ? new HardwareRescan(appeared, lost)
+            {
+                SensorsLost = sensorsLost,
+                SensorsBack = sensorsBack,
+                AppearedStateUnknown = AppearedStateUnknown,
+            }
+            : null;
+    }
+
     public List<SensorDescriptor> Sensors { get; } = new();
     public List<FanDescriptor> Fans { get; } = new();
     public Dictionary<string, double> Values { get; } = new();
@@ -150,9 +221,16 @@ internal sealed class FakeHardware : ISensorBackend, IFanController
     /// <summary>Makes only the next this many <see cref="RestoreDefaults"/> calls throw - a transient backend failure.</summary>
     public int FailNextRestores { get; set; }
 
+    /// <summary>
+    /// Runs synchronously inside every <see cref="RestoreDefaults"/>, after counting it - lets a test hold the restore,
+    /// like a backend lock that a hung call holds.
+    /// </summary>
+    public Action? OnRestore { get; set; }
+
     public void RestoreDefaults()
     {
         RestoreCount++;
+        OnRestore?.Invoke();
         bool transient = FailNextRestores > 0;
         if (transient)
             FailNextRestores--;
@@ -167,5 +245,8 @@ internal sealed class FakeHardware : ISensorBackend, IFanController
         }
     }
 
-    public void Dispose() { }
+    /// <summary>Whether <see cref="Dispose"/> was called.</summary>
+    public bool Disposed { get; private set; }
+
+    public void Dispose() => Disposed = true;
 }

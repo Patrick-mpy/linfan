@@ -135,6 +135,10 @@ public sealed class ConnectionControllerTests
         Assert.True(c.ShowErrorLogPath); // the path follows selectable
         Assert.Equal(LogPath, c.ErrorLogPath);
         Assert.Equal("Daten nicht lesbar", c.StatusText);
+        Assert.Equal("Gesperrt, solange diese App die Daten des Hintergrunddienstes nicht lesen kann.", c.ActionsLockedText);
+
+        c.Apply(Offline(ConnectionProblem.Unreachable));
+        Assert.Equal("Geht wieder, sobald der Hintergrunddienst erreichbar ist.", c.ActionsLockedText);
     }
 
     [Fact]

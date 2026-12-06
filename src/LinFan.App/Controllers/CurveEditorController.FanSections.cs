@@ -17,10 +17,13 @@ public partial class CurveEditorController
     private bool _dryRun;           // the daemon refuses every device action (it writes no fan)
 
     /// <summary>
-    /// The fan list of the settings, one section per position in use (of the fans shown), ordered by
-    /// <see cref="FanLocationOption.Rank"/> - „Ohne Position" last.
+    /// The fan list of the settings, one section per position in use (of the controlled and shown fans), ordered by
+    /// <see cref="FanLocationOption.Rank"/> - „Ohne Position" last, then the block „Nicht gesteuert" while it has fans.
     /// </summary>
     public ObservableCollection<FanLocationSection> FanLocationSections { get; } = new();
+
+    // The block „Nicht gesteuert" - one instance for the editor's lifetime, so its open state survives rebuilds.
+    private readonly FanLocationSection _unmanagedSection = FanLocationSection.Unmanaged();
 
     /// <summary>At least one fan is ticked - the bulk bar shows.</summary>
     [ObservableProperty] private bool _hasFanSelection;
@@ -28,8 +31,11 @@ public partial class CurveEditorController
     /// <summary>„2 Lüfter ausgewählt".</summary>
     [ObservableProperty] private string _fanSelectionText = "";
 
-    /// <summary>„Ausblenden" while every selected fan is visible, otherwise „Einblenden".</summary>
-    [ObservableProperty] private string _fanBulkVisibilityText = "";
+    /// <summary>„Nicht mehr steuern" while every selected fan (pumps aside) is controlled, otherwise „Wieder steuern".</summary>
+    [ObservableProperty] private string _fanBulkControlText = "";
+
+    /// <summary>Why the bulk switch is locked: only pumps are selected, and LinFan always controls a pump.</summary>
+    [ObservableProperty] private string? _fanBulkControlTooltip;
 
     /// <summary>The bulk bar's „Position setzen ▾" entries (no current one, no diagram).</summary>
     [ObservableProperty] private IReadOnlyList<MenuChoice> _bulkPositionMenu = Array.Empty<MenuChoice>();
@@ -44,12 +50,16 @@ public partial class CurveEditorController
     // close reaches no one.
     private LocationPickController? _locationPick;
 
-    /// <summary>The „Position wählen" dialog for <paramref name="row"/>: the other visible fans stand dimmed in the schema.</summary>
+    /// <summary>
+    /// The „Position wählen" dialog for <paramref name="row"/>: the other fans that move air (<see cref="FanAssignRow.InAirflow"/>)
+    /// stand dimmed in the schema. „Nicht angeschlossen" only for a fan that read no speed so far.
+    /// </summary>
     public LocationPickController CreateLocationPick(FanAssignRow row) => _locationPick = new(
         row.FanId, row.DisplayName, row.Location.Value, CaseType, row.Manual,
-        Fans.Where(f => f.Visible && !ReferenceEquals(f, row))
+        Fans.Where(f => f.InAirflow && !ReferenceEquals(f, row))
             .Select(f => new CaseFan(f.FanId, f.DisplayName, f.Location.Value, f.Manual))
-            .ToList());
+            .ToList(),
+        offerNotConnected: !row.SpeedSeen, manualMinimum: row.MinFloorPercent);
 
     private void RebuildFanSections()
     {
@@ -60,7 +70,9 @@ public partial class CurveEditorController
         }
         _fanSectionsStale = false;
 
+        // A fan LinFan does not control (or a hidden read-only one) leaves its position for the block below.
         List<IGrouping<FanLocation, FanAssignRow>> groups = FilteredFans
+            .Where(f => f.Visible)
             .GroupBy(f => f.Location.Value)
             .OrderBy(g => FanLocationOption.Rank(g.Key))
             .ToList();
@@ -70,7 +82,7 @@ public partial class CurveEditorController
             int at = -1;
             for (int j = i; j < FanLocationSections.Count; j++)
             {
-                if (FanLocationSections[j].Location == location)
+                if (!FanLocationSections[j].IsUnmanaged && FanLocationSections[j].Location == location)
                 {
                     at = j;
                     break;
@@ -79,7 +91,7 @@ public partial class CurveEditorController
             FanLocationSection section;
             if (at < 0)
             {
-                section = new FanLocationSection(location);
+                section = new FanLocationSection(location, SetSilentStop);
                 FanLocationSections.Insert(i, section);
             }
             else
@@ -90,16 +102,55 @@ public partial class CurveEditorController
             }
             section.Update(groups[i].ToList());
         }
-        while (FanLocationSections.Count > groups.Count)
-            FanLocationSections.RemoveAt(FanLocationSections.Count - 1);
+        // Past the positions only the block „Nicht gesteuert" may stay - kept in place rather than re-added, so its
+        // container (and what has the focus in it) survives a rebuild.
+        for (int j = FanLocationSections.Count - 1; j >= groups.Count; j--)
+        {
+            if (!FanLocationSections[j].IsUnmanaged)
+                FanLocationSections.RemoveAt(j);
+        }
 
-        // Only what the list shows can be selected (as for the sensors): hiding selected fans with „hide here too" on
-        // must not leave an invisible selection behind.
+        List<FanAssignRow> unmanaged = FilteredFans.Where(f => !f.Visible).ToList();
+        _unmanagedSection.Update(unmanaged);
+        bool listed = FanLocationSections.Contains(_unmanagedSection);
+        if (unmanaged.Count > 0 && !listed)
+            FanLocationSections.Add(_unmanagedSection);
+        else if (unmanaged.Count == 0 && listed)
+            FanLocationSections.Remove(_unmanagedSection);
+
+        // Only what the list holds can be selected (as for the sensors): a search must not leave an invisible selection
+        // behind.
         var shown = new HashSet<FanAssignRow>(FilteredFans);
         foreach (FanAssignRow fan in Fans.Where(f => f.IsSelected && !shown.Contains(f)))
             fan.IsSelected = false;
         RefreshFanSelection();
     }
+
+    /// <summary>
+    /// The section header's silent stop (<c>SilentStop.Section</c>): on switches the fans that could stop, off every fan switched on (off
+    /// is always allowed). One undo step; nothing happens when they are all there already.
+    /// </summary>
+    internal void SetSilentStop(FanLocationSection section, bool on)
+    {
+        var rows = section.SilentStopRows.Where(r => r.StopAtZero != on && (!on || r.StopEligible)).ToList();
+        if (rows.Count == 0)
+            return;
+        RecordStep(() =>
+        {
+            foreach (FanAssignRow fan in rows)
+                fan.StopAtZero = on;
+        });
+    }
+
+    // A switch, its eligibility or a row's section changed: the headers' switches follow.
+    private void RefreshSilentStopSections()
+    {
+        foreach (FanLocationSection section in FanLocationSections)
+            section.RefreshSilentStop();
+    }
+
+    /// <summary>The block „Nicht gesteuert" folds open, so a fan that just moved there (or a hit in it) is in sight.</summary>
+    private void OpenUnmanagedSection() => _unmanagedSection.IsOpen = true;
 
     /// <summary>
     /// Sets the position of fans - the target of the row menu, the bulk menu, the case diagram and a drop on a section.
@@ -129,17 +180,27 @@ public partial class CurveEditorController
             : Localizer.Instance.Format("FanSections.PositionSet", count, label);
     }
 
-    /// <summary>Fans dropped on a section: they move to its position.</summary>
-    public void SetFanLocations(IReadOnlyCollection<string> fanIds, FanLocationSection target) =>
-        SetFanLocations(fanIds, target.Location);
+    /// <summary>
+    /// Fans dropped on a section: they move to its position. „Nicht gesteuert" has none - a drop there changes nothing
+    /// (its fans keep their own position).
+    /// </summary>
+    public void SetFanLocations(IReadOnlyCollection<string> fanIds, FanLocationSection target)
+    {
+        if (!target.IsUnmanaged)
+            SetFanLocations(fanIds, target.Location);
+    }
 
     // --- Position menu -------------------------------------------------------------------------
 
-    /// <summary>The position menu (<see cref="PositionMenu"/>); a fan's own menu marks its position and ends with the case diagram.</summary>
-    private List<MenuChoice> BuildPositionMenu(FanLocation? current, Action<FanLocation> pick, FanAssignRow? diagramFor)
+    /// <summary>
+    /// The position menu (<see cref="PositionMenu"/>); a fan's own menu marks its position and ends with the case diagram.
+    /// <paramref name="offerNotConnected"/>: the fans it acts on read no speed so far.
+    /// </summary>
+    private List<MenuChoice> BuildPositionMenu(FanLocation? current, Action<FanLocation> pick, FanAssignRow? diagramFor,
+                                               bool offerNotConnected)
     {
         Localizer l = Localizer.Instance;
-        List<MenuChoice> menu = PositionMenu.Build(current, pick, CaseType);
+        List<MenuChoice> menu = PositionMenu.Build(current, pick, CaseType, offerNotConnected: offerNotConnected);
         if (diagramFor is { } row)
         {
             menu.Add(MenuChoice.Separator());
@@ -150,18 +211,23 @@ public partial class CurveEditorController
     }
 
     private void RefreshPositionMenu(FanAssignRow fan) =>
-        fan.PositionMenu = BuildPositionMenu(fan.Location.Value, loc => SetFanLocations(new[] { fan.FanId }, loc), fan);
+        fan.PositionMenu = BuildPositionMenu(fan.Location.Value, loc => SetFanLocations(new[] { fan.FanId }, loc), fan,
+                                             offerNotConnected: !fan.SpeedSeen);
 
     private void RefreshPositionMenus()
     {
+        RefreshBulkPositionMenu();
+        foreach (FanAssignRow fan in Fans)
+            RefreshPositionMenu(fan);
+    }
+
+    // The bulk bar's menu offers „Nicht angeschlossen" only while none of the selected fans read a speed.
+    private void RefreshBulkPositionMenu() =>
         BulkPositionMenu = BuildPositionMenu(null, loc =>
         {
             SetFanLocations(SelectedFanIds(), loc);
             ClearFanSelection();
-        }, diagramFor: null);
-        foreach (FanAssignRow fan in Fans)
-            RefreshPositionMenu(fan);
-    }
+        }, diagramFor: null, offerNotConnected: !Fans.Any(f => f.IsSelected && f.SpeedSeen));
 
     // --- Selection and bulk actions ------------------------------------------------------------
 
@@ -174,9 +240,19 @@ public partial class CurveEditorController
         FanSelectionText = selected.Count == 1
             ? Localizer.Instance["FanSections.SelectedOne"]
             : Localizer.Instance.Format("FanSections.Selected", selected.Count);
-        FanBulkVisibilityText = Localizer.Instance[selected.All(f => f.Visible) ? "FanSections.Hide" : "FanSections.Show"];
+        List<FanAssignRow> switchable = selected.Where(f => f.CanToggleControl).ToList();
+        bool hide = switchable.All(f => f.Visible);
+        // Only read-only fans: LinFan controls none of them anyway - the action just hides or shows them.
+        FanBulkControlText = Localizer.Instance[switchable.Any(f => f.CanControl)
+            ? hide ? "FanSections.StopControl" : "FanSections.ResumeControl"
+            : hide ? "FanSections.Hide" : "FanSections.Show"];
+        // None can switch: the first one says why (a pump, or one busy with a calibration, identification or coupling).
+        FanBulkControlTooltip = selected.Count > 0 && switchable.Count == 0 ? selected[0].ControlTooltip : null;
+        ToggleSelectedFansControlCommand.NotifyCanExecuteChanged();
+        CalibrateSelectedCommand.NotifyCanExecuteChanged();
         foreach (FanLocationSection section in FanLocationSections)
             section.RefreshSelection();
+        RefreshBulkPositionMenu();
     }
 
     /// <summary>„Auswahl aufheben".</summary>
@@ -187,19 +263,28 @@ public partial class CurveEditorController
             fan.IsSelected = false;
     }
 
-    /// <summary>„Ausblenden" / „Einblenden": hides the selected fans while all of them are visible, otherwise shows them all. One undo step.</summary>
-    [RelayCommand]
-    private void ToggleSelectedFansVisible()
+    private bool CanToggleSelectedFansControl() => Fans.Any(f => f.IsSelected && f.CanToggleControl);
+
+    /// <summary>
+    /// „Nicht mehr steuern" / „Wieder steuern": leaves the selected fans to hardware auto (a read-only one: hides it) while
+    /// all of them are controlled, otherwise takes them all back. Pumps stay as they are - LinFan always controls a pump -
+    /// and so does a fan busy with a calibration, identification or coupling.
+    /// One undo step; the block „Nicht gesteuert" opens when fans move there.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanToggleSelectedFansControl))]
+    private void ToggleSelectedFansControl()
     {
-        List<FanAssignRow> selected = Fans.Where(f => f.IsSelected).ToList();
+        List<FanAssignRow> selected = Fans.Where(f => f.IsSelected && f.CanToggleControl).ToList();
         if (selected.Count == 0)
             return;
-        bool visible = !selected.All(f => f.Visible);
+        bool control = !selected.All(f => f.Visible);
         RecordStep(() =>
         {
             foreach (FanAssignRow fan in selected)
-                fan.Visible = visible;
+                fan.Visible = control;
         });
+        if (!control)
+            OpenUnmanagedSection();
     }
 
     // --- Drag at the grip (started and dropped by the view) -----------------------------------
@@ -226,15 +311,29 @@ public partial class CurveEditorController
     private bool _deviceActionsBlocked;
 
     /// <summary>
+    /// A fan is marked as a pump here that the service does not run as one yet (<see cref="FanAssignRow.PumpMarkingUnsaved"/>):
+    /// the overview and the setup assistant hold their device actions back as well.
+    /// </summary>
+    [ObservableProperty] private bool _hasUnsavedPumpMarking;
+
+    /// <summary>
     /// Calibrate, identify and couple wait for the service and for a running calibration, identification or tach
-    /// coupling to end - the daemon refuses a second one with only a log line, and every one in a dry run. The reason
+    /// coupling to end - the daemon refuses a second one with only a log line, and every one in a dry run. They also
+    /// wait while a pump marking has not reached the service: it would run them on a pump it does not know of. The reason
     /// becomes their tooltip.
     /// </summary>
     private void RefreshDeviceActionsBlocked()
     {
-        string reason = DeviceActionBlock.Reason(IsConnected, _dryRun, _deviceBusy);
+        HasUnsavedPumpMarking = Fans.Any(f => f.PumpMarkingUnsaved);
+        string reason = DeviceActionBlock.Reason(OfflineProblem, _dryRun, _deviceBusy || IsCalibratingFans, HasUnsavedPumpMarking);
+        _calibrationBlockedReason = reason;
+        string pumpReason = DeviceActionBlock.Reason(OfflineProblem, dryRun: false, _deviceBusy || IsCalibratingFans);
         foreach (FanAssignRow fan in Fans)
+        {
             fan.BlockDeviceActions(reason);
+            fan.BlockPumpSwitch(pumpReason);
+        }
+        RefreshCalibrationAvailability();
         if ((reason.Length > 0) == _deviceActionsBlocked)
             return;
         _deviceActionsBlocked = reason.Length > 0;

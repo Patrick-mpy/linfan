@@ -42,4 +42,17 @@ public class FilteredListViewTests
         Assert.Equal(0, changes);
         Assert.Equal(new[] { 1, 2, 3 }, target);
     }
+
+    [Fact]
+    public void Reorder_MovesKeptItems_InsertsNewOnes_RemovesGoneOnes_WithoutAReset()
+    {
+        var list = new ObservableCollection<string> { "a", "b", "c", "d" };
+        var actions = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        list.CollectionChanged += (_, e) => actions.Add(e.Action);
+
+        FilteredListView.Reorder(list, new[] { "c", "a", "e", "d" });
+
+        Assert.Equal(new[] { "c", "a", "e", "d" }, list);
+        Assert.DoesNotContain(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions);
+    }
 }

@@ -25,10 +25,25 @@ public class SnapshotBuilderTests
     private static IpcSnapshot Build(FakeHardware hw, ControlTick tick) => Build(hw, hw, tick, AppConfig.Empty);
 
     private static IpcSnapshot Build(FakeHardware hw, IFanController fans, ControlTick tick, AppConfig config) =>
-        SnapshotBuilder.Build(hw, fans, DaemonStatus.Active, dryRun: false, tick, config, ConfigMapper.ToIpc(config),
-            configRevision: 1, new HashSet<string>(), calibration: null);
+        SnapshotBuilder.Build(hw, fans, DaemonStatus.Active, dryRun: false, tick, new SnapshotConfigIndex(config),
+            ConfigMapper.ToIpc(config), configRevision: 1, new HashSet<string>(), calibration: null);
 
     private static IpcFan FanOf(IpcSnapshot snapshot, string id) => Assert.Single(snapshot.Fans, f => f.Id == id);
+
+    [Fact]
+    public void WasDerTickGelesenHat_WirdÜbernommen_NurDerRestGelesen()
+    {
+        var hw = Rig();
+        hw.AddFanSensor("rpm", 1200);
+        var tick = new ControlTick(false, 61, []) { Readings = new Dictionary<string, double> { ["t"] = 61 } };
+        int reads = hw.ReadValueCalls;
+
+        IpcSnapshot snapshot = Build(hw, tick);
+
+        Assert.Equal(61, Assert.Single(snapshot.Sensors, s => s.Id == "t").Value);       // the tick's value, not 50
+        Assert.Equal(1200, Assert.Single(snapshot.Sensors, s => s.Id == "rpm").Value);
+        Assert.Equal(1, hw.ReadValueCalls - reads);                                         // only the speed sensor
+    }
 
     [Fact]
     public void StateNames_AreTheWireContract()
@@ -39,13 +54,50 @@ public class SnapshotBuilderTests
             new[]
             {
                 "Curve", "CurveHolding", "Manual", "HardwareAuto", "Calibrating", "Identifying", "IdentifyThrottled",
-                "Coupling", "CouplingThrottled", "FailSafe", "Failed", "NotControllable",
+                "Coupling", "CouplingThrottled", "FailSafe", "Failed", "NotControllable", "FullSpeed", "Stopped",
             },
             Enum.GetNames<FanControlState>());
-        Assert.Equal(new[] { "None", "OverTemperature", "Blind", "Error" }, Enum.GetNames<FailSafeState>());
+        Assert.Equal(new[] { "Starting", "RestartFailed" }, Enum.GetNames<SilentStopPhase>());
+        Assert.Equal(new[] { "None", "OverTemperature", "Blind", "Error", "PumpStopped" }, Enum.GetNames<FailSafeState>());
         Assert.Equal(new[] { "NoWriteAccess", "DriverLocked", "NoControlInterface" }, Enum.GetNames<FanReadOnlyReason>());
         Assert.Equal(new[] { "NotLoaded", "SetAside" }, Enum.GetNames<ConfigLoadProblem>());
         Assert.Equal(new[] { "Stalls", "Slower", "Faster", "OtherSensor" }, Enum.GetNames<CalibrationMismatch>());
+    }
+
+    [Fact]
+    public void TheCalibrationRevision_IsTheDaemonsOwn()
+    {
+        var hw = Rig();
+
+        Assert.Equal(CalibrationService.CurrentRevision, Build(hw, new ControlTick(false, 50, [])).CalibrationRevision);
+    }
+
+    [Fact]
+    public void TheSilentStopPhase_TravelsByName_NoneWithoutOne()
+    {
+        var hw = Rig();
+        var tick = new ControlTick(false, 50, Array.Empty<FanAction>())
+        {
+            SilentStop = new Dictionary<string, SilentStopPhase> { ["driven"] = SilentStopPhase.RestartFailed },
+        };
+
+        IpcSnapshot snapshot = Build(hw, tick);
+
+        Assert.Equal("RestartFailed", FanOf(snapshot, "driven").SilentStop);
+        Assert.Null(FanOf(snapshot, "unconfigured").SilentStop);
+    }
+
+    [Fact]
+    public void TheSuggestedCaseType_TravelsByName_NoneWithoutOne()
+    {
+        var hw = Rig();
+        var tick = new ControlTick(false, 50, Array.Empty<FanAction>());
+        IpcSnapshot laptop = SnapshotBuilder.Build(hw, hw, DaemonStatus.Active, dryRun: false, tick, new SnapshotConfigIndex(AppConfig.Empty),
+            ConfigMapper.ToIpc(AppConfig.Empty), configRevision: 1, new HashSet<string>(), calibration: null,
+            suggestedCaseType: CaseType.Laptop);
+
+        Assert.Equal("Laptop", laptop.SuggestedCaseType);
+        Assert.Null(Build(hw, tick).SuggestedCaseType);
     }
 
     [Fact]
@@ -92,6 +144,19 @@ public class SnapshotBuilderTests
         Assert.Equal("NotControllable", FanOf(snapshot, "readonly").ControlState);
         Assert.Equal("None", snapshot.FailSafe);
         Assert.Equal(50, snapshot.HottestTempC);
+    }
+
+    [Fact]
+    public void ALatchedPump_IsListed_AndReportedAsFailSafe_NoneWhenEmpty()
+    {
+        var latched = new ControlTick(false, 50, new[] { FanAction.PumpLatched("driven") }, LatchedPumps: new[] { "driven" });
+
+        IpcSnapshot snapshot = Build(Rig(), latched);
+
+        Assert.Equal(new[] { "driven" }, snapshot.LatchedPumps);
+        Assert.Equal(("FailSafe", (string?)null), (FanOf(snapshot, "driven").ControlState, FanOf(snapshot, "driven").ControlCurveId));
+        Assert.Equal("None", snapshot.FailSafe); // only the pump is held, not every fan
+        Assert.Null(Build(Rig(), new ControlTick(false, 50, Array.Empty<FanAction>(), LatchedPumps: [])).LatchedPumps);
     }
 
     [Fact]
@@ -185,6 +250,30 @@ public class SnapshotBuilderTests
         Assert.Equal("hwmon7/fan2", FanOf(snapshot, "hwmon7/pwm3").Tachometer); // the pairing still counts
     }
 
+    /// <summary>
+    /// The backend's pairing travels on its own, whether it counts or not: the GUI can then say a fan reads from no sensor
+    /// because another fan is coupled to its pairing.
+    /// </summary>
+    [Fact]
+    public void AFan_CarriesTheBackendsPairing_AlsoWhenAnotherFanTookIt()
+    {
+        var hw = new FakeHardware();
+        hw.AddTempSensor("t", 50);
+        hw.AddFanSensor("hwmon7/fan1", 1200);
+        hw.AddFanSensor("hwmon7/fan2", 800);
+        hw.AddFan("hwmon7/pwm1", tachId: null);
+        hw.AddFan("hwmon7/pwm2", tachId: "hwmon7/fan1");
+        hw.AddFan("hwmon7/pwm3", tachId: "hwmon7/fan2");
+        var config = AppConfig.Empty with { Fans = [new FanConfig { FanId = "hwmon7/pwm1", RpmSource = "hwmon7/fan1" }] };
+
+        IpcSnapshot snapshot = Build(hw, hw, new ControlTick(false, 50, Array.Empty<FanAction>()), config);
+
+        Assert.Null(FanOf(snapshot, "hwmon7/pwm1").PairedTachometer); // coupled by hand, the backend pairs none
+        Assert.Equal(("hwmon7/fan1", (string?)null),
+            (FanOf(snapshot, "hwmon7/pwm2").PairedTachometer, FanOf(snapshot, "hwmon7/pwm2").Tachometer));
+        Assert.Equal("hwmon7/fan2", FanOf(snapshot, "hwmon7/pwm3").PairedTachometer);
+    }
+
     // --- The calibration check ----------------------------------------------------------------------------------------
 
     /// <summary>A fan on its curve at PWM 128, turning at 600 RPM where its calibration saw 1200.</summary>
@@ -214,7 +303,7 @@ public class SnapshotBuilderTests
         var check = new CalibrationPlausibility(TimeSpan.FromSeconds(5), time: new SteppingClock(TimeSpan.FromSeconds(5)));
         IpcSnapshot snapshot = null!;
         for (int i = 0; i < 16; i++)
-            snapshot = SnapshotBuilder.WithCalibrationMismatches(Build(hw, fans, tick, config), check, tick, config, dryRun);
+            snapshot = SnapshotBuilder.WithCalibrationMismatches(Build(hw, fans, tick, config), check, tick, new SnapshotConfigIndex(config), dryRun);
         return snapshot;
     }
 
@@ -237,7 +326,7 @@ public class SnapshotBuilderTests
         (FakeHardware hw, AppConfig config, ControlTick tick) = SlowFan(calibratedWith: "hwmon7/fan2");
         var check = new CalibrationPlausibility(TimeSpan.FromSeconds(1));
 
-        IpcSnapshot snapshot = SnapshotBuilder.WithCalibrationMismatches(Build(hw, hw, tick, config), check, tick, config, dryRun: false);
+        IpcSnapshot snapshot = SnapshotBuilder.WithCalibrationMismatches(Build(hw, hw, tick, config), check, tick, new SnapshotConfigIndex(config), dryRun: false);
 
         Assert.Equal("OtherSensor", FanOf(snapshot, "hwmon7/pwm1").CalibrationMismatch);
     }
@@ -264,6 +353,6 @@ public class SnapshotBuilderTests
         IpcSnapshot snapshot = Build(hw, hw, tick, config);
 
         Assert.Same(snapshot, SnapshotBuilder.WithCalibrationMismatches(
-            snapshot, new CalibrationPlausibility(TimeSpan.FromSeconds(1)), tick, config, dryRun: false));
+            snapshot, new CalibrationPlausibility(TimeSpan.FromSeconds(1)), tick, new SnapshotConfigIndex(config), dryRun: false));
     }
 }

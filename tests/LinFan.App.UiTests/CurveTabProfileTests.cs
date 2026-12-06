@@ -219,7 +219,7 @@ public class CurveTabProfileTests
     {
         var monitor = new FakeLiveMonitor(TwoProfileSnapshot());
         var controller = UiTestHelpers.NewController(monitor, monitor);
-        var window = new MainWindow { DataContext = controller };
+        var window = new MainWindow(controller);
         window.Show();
         UiTestHelpers.PumpUntil(() => controller.Editor.IsReady);
         window.Find<TabControl>().Single().SelectedIndex = TabCurves;
@@ -312,6 +312,44 @@ public class CurveTabProfileTests
         Assert.Equal(InterpolationMode.Spline, curve.InterpolationMode);
     }
 
+    /// <summary>
+    /// The mix and shape switches neither write their first option into a curve on Avg or Spline when the curve editor is
+    /// built, nor into the curve left or the curve shown when another one is selected - not even for a moment.
+    /// </summary>
+    [AvaloniaFact]
+    public void TheMixAndShapeSwitches_WriteNothingBack_WhenBuiltOrSwitched()
+    {
+        var controller = UiTestHelpers.NewController(new FakeLiveMonitor(TwoCurveSnapshot()));
+        var window = new MainWindow(controller);
+        window.Show();
+        UiTestHelpers.PumpUntil(() => controller.Editor.IsReady);
+        var written = new List<string>();
+        foreach (CurveEditRow curve in controller.Editor.Curves)
+        {
+            curve.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(CurveEditRow.Aggregation) or nameof(CurveEditRow.InterpolationMode))
+                    written.Add($"{curve.Id}.{e.PropertyName}");
+            };
+        }
+
+        window.Find<TabControl>().Single().SelectedIndex = TabCurves;
+        Dispatcher.UIThread.RunJobs();
+        ClickNavRow(window, i => i is CurveNavItem { Curve.Id: "plain" });
+        ClickNavRow(window, i => i is CurveNavItem { Curve.Id: "smooth" });
+
+        Assert.Empty(written);
+        Assert.False(controller.Editor.HasUnsavedChanges);
+        Assert.Equal("smooth", controller.Editor.SelectedCurve!.Id);
+        ListBox mix = Assert.Single(window.Find<ListBox>(), l => l.Name == "AggregationSwitch");
+        ListBox shape = Assert.Single(window.Find<ListBox>(), l => l.Name == "InterpolationSwitch");
+        Assert.Equal(AggregationOption.For(SensorAggregation.Avg), mix.SelectedItem);
+        Assert.Equal(InterpolationOption.For(InterpolationMode.Spline), shape.SelectedItem);
+        // Both keep a selection whatever the user does.
+        Assert.True(mix.SelectionMode.HasFlag(SelectionMode.AlwaysSelected));
+        Assert.True(shape.SelectionMode.HasFlag(SelectionMode.AlwaysSelected));
+    }
+
     [AvaloniaFact]
     public void TheSourceSections_OpenWithASelection_AndTheirHeaderSelectsTheGroup()
     {
@@ -354,7 +392,7 @@ public class CurveTabProfileTests
     private static (MainController Controller, MainWindow Window) ShowCurvesTab(MonitorSnapshot snapshot, double? height = null)
     {
         var controller = UiTestHelpers.NewController(new FakeLiveMonitor(snapshot));
-        var window = new MainWindow { DataContext = controller };
+        var window = new MainWindow(controller);
         if (height is { } h)
             window.Height = h;
         window.Show();
@@ -403,6 +441,42 @@ public class CurveTabProfileTests
     /// Two profiles with a curve each; "p-silent" runs and drives the one fan. Two CPU sensors, so the source group "CPU"
     /// has a partial and a full state.
     /// </summary>
+    // Two curves of one profile: "smooth" off both switches' first option (Avg, Spline), "plain" on it.
+    private static MonitorSnapshot TwoCurveSnapshot()
+    {
+        var smooth = new CurveConfig
+        {
+            Id = "smooth",
+            Name = "Smooth",
+            SourceSensorIds = new[] { "hwmon0/temp1", "hwmon0/temp2" },
+            Aggregation = SensorAggregation.Avg,
+            InterpolationMode = InterpolationMode.Spline,
+            Points = new[] { new CurvePoint(30, 20), new CurvePoint(80, 100) },
+        };
+        var plain = new CurveConfig
+        {
+            Id = "plain",
+            Name = "Plain",
+            SourceSensorIds = new[] { "hwmon0/temp1" },
+            Points = new[] { new CurvePoint(30, 60), new CurvePoint(80, 100) },
+        };
+        MonitorSnapshot snapshot = TwoProfileSnapshot();
+        AppConfig config = snapshot.Config with
+        {
+            Curves = new[] { smooth, plain },
+            Fans = new[] { new FanConfig { FanId = "hwmon0/pwm1", Name = "CPU Fan", AssignedCurveId = "smooth" } },
+            Profiles = new[]
+            {
+                new Profile
+                {
+                    Id = "p-silent", Name = "Silent", Curves = new[] { smooth, plain },
+                    Assignments = new[] { new ProfileAssignment("hwmon0/pwm1", "smooth") },
+                },
+            },
+        };
+        return snapshot with { Config = config };
+    }
+
     private static MonitorSnapshot TwoProfileSnapshot()
     {
         var quiet = new CurveConfig

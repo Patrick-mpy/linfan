@@ -29,8 +29,11 @@ BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 
 echo "==> Publish Daemon + GUI (Release)"
-dotnet publish -c Release "$REPO/src/LinFan.Daemon" -o "$BUILD/daemon"
-dotnet publish -c Release "$REPO/src/LinFan.App"    -o "$BUILD/gui"
+# --use-current-runtime: only this machine's native libraries. Without a RID the GUI ships SkiaSharp/HarfBuzz for
+# every platform NuGet knows (~550 MB, Windows debug symbols included).
+PUBLISH_ARGS=(-c Release --use-current-runtime --self-contained false)
+dotnet publish "$REPO/src/LinFan.Daemon" "${PUBLISH_ARGS[@]}" -o "$BUILD/daemon"
+dotnet publish "$REPO/src/LinFan.App"    "${PUBLISH_ARGS[@]}" -o "$BUILD/gui"
 
 # Stop a running service first: overwriting an in-use assembly in $PREFIX would corrupt the loaded
 # image of the old daemon (BadImageFormatException). The stop ramps the fans cleanly back to hardware
@@ -53,6 +56,10 @@ if pgrep -f "$GUI_MATCH" >/dev/null; then
 fi
 
 echo "==> files to $PREFIX (sudo)"
+# Emptied first: cp only adds and replaces, so an older install's files would stay behind (the all-platform runtimes/
+# folder, or a self-contained install's runtime). Nothing lasting lives here - config and logs are in $CONFIG_DIR,
+# launcher and uninstaller are written again. Service and GUI are stopped at this point.
+sudo rm -rf "$PREFIX"
 sudo install -d "$PREFIX" "$PREFIX/gui"
 # --remove-destination unlinks each target before writing (dpkg-style): a plain cp truncates the
 # old inode in place and corrupts the mapped image of anything still running from it.

@@ -1,7 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:conv="using:LinFan.App.Converters"
-        xmlns:ctl="using:LinFan.App.Controllers">
+        xmlns:ctl="using:LinFan.App.Controllers"
+        xmlns:controls="using:LinFan.App.Controls">
     <!--
       Zentrale „Karten"-Abstände als Style-Klassen, damit wiederholte Border-Muster konsistent bleiben
       und an einer Stelle justierbar sind. Bewusst nur Eigenschaften, die je Rolle identisch sind
@@ -9,6 +10,11 @@
       positionsbezogene Margins (z. B. der Spalten-Gutter der Panels) bleiben kontextspezifisch inline.
       Background als DynamicResource → der Theme-Wechsel (Hell/Dunkel) bleibt erhalten.
     -->
+    <!-- Every rule here reaches every window. Avalonia keeps a style instance, with its setters, on each control a rule
+         could ever match: "Border.x" costs every Border of the app, "Border.x TextBlock" every TextBlock below any Border.
+         Rules for the parts of one control or view therefore name it - its type (controls|CaseSchemaView Border.caseTint)
+         or the exact path (Border.toast > :is(Panel) > Border.toastStripe) - so only controls of that type, or on that
+         type path, keep an instance. -->
 
     <Styles.Resources>
         <!-- Entries of a choice menu built by a controller (MenuChoice): values, actions, disabled headings, separators
@@ -208,12 +214,8 @@
         <Setter Property="Padding" Value="18" />
         <Setter Property="Background" Value="{DynamicResource BgCard}" />
     </Style>
-
-    <!-- Dashboard-Panel (Aktive Kurven / Temperaturen / Lüfter). Flach: kein Karten-Hintergrund,
-         der Inhalt (umrissene itemCards, Sensor-Zeilen) geht in den Fenster-Hintergrund über. -->
-    <Style Selector="Border.panel">
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusXxl}" />
-        <Setter Property="Padding" Value="20" />
+    <!-- A card that only groups a page section: no surface of its own, and none of a theme's card dressing. -->
+    <Style Selector="Border.card.flat">
         <Setter Property="Background" Value="Transparent" />
     </Style>
 
@@ -259,7 +261,9 @@
         <Setter Property="Foreground" Value="{DynamicResource TextHeading}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style Selector="TextBlock.blockSub">
+    <!-- hint: the same small faint line as an explanation anywhere else (a page's subtitle, a lock reason, a note). On
+         the TextBlock itself, never as a descendant rule - that would reach tooltips too. -->
+    <Style Selector="TextBlock.blockSub, TextBlock.hint">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -268,7 +272,7 @@
     <!-- Status chip: a dot and a short word in a hairline pill (calibrated, coupled, running …). The dot carries the
          tone: ok = Success, busy = Accent, warn = Warning (the word then in WarningText), muted = faint word and dot.
          Views use Controls/StatusChip (Text + Tone): it builds the content (a horizontal panel with an Ellipse and a
-         TextBlock) and sets the tone class. -->
+         TextBlock) and sets the tone class; the rules for dot and word follow that path. -->
     <Style Selector="Border.statusChip">
         <Setter Property="Padding" Value="8,1" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusPill}" />
@@ -277,31 +281,31 @@
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.statusChip TextBlock">
+    <Style Selector="Border.statusChip > StackPanel > TextBlock">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.statusChip Ellipse">
+    <Style Selector="Border.statusChip > StackPanel > Ellipse">
         <Setter Property="Width" Value="6" />
         <Setter Property="Height" Value="6" />
         <Setter Property="Fill" Value="{DynamicResource TextFaint}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.statusChip.ok Ellipse">
+    <Style Selector="Border.statusChip.ok > StackPanel > Ellipse">
         <Setter Property="Fill" Value="{DynamicResource Success}" />
     </Style>
-    <Style Selector="Border.statusChip.busy Ellipse">
+    <Style Selector="Border.statusChip.busy > StackPanel > Ellipse">
         <Setter Property="Fill" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="Border.statusChip.warn Ellipse">
+    <Style Selector="Border.statusChip.warn > StackPanel > Ellipse">
         <Setter Property="Fill" Value="{DynamicResource Warning}" />
     </Style>
-    <Style Selector="Border.statusChip.warn TextBlock">
+    <Style Selector="Border.statusChip.warn > StackPanel > TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
     </Style>
-    <Style Selector="Border.statusChip.muted TextBlock">
+    <Style Selector="Border.statusChip.muted > StackPanel > TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
     </Style>
 
@@ -368,7 +372,8 @@
         <Setter Property="StrokeThickness" Value="4" />
     </Style>
 
-    <!-- Search field of the settings lists: a quiet frame with the icon inside; focus shows in the accent colour. -->
+    <!-- Search field of the settings lists: a quiet frame with the icon inside; focus shows in the accent colour. Icon and
+         hit count sit in the frame's Grid. -->
     <Style Selector="Border.searchBox">
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="10,0" />
@@ -383,14 +388,14 @@
     <Style Selector="Border.searchBox:focus-within">
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="Border.searchBox PathIcon.searchIcon">
+    <Style Selector="Border.searchBox > Grid > PathIcon.searchIcon">
         <Setter Property="Width" Value="14" />
         <Setter Property="Height" Value="14" />
         <Setter Property="Margin" Value="0,0,8,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
     </Style>
-    <Style Selector="Border.searchBox:focus-within PathIcon.searchIcon">
+    <Style Selector="Border.searchBox:focus-within > Grid > PathIcon.searchIcon">
         <Setter Property="Foreground" Value="{DynamicResource Accent}" />
     </Style>
     <Style Selector="TextBox.searchField">
@@ -404,7 +409,7 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="TextBlock.searchHits">
+    <Style Selector="Border.searchBox > Grid > TextBlock.searchHits">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -412,9 +417,9 @@
     </Style>
 
 
-    <!-- Overlay-Toast (oben rechts): solide Karte, damit sie über beliebigem Inhalt lesbar bleibt.
-         Severity trägt der linke Streifen (toastStripe) zusammen mit dem farbigen Icon (toastIcon) -
-         die Fläche bleibt bewusst neutral, damit die Karte über beliebigem Inhalt ruhig wirkt. -->
+    <!-- Overlay toast (top right): a solid card, so it stays readable over any content. The severity is carried by the
+         stripe on the left (toastStripe) together with the coloured icon (toastIcon) - the surface stays neutral on
+         purpose, so the card looks calm over anything. Controls/Toast puts stripe and icon straight into its panel. -->
     <Style Selector="Border.toast">
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
         <Setter Property="Padding" Value="12,10" />
@@ -423,22 +428,19 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BoxShadow" Value="0 6 20 0 #59000000" />
     </Style>
-    <Style Selector="Border.toast Border.toastStripe">
+    <Style Selector="Border.toast > :is(Panel) > Border.toastStripe">
         <Setter Property="Width" Value="5" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusXs}" />
         <Setter Property="Background" Value="{DynamicResource InfoAccent}" />
     </Style>
-    <Style Selector="Border.toast.danger Border.toastStripe">
+    <Style Selector="Border.toast.danger > :is(Panel) > Border.toastStripe">
         <Setter Property="Background" Value="{DynamicResource DangerAccent}" />
     </Style>
-    <Style Selector="Border.toast.success Border.toastStripe">
-        <Setter Property="Background" Value="{DynamicResource Success}" />
-    </Style>
 
-    <!-- Severity-Icon. Data steht hier (nicht in der View), damit die Toasts mit wechselndem Schweregrad
-         (Status/Backup: Classes.danger am Binding) Symbol UND Farbe mitziehen. Toasts mit festem eigenem
-         Symbol (Kalibrierung, Update) setzen Data inline - ein lokaler Wert schlägt den Style-Setter. -->
-    <Style Selector="Border.toast PathIcon.toastIcon">
+    <!-- Severity icon. Its Data lives here (not in the view), so toasts of changing severity (status, backup:
+         Classes.danger bound) switch symbol AND colour together. Toasts with a fixed symbol of their own (calibration,
+         update) set Icon on the toast (locally on the PathIcon) - a local value beats the style setter. -->
+    <Style Selector="Border.toast > :is(Panel) > PathIcon.toastIcon">
         <Setter Property="Width" Value="18" />
         <Setter Property="Height" Value="18" />
         <Setter Property="Margin" Value="0,0,9,0" />
@@ -446,18 +448,19 @@
         <Setter Property="Foreground" Value="{DynamicResource InfoAccent}" />
         <Setter Property="Data" Value="{DynamicResource IconCheckCircle}" />
     </Style>
-    <Style Selector="Border.toast.danger PathIcon.toastIcon">
+    <Style Selector="Border.toast.danger > :is(Panel) > PathIcon.toastIcon">
         <Setter Property="Foreground" Value="{DynamicResource DangerAccent}" />
         <Setter Property="Data" Value="{DynamicResource IconAlertCircle}" />
     </Style>
     <!-- A switch of the running profile (never an error). -->
-    <Style Selector="Border.toast PathIcon.toastIcon.swap">
+    <Style Selector="Border.toast.swap > :is(Panel) > PathIcon.toastIcon">
         <Setter Property="Data" Value="{DynamicResource IconSwap}" />
     </Style>
 
     <!-- Die Kernaussage des Toasts (nicht die Button-Beschriftungen - daher eigene Klasse). Größe hier und
          nicht inline: ein lokaler Wert in der View würde diesen Setter schlagen. -->
     <Style Selector="Border.toast TextBlock.toastText">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontSize" Value="13" />
     </Style>
@@ -538,7 +541,7 @@
     </Style>
 
     <!-- Segmented control for 2-3 mutually exclusive options (Mix, Verlauf). A ListBox, so selection,
-         SelectedItem binding and arrow keys come for free; consumers set SelectionMode="Single,AlwaysSelected".
+         SelectedItem binding and arrow keys come for free; consumers set ctrl:AlwaysSelected.IsEnabled="True".
          The selected item is a raised card on the inset track. Foreground goes on the item (DataTemplate content
          inherits from it) AND on the presenter (Fluent sets the presenter's per state, which plain-string
          content would show). -->
@@ -645,6 +648,60 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
+    <!-- An Expander in a banner (details, a second way): Fluent draws it as an opaque card of its own with a frame and
+         white or black text, which cuts a dark box into an amber banner. Here the header is a translucent strip in the
+         banner's own text colour, framed in it under the pointer (a fill alone is too faint in high contrast); the content
+         sits on the banner. These Styles win over the header's ControlTheme states, so those are set here as well. -->
+    <Style Selector="Border.banner Expander">
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ Border#ExpanderContent">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0,8,0,0" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ ToggleButton#ExpanderHeader">
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="10,0,0,0" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
+        <Setter Property="Background" Value="{DynamicResource ControlHover}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ ToggleButton#ExpanderHeader /template/ Border#ExpandCollapseChevronBorder">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ ToggleButton#ExpanderHeader /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource InfoText}" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ ToggleButton#ExpanderHeader /template/ Path#ExpandCollapseChevron">
+        <Setter Property="Stroke" Value="{DynamicResource InfoText}" />
+    </Style>
+    <Style Selector="Border.banner Expander /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground, Border.banner Expander /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
+        <Setter Property="BorderBrush" Value="{DynamicResource InfoText}" />
+    </Style>
+    <Style Selector="Border.banner.warning Expander /template/ ToggleButton#ExpanderHeader /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
+    </Style>
+    <Style Selector="Border.banner.warning Expander /template/ ToggleButton#ExpanderHeader /template/ Path#ExpandCollapseChevron">
+        <Setter Property="Stroke" Value="{DynamicResource WarningText}" />
+    </Style>
+    <Style Selector="Border.banner.warning Expander /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground, Border.banner.warning Expander /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
+        <Setter Property="BorderBrush" Value="{DynamicResource WarningText}" />
+    </Style>
+    <Style Selector="Border.banner.danger Expander /template/ ToggleButton#ExpanderHeader /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource DangerText}" />
+    </Style>
+    <Style Selector="Border.banner.danger Expander /template/ ToggleButton#ExpanderHeader /template/ Path#ExpandCollapseChevron">
+        <Setter Property="Stroke" Value="{DynamicResource DangerText}" />
+    </Style>
+    <Style Selector="Border.banner.danger Expander /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground, Border.banner.danger Expander /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
+        <Setter Property="BorderBrush" Value="{DynamicResource DangerText}" />
+    </Style>
 
     <!-- Floating unsaved-changes bar at the bottom of the content: it overlays instead of pushing the layout.
          The geometry (centred, at most 820 wide, 20 above the bottom edge) is the same wherever it is placed. -->
@@ -671,7 +728,7 @@
 
     <!-- Group section (Settings: sensor groups, fan positions): outlined card with a filled header row.
          Transparent rather than null background, so the whole section - not just its rows - accepts a drop.
-         ClipToBounds rounds the header's top corners along the section's. -->
+         ClipToBounds rounds the header's top corners along the section's. The header heads the section's StackPanel. -->
     <Style Selector="Border.groupSection">
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
         <Setter Property="Background" Value="Transparent" />
@@ -683,7 +740,7 @@
         <Setter Property="Background" Value="{DynamicResource AccentTint}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="Border.groupSection Border.groupHeader">
+    <Style Selector="Border.groupSection > StackPanel > Border.groupHeader">
         <Setter Property="Padding" Value="12,6,8,6" />
         <Setter Property="Background" Value="{DynamicResource BgCard}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
@@ -778,51 +835,53 @@
 
     <!-- ===== Case schema (Controls/CaseSchemaView: Settings › Airflow, "Position wählen") =====
          A zone is a tint (the direction colour, faint) behind a frame; empty zones only show a faint frame. Hover and
-         the pick (dialog) deepen the tint and frame the zone in the accent colour. -->
-    <Style Selector="Border.caseTint">
+         the pick (dialog) deepen the tint and frame the zone in the accent colour.
+         The rules for the view's own parts start with its type (see the note at the top); pwmBar is shared with the
+         dialogs. -->
+    <Style Selector="controls|CaseSchemaView Border.caseTint">
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
         <Setter Property="Background" Value="{DynamicResource TextFaint}" />
         <Setter Property="Opacity" Value="0.14" />
     </Style>
-    <Style Selector="Border.caseTint.dirIn">
+    <Style Selector="controls|CaseSchemaView Border.caseTint.dirIn">
         <Setter Property="Background" Value="{DynamicResource IntakeBrush}" />
     </Style>
-    <Style Selector="Border.caseTint.dirOut">
+    <Style Selector="controls|CaseSchemaView Border.caseTint.dirOut">
         <Setter Property="Background" Value="{DynamicResource ExhaustBrush}" />
     </Style>
-    <Style Selector="Border.caseTint.dirInt">
+    <Style Selector="controls|CaseSchemaView Border.caseTint.dirInt">
         <Setter Property="Background" Value="{DynamicResource InternalBrush}" />
     </Style>
-    <Style Selector="Border.caseTint.empty, Border.caseTint.mixed">
+    <Style Selector="controls|CaseSchemaView Border.caseTint.empty, controls|CaseSchemaView Border.caseTint.mixed">
         <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Border.caseTintHalf">
+    <Style Selector="controls|CaseSchemaView Border.caseTintHalf">
         <Setter Property="Opacity" Value="0.16" />
     </Style>
     <!-- „Nicht im Schema": fans at a position the case type lacks - framed and tinted in the warning colour. -->
-    <Style Selector="Border.caseTint.outside">
+    <Style Selector="controls|CaseSchemaView Border.caseTint.outside">
         <Setter Property="Background" Value="{DynamicResource Warning}" />
         <Setter Property="Opacity" Value="0.08" />
     </Style>
-    <Style Selector="Border.caseTint.selected">
+    <Style Selector="controls|CaseSchemaView Border.caseTint.selected">
         <Setter Property="Opacity" Value="0.32" />
     </Style>
-    <Style Selector="Border.caseFrame">
+    <Style Selector="controls|CaseSchemaView Border.caseFrame">
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
     </Style>
-    <Style Selector="Border.caseFrame.empty">
+    <Style Selector="controls|CaseSchemaView Border.caseFrame.empty">
         <Setter Property="BorderBrush" Value="{DynamicResource TextFaintest}" />
     </Style>
-    <Style Selector="Border.caseFrame.outside">
+    <Style Selector="controls|CaseSchemaView Border.caseFrame.outside">
         <Setter Property="BorderBrush" Value="{DynamicResource Warning}" />
     </Style>
-    <Style Selector="Border.caseFrame.selected">
+    <Style Selector="controls|CaseSchemaView Border.caseFrame.selected">
         <Setter Property="BorderThickness" Value="2" />
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="TextBlock.caseLabel">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseLabel">
         <Setter Property="FontSize" Value="10.5" />
         <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
         <Setter Property="HorizontalAlignment" Value="Center" />
@@ -830,69 +889,73 @@
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
-    <Style Selector="TextBlock.caseLabel.tray">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseLabel.tray">
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
-    <Style Selector="TextBlock.caseLabel.empty">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseLabel.empty">
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
     </Style>
-    <Style Selector="TextBlock.caseLabel.outside">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseLabel.outside">
         <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
     </Style>
     <!-- Each fan's own direction in front of its name - the fans of one edge may blow both ways. -->
-    <Style Selector="TextBlock.fanArrow">
+    <Style Selector="controls|CaseSchemaView TextBlock.fanArrow">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
     </Style>
-    <Style Selector="TextBlock.fanArrow.dirIn">
+    <Style Selector="controls|CaseSchemaView TextBlock.fanArrow.dirIn">
         <Setter Property="Foreground" Value="{DynamicResource IntakeBrush}" />
     </Style>
-    <Style Selector="TextBlock.fanArrow.dirOut">
+    <Style Selector="controls|CaseSchemaView TextBlock.fanArrow.dirOut">
         <Setter Property="Foreground" Value="{DynamicResource ExhaustBrush}" />
     </Style>
     <!-- The line under the schema: what the view shows, and the colour legend. -->
-    <Style Selector="TextBlock.caseCaption">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseCaption">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
     </Style>
-    <Style Selector="Border.legendSwatch">
+    <Style Selector="controls|CaseSchemaView Border.legendSwatch">
         <Setter Property="Width" Value="10" />
         <Setter Property="Height" Value="10" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusXxs}" />
     </Style>
-    <Style Selector="Run.caseArrow">
+    <Style Selector="controls|CaseSchemaView Run.caseArrow">
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <Style Selector="Run.caseArrow.dirIn">
+    <Style Selector="controls|CaseSchemaView Run.caseArrow.dirIn">
         <Setter Property="Foreground" Value="{DynamicResource IntakeBrush}" />
     </Style>
-    <Style Selector="Run.caseArrow.dirOut">
+    <Style Selector="controls|CaseSchemaView Run.caseArrow.dirOut">
         <Setter Property="Foreground" Value="{DynamicResource ExhaustBrush}" />
     </Style>
+    <!-- A style, not a local value: a local Spacing would beat the flat zones' 6 below and glue name and speed together. -->
+    <Style Selector="controls|CaseSchemaView StackPanel.caseFanLines">
+        <Setter Property="Spacing" Value="1" />
+    </Style>
     <!-- Flat zones (top/bottom edge, component rows, tray) are low: name and speed share one line there. -->
-    <Style Selector="DockPanel.flat StackPanel.caseFanLines">
+    <Style Selector="controls|CaseSchemaView DockPanel.flat StackPanel.caseFanLines">
         <Setter Property="Orientation" Value="Horizontal" />
         <Setter Property="Spacing" Value="6" />
     </Style>
-    <Style Selector="DockPanel.flat TextBlock.caseLabel">
+    <Style Selector="controls|CaseSchemaView DockPanel.flat TextBlock.caseLabel">
         <Setter Property="Margin" Value="0,0,0,2" />
     </Style>
-    <Style Selector="TextBlock.caseFanName">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseFanName">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         <Setter Property="MaxWidth" Value="140" />
         <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
-    <Style Selector="TextBlock.caseFanRpm">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseFanRpm">
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
         <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
     <!-- A fan on the airflow page: text only, a quiet highlight on hover - the button opens "Position wählen". -->
-    <Style Selector="Button.caseFan">
+    <Style Selector="controls|CaseSchemaView Button.caseFan">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="6,3" />
@@ -901,7 +964,7 @@
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.caseFan:pointerover /template/ ContentPresenter">
+    <Style Selector="controls|CaseSchemaView Button.caseFan:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource ControlHover}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -915,35 +978,44 @@
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
         <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
+    <!-- In place of the bar: LinFan leaves the fan to hardware auto. -->
+    <Style Selector="controls|CaseSchemaView TextBlock.caseFanHardwareAuto">
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <!-- The front and rear columns of a tower are narrow: two lines rather than a cut-off word. -->
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="TextAlignment" Value="Center" />
+    </Style>
     <!-- The position dialog: the other fans dimmed, the one being placed in the accent colour with its tag. -->
-    <Style Selector="StackPanel.caseFanText">
+    <Style Selector="controls|CaseSchemaView StackPanel.caseFanText">
         <Setter Property="Opacity" Value="0.7" />
     </Style>
-    <Style Selector="StackPanel.caseFanText.self">
+    <Style Selector="controls|CaseSchemaView StackPanel.caseFanText.self">
         <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="StackPanel.caseFanText.self TextBlock.caseFanName">
+    <Style Selector="controls|CaseSchemaView StackPanel.caseFanText.self TextBlock.caseFanName">
         <Setter Property="Foreground" Value="{DynamicResource Accent}" />
         <Setter Property="FontWeight" Value="Bold" />
     </Style>
-    <Style Selector="Border.caseTag">
+    <Style Selector="controls|CaseSchemaView Border.caseTag">
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusPill}" />
         <Setter Property="Padding" Value="5,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.caseTag TextBlock">
+    <Style Selector="controls|CaseSchemaView Border.caseTag TextBlock">
         <Setter Property="FontSize" Value="10" />
         <Setter Property="Foreground" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="TextBlock.caseWas">
+    <Style Selector="controls|CaseSchemaView TextBlock.caseWas">
         <Setter Property="FontSize" Value="10" />
         <Setter Property="FontStyle" Value="Italic" />
         <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
     </Style>
     <!-- A zone as a radio button (dialog): no radio circle - the zone itself is the button. -->
-    <Style Selector="RadioButton.caseZone">
+    <Style Selector="controls|CaseSchemaView RadioButton.caseZone">
         <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -958,54 +1030,49 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="RadioButton.caseZone:pointerover Border.caseTint">
+    <Style Selector="controls|CaseSchemaView RadioButton.caseZone:pointerover Border.caseTint">
         <Setter Property="Opacity" Value="0.22" />
     </Style>
-    <Style Selector="RadioButton.caseZone:pointerover Border.caseFrame">
+    <Style Selector="controls|CaseSchemaView RadioButton.caseZone:pointerover Border.caseFrame">
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="RadioButton.caseZone:focus-visible Border.caseFrame">
+    <Style Selector="controls|CaseSchemaView RadioButton.caseZone:focus-visible Border.caseFrame">
         <Setter Property="BorderThickness" Value="2" />
         <Setter Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
     </Style>
 
-    <!-- Settings › Airflow: role curve tiles and the change rows of the proposal. -->
-    <Style Selector="Border.roleTile">
+    <!-- A text-like button (a curve's name opens it) and the curve miniature beside it - overview loops and role tiles. -->
+    <Style Selector="Button.link">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+    </Style>
+    <Style Selector="Button.link /template/ ContentPresenter, Button.link:pressed /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Border.miniCurve">
+        <Setter Property="Background" Value="{DynamicResource BgInset}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusXs}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Airflow role curve tiles (Controls/AirflowRoleList: Settings › Airflow, the setup assistant). The proposal's change
+         rows are the main window's own (its window styles). -->
+    <Style Selector="controls|AirflowRoleList Border.roleTile">
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="10" />
         <Setter Property="Background" Value="{DynamicResource BgCardAlt}" />
     </Style>
-    <Style Selector="Border.roleTile.unused">
+    <Style Selector="controls|AirflowRoleList Border.roleTile.unused">
         <Setter Property="Opacity" Value="0.6" />
-    </Style>
-    <Style Selector="Border.changeRow">
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
-        <Setter Property="Padding" Value="10,6" />
-        <Setter Property="Background" Value="{DynamicResource BgCardAlt}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-    </Style>
-    <Style Selector="Border.changeRow.off">
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
-    </Style>
-    <Style Selector="TextBlock.changeTo">
-        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="Ellipse.dirDot">
-        <Setter Property="Width" Value="7" />
-        <Setter Property="Height" Value="7" />
-        <Setter Property="Fill" Value="{DynamicResource TextFaint}" />
-    </Style>
-    <Style Selector="Ellipse.dirDot.dirIn">
-        <Setter Property="Fill" Value="{DynamicResource IntakeBrush}" />
-    </Style>
-    <Style Selector="Ellipse.dirDot.dirOut">
-        <Setter Property="Fill" Value="{DynamicResource ExhaustBrush}" />
-    </Style>
-    <Style Selector="Ellipse.dirDot.dirInt">
-        <Setter Property="Fill" Value="{DynamicResource InternalBrush}" />
     </Style>
     <!-- A verdict: a dot and a bold sentence (ok: success dot; warn: warning dot and text). -->
     <Style Selector="Ellipse.verdictDot">
@@ -1019,11 +1086,11 @@
     <Style Selector="Ellipse.verdictDot.warn">
         <Setter Property="Fill" Value="{DynamicResource Warning}" />
     </Style>
-    <Style Selector="TextBlock.verdict">
+    <Style Selector="controls|AirflowBalanceCard TextBlock.verdict">
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style Selector="TextBlock.verdict.warn">
+    <Style Selector="controls|AirflowBalanceCard TextBlock.verdict.warn">
         <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
     </Style>
     <!-- A quiet secondary action next to a statement. -->
@@ -1031,9 +1098,15 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
     </Style>
-    <Style Selector="TextBlock.struck">
-        <Setter Property="TextDecorations" Value="Strikethrough" />
-        <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
+    <!-- A locked switch that is on still reads as on (a pump's "Controlled by LinFan", any switch while offline): Fluent greys
+         its track like an off one's, and only the knob's side told them apart. The theme's on colours, faded for the lock. -->
+    <Style Selector="ToggleSwitch:disabled:checked /template/ Border#SwitchKnobBounds">
+        <Setter Property="Background" Value="{DynamicResource ToggleSwitchFillOn}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ToggleSwitchStrokeOn}" />
+        <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="ToggleSwitch:disabled:checked /template/ Ellipse#SwitchKnobOn">
+        <Setter Property="Fill" Value="{DynamicResource ToggleSwitchKnobFillOn}" />
     </Style>
 
     <!-- ===== Terminal and high contrast: what goes beyond colours, radii and the font =====
@@ -1043,11 +1116,9 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
     </Style>
-    <Style Selector="Window.themeTerminal Border.changeRow, Window.themeHighContrast Border.changeRow">
-        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
-    </Style>
-    <!-- Terminal: the switch track is rounded in Fluent's template itself, not through ControlCornerRadius. -->
-    <Style Selector="Window.themeTerminal ToggleSwitch /template/ Border#OuterBorder, Window.themeTerminal ToggleSwitch /template/ Border#SwitchKnobBounds">
+    <!-- Terminal, blueprint and brutal are square: the switch track is rounded in Fluent's template itself, not through
+         ControlCornerRadius. -->
+    <Style Selector="Window.themeTerminal ToggleSwitch /template/ Border#OuterBorder, Window.themeTerminal ToggleSwitch /template/ Border#SwitchKnobBounds, Window.themeBlueprint ToggleSwitch /template/ Border#OuterBorder, Window.themeBlueprint ToggleSwitch /template/ Border#SwitchKnobBounds, Window.themeBrutal ToggleSwitch /template/ Border#OuterBorder, Window.themeBrutal ToggleSwitch /template/ Border#SwitchKnobBounds">
         <Setter Property="CornerRadius" Value="0" />
     </Style>
     <!-- High contrast: choice chips and segment tracks are framed too. -->
@@ -1068,5 +1139,190 @@
                 <Border BorderThickness="3" BorderBrush="{DynamicResource Warning}" CornerRadius="{DynamicResource RadiusSm}" />
             </FocusAdornerTemplate>
         </Setter>
+    </Style>
+
+    <!-- ===== Blueprint, brutal and cockpit: what goes beyond colours, radii and the font =====
+         Their classes (themeBlueprint, themeBrutal, themeCockpit) come from Services/WindowThemeClasses as well. MainWindow
+         dresses its own classes (overview cards and tiles, tabs, group titles) the same way in its window styles: those
+         would win over anything here. A flat card (Border.card.flat) only groups a section and stays undressed. -->
+
+    <!-- Blueprint and cockpit: the window carries a backdrop over its colour - a hint of grid, a sheen at the top. -->
+    <Style Selector="Window.themeBlueprint /template/ ContentPresenter#PART_ContentPresenter, Window.themeCockpit /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource WindowBackdrop}" />
+    </Style>
+
+    <!-- Blueprint: cards are line drawings - a frame and a mark in each corner (CardSurface); chips and segment tracks are
+         outlined instead of filled. -->
+    <Style Selector="Window.themeBlueprint Border.card:not(.flat), Window.themeBlueprint Border.block">
+        <Setter Property="Background" Value="{DynamicResource CardSurface}" />
+    </Style>
+    <Style Selector="Window.themeBlueprint Border.card:not(.flat), Window.themeBlueprint Border.roleTile, Window.themeBlueprint Border.bulkBar">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <Style Selector="Window.themeBlueprint Button.chip, Window.themeBlueprint ListBox.seg">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <Style Selector="Window.themeBlueprint Button.primary, Window.themeBlueprint Button.danger">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- Brutal: cream edges 2 px wide, hard black shadows under cards, cream ones under buttons. -->
+    <Style Selector="Window.themeBrutal Border.card:not(.flat), Window.themeBrutal Border.block, Window.themeBrutal Border.itemCard">
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource CardShadow}" />
+    </Style>
+    <Style Selector="Window.themeBrutal Border.block.danger">
+        <Setter Property="BorderBrush" Value="{DynamicResource DangerAccent}" />
+    </Style>
+    <Style Selector="Window.themeBrutal Border.roleTile, Window.themeBrutal Border.bulkBar, Window.themeBrutal Border.toast">
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <Style Selector="Window.themeBrutal MenuFlyoutPresenter">
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <!-- The buttons that look like buttons (Fluent's frame, now 2 px cream) are set in bold, stand on a cream shadow and
+         slide into it while pressed; flat buttons (chips, icons, links, tiles, quiet actions) do not. -->
+    <Style Selector="Window.themeBrutal Button:not(.chip):not(.grip):not(.caseFan):not(.quiet):not(.link):not(.iconBtn):not(.ovTile):not(.tempTile):not(.profBtn):not(.gearBtn):not(.navAdd)">
+        <Setter Property="FontWeight" Value="Bold" />
+        <!-- Fluent's buttons clip to their bounds - the shadow lies outside them. -->
+        <Setter Property="ClipToBounds" Value="False" />
+        <Style Selector="^ /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BoxShadow" Value="{DynamicResource ButtonShadow}" />
+        </Style>
+        <Style Selector="^:pressed">
+            <Setter Property="RenderTransform" Value="translate(2px, 2px)" />
+        </Style>
+        <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BoxShadow" Value="{DynamicResource ButtonShadowPressed}" />
+        </Style>
+        <Style Selector="^:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
+    </Style>
+    <Style Selector="Window.themeBrutal Button.quiet">
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- The main button's yellow is edged in its dark ink. -->
+    <Style Selector="Window.themeBrutal Button.primary /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <Style Selector="Window.themeBrutal Button.primary:disabled /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+    </Style>
+    <Style Selector="Window.themeBrutal Button.chip">
+        <Setter Property="Background" Value="{DynamicResource BgCard}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <!-- Segments: a cream-edged track; the chosen one is signal yellow with dark ink and a dark edge. -->
+    <Style Selector="Window.themeBrutal ListBox.seg">
+        <Setter Property="Background" Value="{DynamicResource BgCard}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <Style Selector="Window.themeBrutal ListBox.seg ListBoxItem">
+        <Setter Property="Padding" Value="10,2" />
+    </Style>
+    <Style Selector="Window.themeBrutal ListBox.seg ListBoxItem /template/ ContentPresenter">
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Window.themeBrutal ListBox.seg ListBoxItem:selected">
+        <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Window.themeBrutal ListBox.seg ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource OnAccent}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+        <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Window.themeBrutal ListBox.seg ListBoxItem:selected PathIcon">
+        <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <Style Selector="Window.themeBrutal ListBox.seg ListBoxItem:selected Path.segIcon">
+        <Setter Property="Stroke" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <!-- Switches: an empty cream-edged track, signal yellow once on (Fluent fills it with the line accent). -->
+    <Style Selector="Window.themeBrutal ToggleSwitch /template/ Border#SwitchKnobBounds">
+        <Setter Property="Background" Value="{DynamicResource AccentFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+
+    <!-- Cockpit: corners cut instead of rounded (Controls/Chamfer) - cards at their usual radius, buttons only at the bottom
+         right, chips all round; cards light up from the top. Tabs, buttons, segments and group titles in the condensed
+         face, spaced out. -->
+    <Style Selector="Window.themeCockpit Border.card:not(.flat)">
+        <Setter Property="controls:Chamfer.Corners" Value="0,14,0,14" />
+        <Setter Property="Background" Value="{DynamicResource CardSurface}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <Style Selector="Window.themeCockpit Border.block">
+        <Setter Property="controls:Chamfer.Corners" Value="10" />
+        <Setter Property="Background" Value="{DynamicResource CardSurface}" />
+    </Style>
+    <Style Selector="Window.themeCockpit Border.groupSection, Window.themeCockpit Border.banner, Window.themeCockpit Border.itemCard">
+        <Setter Property="controls:Chamfer.Corners" Value="10" />
+    </Style>
+    <Style Selector="Window.themeCockpit controls|AirflowRoleList Border.roleTile">
+        <Setter Property="controls:Chamfer.Corners" Value="8" />
+    </Style>
+    <Style Selector="Window.themeCockpit Button:not(.chip):not(.grip):not(.caseFan):not(.link):not(.iconBtn):not(.ovTile):not(.tempTile):not(.profBtn):not(.gearBtn):not(.navAdd)">
+        <Setter Property="FontFamily" Value="{DynamicResource CockpitHeadingFontFamily}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextElement.LetterSpacing" Value="0.6" />
+        <Style Selector="^ /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="controls:Chamfer.Corners" Value="0,0,9,0" />
+        </Style>
+    </Style>
+    <Style Selector="Window.themeCockpit Button.chip /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="controls:Chamfer.Corners" Value="6" />
+    </Style>
+    <Style Selector="Window.themeCockpit Button.chip">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardOutline}" />
+    </Style>
+    <Style Selector="Window.themeCockpit ListBox.seg ListBoxItem">
+        <Setter Property="FontFamily" Value="{DynamicResource CockpitHeadingFontFamily}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextElement.LetterSpacing" Value="0.6" />
+    </Style>
+    <!-- The main button stays deep blue under a light frame; the destructive one is framed in its red. -->
+    <Style Selector="Window.themeCockpit Button.primary /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Window.themeCockpit Button.danger /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource DangerAccent}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Window.themeCockpit Button.primary:disabled /template/ ContentPresenter, Window.themeCockpit Button.danger:disabled /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+    </Style>
+    <Style Selector="Window.themeCockpit Button.primary">
+        <Setter Property="TextElement.LetterSpacing" Value="1.1" />
+    </Style>
+    <!-- The chosen segment: accent text in a glowing frame instead of a raised card. -->
+    <Style Selector="Window.themeCockpit ListBox.seg ListBoxItem:selected">
+        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Window.themeCockpit ListBox.seg ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <!-- Switches: a slightly rounded track that glows once on. -->
+    <Style Selector="Window.themeCockpit ToggleSwitch /template/ Border#OuterBorder, Window.themeCockpit ToggleSwitch /template/ Border#SwitchKnobBounds">
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="Window.themeCockpit ToggleSwitch /template/ Border#SwitchKnobBounds">
+        <Setter Property="BoxShadow" Value="{DynamicResource AccentGlow}" />
     </Style>
 </Styles>

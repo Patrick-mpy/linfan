@@ -29,4 +29,10 @@ public enum FanActionKind
     /// such a channel - once without an auto mode, after a transient failure until auto can be set again.
     /// </summary>
     FullSpeed,
+
+    /// <summary>
+    /// A pump that stood and turns again, held at full speed until the user acknowledges it or changes the config
+    /// (<see cref="PumpMonitor.Latched"/>), whatever its curve or a manual value asks for.
+    /// </summary>
+    PumpLatched,
 }

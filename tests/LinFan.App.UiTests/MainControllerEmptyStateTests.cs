@@ -124,7 +124,7 @@ public class MainControllerEmptyStateTests
     {
         // Leerer (verbundener) Daemon: beide Dashboard-Platzhalter müssen im gerenderten Fenster sichtbar sein.
         var emptyCtrl = UiTestHelpers.NewController(new FakeLiveMonitor(ConnectedEmpty()));
-        var emptyWindow = new MainWindow { DataContext = emptyCtrl };
+        var emptyWindow = new MainWindow(emptyCtrl);
         emptyWindow.Show();
         try
         {
@@ -139,7 +139,7 @@ public class MainControllerEmptyStateTests
 
         // Voller Daemon: dieselben Platzhalter müssen unsichtbar (eingeklappt) sein.
         var fullCtrl = UiTestHelpers.NewController(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()));
-        var fullWindow = new MainWindow { DataContext = fullCtrl };
+        var fullWindow = new MainWindow(fullCtrl);
         fullWindow.Show();
         try
         {
@@ -156,7 +156,7 @@ public class MainControllerEmptyStateTests
     {
         var ctrl = UiTestHelpers.NewController(new FakeLiveMonitor(MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable)),
                                       pollInterval: TimeSpan.FromMilliseconds(10));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         try
         {

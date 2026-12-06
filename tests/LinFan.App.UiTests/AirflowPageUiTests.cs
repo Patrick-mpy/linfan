@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LinFan.App.Controllers;
@@ -68,7 +72,7 @@ public class AirflowPageUiTests
     private static (MainController Ctrl, MainWindow Window) Show()
     {
         var ctrl = UiTestHelpers.NewController(new FakeLiveMonitor(Snapshot()));
-        var window = new MainWindow { DataContext = ctrl, Height = 1800 };
+        var window = new MainWindow(ctrl) { Height = 1800 };
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady);
         Assert.Single(window.Find<TabControl>()).SelectedIndex = TabSettings;
@@ -199,7 +203,7 @@ public class AirflowPageUiTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.Contains(chip.Find<TextBlock>(), t => t.Text == "Server / Rack");
-        Grid grid = schema.GetVisualDescendants().OfType<Grid>().First(g => g.ColumnDefinitions.Count == 4 && g.RowDefinitions.Count == 4);
+        Grid grid = schema.GetVisualDescendants().OfType<Grid>().First(g => g.ColumnDefinitions.Count == 4 && g.RowDefinitions.Count == 5);
         Assert.Equal(19, grid.ColumnDefinitions[0].Width.Value); // the server's top view: front | fan wall | parts | rear
         Assert.True(ShowsZoneLabel(schema, "Lüfterwand"));
         Assert.True(ctrl.Editor.HasUnsavedChanges);
@@ -232,6 +236,58 @@ public class AirflowPageUiTests
         CaseSchemaView schema = Assert.Single(window.Find<CaseSchemaView>());
         Assert.True(ShowsZoneLabel(schema, "Nicht im Schema (Offener Aufbau)"));
         Assert.Contains(schema.Find<Button>(), b => b.IsEffectivelyVisible && b.Find<TextBlock>().Any(t => t.Text == "Heck"));
+    }
+
+    /// <summary>
+    /// The target menu is rebuilt with each change of the target: opened again, it shows the controller's current list and
+    /// marks the target - also one changed outside the menu. (A click on a radio item checks it in whatever list is shown,
+    /// so only the second change catches a stale list.)
+    /// </summary>
+    [AvaloniaFact]
+    public void TheTargetMenu_MarksTheCurrentTarget_EachTimeItOpens()
+    {
+        var (ctrl, window) = Show();
+        Button chip = window.Find<Button>().Single(b => b.Name == "AirflowTargetChip");
+        var menu = (PopupFlyoutBase)chip.Flyout!;
+
+        List<MenuItem> items = OpenMenu(window, chip);
+        Assert.Equal("Standard", Marked(items));
+        Click(window, items.Single(i => i.Header is MenuChoice { Header: "Leise" }));
+        Assert.False(menu.IsOpen);
+        Assert.Equal("Leise", ctrl.Editor.AirflowTargetName);
+
+        items = OpenMenu(window, chip);
+        Assert.Equal("Leise", Marked(items));
+        Assert.All(items, i => Assert.Contains(i.Header, ctrl.Editor.AirflowTargetMenu));
+        menu.Hide();
+        Dispatcher.UIThread.RunJobs();
+
+        ctrl.Editor.AirflowTarget = ctrl.Editor.Profiles.Single(p => p.Id == "p1"); // as undo or a new profile would
+        Dispatcher.UIThread.RunJobs();
+        items = OpenMenu(window, chip);
+
+        Assert.Equal("Standard", Marked(items));
+        menu.Hide();
+
+        static string Marked(List<MenuItem> items) =>
+            Assert.IsType<MenuChoice>(Assert.Single(items, i => i.IsChecked).Header).Header;
+    }
+
+    private static void Click(MainWindow window, Control target)
+    {
+        Point center = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)
+                       ?? throw new InvalidOperationException("Not rendered.");
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>Opens the flyout of <paramref name="button"/> and returns its entries.</summary>
+    private static List<MenuItem> OpenMenu(MainWindow window, Button button)
+    {
+        button.Flyout!.ShowAt(button);
+        Dispatcher.UIThread.RunJobs();
+        return window.GetVisualDescendants().OfType<MenuItem>().ToList();
     }
 
     // A zone's label is a Run (the arrow is the second one).

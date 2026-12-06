@@ -29,11 +29,15 @@ public sealed class AutoFillGrid : Panel, INavigableContainer
     public static readonly AttachedProperty<bool> SpansRowProperty =
         AvaloniaProperty.RegisterAttached<AutoFillGrid, Control, bool>("SpansRow");
 
+    /// <summary>Uses only column counts that fill every row (see <see cref="EvenRows"/>).</summary>
+    public static readonly StyledProperty<bool> EvenRowsProperty =
+        AvaloniaProperty.Register<AutoFillGrid, bool>(nameof(EvenRows));
+
     private int _columns = 1; // of the last layout pass - the keyboard navigation moves along it
 
     static AutoFillGrid()
     {
-        AffectsMeasure<AutoFillGrid>(MinItemWidthProperty, SpacingProperty);
+        AffectsMeasure<AutoFillGrid>(MinItemWidthProperty, SpacingProperty, EvenRowsProperty);
         AffectsParentMeasure<AutoFillGrid>(SpansRowProperty);
     }
 
@@ -55,6 +59,25 @@ public sealed class AutoFillGrid : Panel, INavigableContainer
         set => SetValue(SpacingProperty, value);
     }
 
+    /// <summary>
+    /// Never leaves a row short: only as many columns as divide the number of visible children (four tiles: four, two or
+    /// one column - never three and one). Meant for a fixed set of tiles; a spanning child is counted like any other.
+    /// </summary>
+    public bool EvenRows
+    {
+        get => GetValue(EvenRowsProperty);
+        set => SetValue(EvenRowsProperty, value);
+    }
+
+    /// <summary>The most columns up to <paramref name="columns"/> that fill every row of <paramref name="count"/> children.</summary>
+    public static int EvenColumns(int columns, int count)
+    {
+        int even = Math.Max(1, Math.Min(columns, count));
+        while (count % even != 0)
+            even--;
+        return even;
+    }
+
     /// <summary>Columns for <paramref name="width"/> (at least one; without a width limit, one per child).</summary>
     public static int ColumnsFor(double width, double minItemWidth, double spacing, int count)
     {
@@ -66,6 +89,8 @@ public sealed class AutoFillGrid : Panel, INavigableContainer
     private (int Columns, double ItemWidth) Layout(double width, int count)
     {
         int columns = ColumnsFor(width, MinItemWidth, Spacing, count);
+        if (EvenRows && count > 0)
+            columns = EvenColumns(columns, count);
         double itemWidth = double.IsInfinity(width)
             ? MinItemWidth
             : Math.Max(0, (width - (columns - 1) * Spacing) / columns);

@@ -9,14 +9,9 @@ namespace LinFan.Hardware.Windows.Tests;
 /// Wendet die geteilte Conformance-Suite (INV-1..INV-10) auf das echte <see cref="WindowsLhmBackend"/>
 /// an - über ein Fake-LHM injiziert, daher ohne Kernel-Treiber/Admin und auf jedem OS lauffähig. Das ist
 /// der Vertragstreue-Beweis des Windows-Backends, parallel zur Referenz-/Linux-Verankerung.
-/// <para>
-/// Round-Trip-Toleranz 3: Das Backend mappt 0..255 verlustbehaftet auf LHM-Prozente (0..100) und zurück.
-/// </para>
 /// </summary>
 public sealed class WindowsLhmConformanceTests : BackendConformanceTests
 {
-    protected override int PwmRoundTripTolerance => 3;
-
     protected override BackendUnderTest CreateBackend()
     {
         var lhm = new FakeLhmComputer();

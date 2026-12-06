@@ -34,17 +34,17 @@ internal sealed class AppleSmc : ISmc
     {
         if (_open) return;
         if (!OperatingSystem.IsMacOS())
-            throw new PlatformNotSupportedException("AppleSmc läuft nur unter macOS.");
+            throw new PlatformNotSupportedException("AppleSmc runs only on macOS.");
 
         IntPtr matching = IOServiceMatching("AppleSMC");
         uint service = IOServiceGetMatchingService(0, matching); // 0 = kIOMainPortDefault
         if (service == 0)
-            throw new InvalidOperationException("AppleSMC-Dienst nicht gefunden (kein SMC?).");
+            throw new InvalidOperationException("AppleSMC service not found (no SMC?).");
 
         int rc = IOServiceOpen(service, MachTaskSelf(), 0, out _conn);
         IOObjectRelease(service);
         if (rc != 0)
-            throw new InvalidOperationException($"IOServiceOpen(AppleSMC) fehlgeschlagen (rc={rc}).");
+            throw new InvalidOperationException($"IOServiceOpen(AppleSMC) failed (rc={rc}).");
 
         _open = true;
     }

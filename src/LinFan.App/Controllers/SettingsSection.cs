@@ -13,7 +13,9 @@ public enum SettingsSection
     Fans,
     Airflow,
     Appearance,
-    Background,
+    Program,
+    /// <summary>The live log, the diagnosis ZIP and where the files are.</summary>
+    Diagnostics,
     /// <summary>Backup, setup assistant and factory reset on one page.</summary>
     Backup,
 }

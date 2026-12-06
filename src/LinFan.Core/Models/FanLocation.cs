@@ -43,4 +43,16 @@ public enum FanLocation
     /// from front to rear inside the case, so it cools like an intake but does not count in the pressure balance.
     /// </summary>
     FanWall,
+
+    /// <summary>
+    /// A fan on the board itself (chipset, voltage regulators): a component like the coolers, no part of the pressure
+    /// balance, on the default curve. Not in a laptop.
+    /// </summary>
+    Motherboard,
+
+    /// <summary>
+    /// A fan output with nothing plugged in (an empty mainboard header): no fan, so it has no part in the airflow - no
+    /// balance, no notice, no role curve. Display and airflow only: the daemon never reads a position.
+    /// </summary>
+    NotConnected,
 }

@@ -6,8 +6,7 @@ namespace LinFan.App.Controllers;
 public enum OnboardingStep
 {
     Welcome,
-    Calibration,
-    Devices,
-    ChooseProfile,
+    Fans,
+    Airflow,
     Done,
 }

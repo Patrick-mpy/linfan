@@ -1,12 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- The fake sysfs sets Unix file modes, which Windows does not support: `dotnet test` there skips this project
+         instead of reporting each test as failed and burying a real failure among them. -->
+    <IsTestProject Condition="$([MSBuild]::IsOSPlatform('Windows'))">false</IsTestProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +26,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LinFan.Core\LinFan.Core.csproj" />
     <ProjectReference Include="..\..\src\LinFan.Hardware.Linux\LinFan.Hardware.Linux.csproj" />
+    <ProjectReference Include="..\LinFan.Conformance\LinFan.Conformance.csproj" />
+  </ItemGroup>
+
+  <!-- hwmon trees (live dumps and driver-source fixtures) the conformance suite builds its fake sysfs from. -->
+  <ItemGroup>
+    <None Include="Fixtures\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

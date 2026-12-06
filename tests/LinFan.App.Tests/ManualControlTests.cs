@@ -41,7 +41,7 @@ public sealed class ManualControlTests
         var mc = Make(sent, new());
         mc.SetLivePwm(153); // 60 %
 
-        mc.ModeIndex = 1;
+        mc.IsActive = true;
         await mc.PumpCompletion;
 
         Assert.True(mc.IsActive);
@@ -76,16 +76,18 @@ public sealed class ManualControlTests
         mc.PropertyChanged += (_, e) => changed.Add(e.PropertyName!);
 
         mc.EngageBlocked = true;
-        mc.ModeIndex = 1;
+        mc.IsActive = true;
         Assert.False(mc.IsActive);
-        Assert.Contains(nameof(ManualControl.ModeIndex), changed); // the switch is told to jump back
+        Assert.Contains(nameof(ManualControl.IsActive), changed); // refused: a bound view hears it stays off
+        Assert.False(mc.CanToggle); // and the switch is locked meanwhile
 
         mc.EngageBlocked = false;
-        mc.ModeIndex = 1;
+        mc.IsActive = true;
         Assert.True(mc.IsActive);
 
         mc.EngageBlocked = true;
-        mc.ModeIndex = 0;
+        Assert.True(mc.CanToggle); // a switch that is on can always be switched off
+        mc.IsActive = false;
         Assert.False(mc.IsActive);
         Assert.Equal(new[] { "f" }, auto);
     }
@@ -192,7 +194,6 @@ public sealed class ManualControlTests
 
         mc.ApplyDaemonOverride(false);
         Assert.False(mc.IsActive);
-        Assert.Equal(0, mc.ModeIndex);
         Assert.Empty(auto);
     }
 

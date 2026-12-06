@@ -33,6 +33,8 @@ internal sealed class FakeLhmComputer : ILhmComputer
 
     public IReadOnlyList<ILhmSensor> EnumerateSensors() => _sensors.ToArray();
 
+    public Version? DriverVersion { get; set; } = new(2, 0, 1, 0);
+
     /// <summary>Like LHM's <c>Computer.Close()</c>: every Super-I/O channel gets <c>SetControl(i, null)</c>.</summary>
     public void Dispose()
     {
@@ -51,7 +53,11 @@ internal sealed class FakeLhmSensor : ILhmSensor
     public required string HardwareName { get; init; }
     public required LhmSensorType Type { get; init; }
 
-    /// <summary>Hardware-Klasse; Default <see cref="LhmHardwareType.Other"/>, sodass Bestandstests unbetroffen bleiben. Für die nur-GPU-Diagnose gezielt auf einen GPU-Typ setzen.</summary>
+    /// <summary>
+    /// LHM's hardware class. It decides the hand-back too: a control on <see cref="LhmHardwareType.Other"/> is a USB fan
+    /// controller without an automatic mode. <see cref="Controllable"/> defaults to Super-I/O; a control built with an
+    /// initializer must set it.
+    /// </summary>
     public LhmHardwareType HardwareType { get; init; } = LhmHardwareType.Other;
 
     /// <summary>Lässt den <see cref="Value"/>-Getter werfen - simuliert einen werfenden LHM-Sensor-Getter (ReadValue muss NaN liefern, nicht werfen).</summary>
@@ -77,14 +83,19 @@ internal sealed class FakeLhmSensor : ILhmSensor
             Value = value,
         };
 
-    /// <summary>Steuerbarer Control-Sensor (mit zustandsbehaftetem <see cref="FakeLhmControl"/>).</summary>
+    /// <summary>
+    /// Controllable sensor with a stateful <see cref="FakeLhmControl"/>. Super-I/O by default: the fake control models a
+    /// Super-I/O channel, and only Super-I/O and GPU controls get LHM's <c>SetDefault()</c> as a hand-back.
+    /// </summary>
     public static FakeLhmSensor Controllable(
-        string id, string name, string hardware, FakeLhmControl control) =>
+        string id, string name, string hardware, FakeLhmControl control,
+        LhmHardwareType hardwareType = LhmHardwareType.SuperIO) =>
         new()
         {
             Identifier = id,
             Name = name,
             HardwareName = hardware,
+            HardwareType = hardwareType,
             Type = LhmSensorType.Control,
             Value = control.SoftwareValue,
             Control = control,
@@ -122,11 +133,35 @@ internal sealed class FakeLhmControl : ILhmControl
     public bool IgnoreSetDefault { get; init; }
 
     /// <summary>Lässt die Lese-Getter (<see cref="Mode"/>/<see cref="SoftwareValue"/>) werfen - simuliert werfende LHM-Getter (GetMode/GetPwm müssen Default liefern, nicht werfen).</summary>
-    public bool ThrowOnRead { get; init; }
+    public bool ThrowOnRead { get; set; }
+
+    /// <summary>
+    /// Restores like LHM 0.9.6 on NCT6683D/6686D/6687D: the saved manual bit is cleared from the register
+    /// (<c>mode &amp; ~saved</c>), so a fan that was on firmware auto stays manual, at the saved PWM command.
+    /// </summary>
+    public bool Nct668xRestoreBug { get; init; }
+
+    /// <summary>
+    /// <see cref="SetDefault"/> and <see cref="Close"/> set LHM's flag to Default but leave the chip register as it is:
+    /// LHM 0.9.6's W836XX (state never saved, never restored) or a busy ISA bus (the handler returns silently).
+    /// </summary>
+    public bool SilentHandBack { get; init; }
+
+    /// <summary>
+    /// A USB controller without an automatic mode: <see cref="SetDefault"/> sends this fixed value (LHM 0.9.6: ARCTIC
+    /// 30 %, GRID+ V3 40 %, Razer 50 %) instead of handing the fan to a firmware.
+    /// </summary>
+    public float? FixedDefaultPercent { get; init; }
+
+    /// <summary>Lets <see cref="SetSoftware"/> throw before it changes anything (settable mid-test).</summary>
+    public bool ThrowOnSetSoftware { get; set; }
 
     public int SetDefaultCalls { get; private set; }
 
     public int SetSoftwareCalls { get; private set; }
+
+    /// <summary>The writes in order: <c>"SetSoftware(&lt;percent&gt;)"</c> and <c>"SetDefault"</c>.</summary>
+    public List<string> Calls { get; } = new();
 
     /// <summary>The chip channel this LHM control drives; share one between two fakes to model two processes.</summary>
     public FakeFanRegister Register { get; } = new();
@@ -177,7 +212,10 @@ internal sealed class FakeLhmControl : ILhmControl
 
     public void SetSoftware(float percent)
     {
+        if (ThrowOnSetSoftware)
+            throw new InvalidOperationException("LHM write failed");
         SetSoftwareCalls++;
+        Calls.Add($"SetSoftware({percent.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
         _saved ??= (RegisterManual, RegisterPercent);
         RegisterManual = true;
         RegisterPercent = percent;
@@ -188,25 +226,40 @@ internal sealed class FakeLhmControl : ILhmControl
     /// <summary>LHM <c>SetControl(i, null)</c> from <c>Computer.Close()</c>.</summary>
     public void Close()
     {
-        if (!ThrowOnSetDefault && !IgnoreSetDefault)
+        if (!ThrowOnSetDefault && !IgnoreSetDefault && !SilentHandBack)
             RestoreSavedRegisters();
     }
 
     private void RestoreSavedRegisters()
     {
         if (_saved is { } saved)
-            (RegisterManual, RegisterPercent) = saved;
+        {
+            (RegisterManual, RegisterPercent) = Nct668xRestoreBug
+                ? (RegisterManual && !saved.Manual, saved.Percent)
+                : saved;
+        }
         _saved = null;
     }
 
     public void SetDefault()
     {
         if (ThrowOnSetDefault)
-            throw new InvalidOperationException("Kanal beim Restore nicht erreichbar");
+            throw new InvalidOperationException("channel not reachable for the restore");
         SetDefaultCalls++;
-        if (!IgnoreSetDefault)
+        Calls.Add("SetDefault");
+        if (SilentHandBack)
         {
-            _mode = LhmControlMode.Default; // sonst bleibt der Modus (Board ignoriert die Umschaltung)
+            _mode = LhmControlMode.Default;
+        }
+        else if (FixedDefaultPercent is { } fixedPercent)
+        {
+            _mode = LhmControlMode.Default;
+            RegisterManual = true;
+            RegisterPercent = fixedPercent;
+        }
+        else if (!IgnoreSetDefault)
+        {
+            _mode = LhmControlMode.Default; // with IgnoreSetDefault the mode stays (the board ignores the switch)
             RestoreSavedRegisters();
         }
     }

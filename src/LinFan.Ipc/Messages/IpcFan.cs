@@ -3,15 +3,16 @@
 namespace LinFan.Ipc.Messages;
 
 /// <summary>
-/// Ein Lüfter-Zustand über die IPC-Grenze (<paramref name="Rpm"/> ist <c>null</c>, wenn kein Tacho).
-/// <paramref name="ManualOverride"/> = der Lüfter steht unter manueller GUI-Steuerung (fester PWM).
+/// A fan's state across the IPC boundary (<paramref name="Rpm"/> is <c>null</c> without a tachometer).
+/// <paramref name="ManualOverride"/> = the fan is under manual GUI control (a fixed PWM).
 /// <para>
 /// <paramref name="ControlState"/> says who controlled the fan in the daemon's last tick: the name of a
 /// <c>LinFan.Core.Services.FanControlState</c> member. <paramref name="ControlCurveId"/> names the assigned curve
-/// where that state comes from it (driving, holding, switched off, failed write). Both are <c>null</c> from a daemon
-/// that predates them. The state travels as a name rather than as a contract enum, like <paramref name="Mode"/>:
-/// an enum member the GUI does not know would fail the whole snapshot line, whereas an unknown name only reads as
-/// "unknown".
+/// where that state comes from it (driving, holding, failed write, or handed back - hardware auto or full speed -
+/// because it is switched off or on without a readable source; the config's Enabled flag tells which of the two).
+/// Both are <c>null</c> from a daemon that predates them. The state travels as a name rather than as a contract enum,
+/// like <paramref name="Mode"/>: an enum member the GUI does not know would fail the whole snapshot line, whereas an
+/// unknown name only reads as "unknown".
 /// </para>
 /// <para>
 /// <paramref name="ReadOnlyReason"/> says why a fan with <paramref name="CanControl"/> == <c>false</c> is read-only: the
@@ -22,6 +23,9 @@ namespace LinFan.Ipc.Messages;
 /// <paramref name="Tachometer"/> is the id of the speed sensor <paramref name="Rpm"/> comes from: the fan's explicit
 /// coupling, else the backend's pairing unless another fan is coupled to that sensor (one sensor, one fan). <c>null</c>
 /// when the fan has none or the daemon predates the field.
+/// <paramref name="PairedTachometer"/> is the backend's pairing itself, whether it counts or not - so the GUI can tell a
+/// fan whose paired sensor another fan is coupled to from one without any. <c>null</c> when the backend pairs none or
+/// the daemon predates the field.
 /// </para>
 /// <para>
 /// <paramref name="CalibrationMismatch"/> says the fan's speed does not fit its stored calibration: the name of a
@@ -29,8 +33,17 @@ namespace LinFan.Ipc.Messages;
 /// A notice only - the daemon drives the fan as before. <c>null</c> when it fits, cannot be judged (yet), or the daemon
 /// predates the field.
 /// </para>
+/// <para>
+/// <paramref name="SilentStop"/> is what the silent stop does to the fan beyond its control state: the name of a
+/// <c>LinFan.Core.Services.SilentStopPhase</c> member - <c>Starting</c> while a kick starts it from a stop (its PWM may lie
+/// above its maximum then), also for the full speed of a fan whose restart failed before until its own check fails,
+/// <c>RestartFailed</c> once a kick did not start it (full speed until it turns; its silent stop
+/// stays off until it is recalibrated, the switch is seen off, its speed sensor changes or the service restarts). The
+/// stop itself is the control state <c>Stopped</c>. <c>null</c> = nothing to
+/// report, or a daemon that predates the field.
+/// </para>
 /// </summary>
 public sealed record IpcFan(
     string Id, string Name, double? Rpm, int Pwm, string Mode, bool CanControl, bool ManualOverride = false,
     string? ControlState = null, string? ControlCurveId = null, string? ReadOnlyReason = null, string? Tachometer = null,
-    string? CalibrationMismatch = null);
+    string? CalibrationMismatch = null, string? PairedTachometer = null, string? SilentStop = null);

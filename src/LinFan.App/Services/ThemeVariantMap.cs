@@ -22,14 +22,31 @@ public static class ThemeVariantMap
     /// <summary>Black and white, every text at least 7:1, outlined surfaces. Inherits Dark like <see cref="Terminal"/>.</summary>
     public static readonly ThemeVariant HighContrast = new("HighContrast", ThemeVariant.Dark);
 
+    /// <summary>Light lines on muted blue, a hint of grid, cards drawn with corner marks, square. Inherits Dark.</summary>
+    public static readonly ThemeVariant Blueprint = new("Blueprint", ThemeVariant.Dark);
+
+    /// <summary>Charcoal with cream edges and hard shadows, signal-yellow buttons, square. Inherits Dark.</summary>
+    public static readonly ThemeVariant Brutal = new("Brutal", ThemeVariant.Dark);
+
+    /// <summary>Navy console with glowing frames and chamfered corners. Inherits Dark.</summary>
+    public static readonly ThemeVariant Cockpit = new("Cockpit", ThemeVariant.Dark);
+
+    /// <summary>The themes that are variants of their own, each with its one instance.</summary>
+    private static readonly (ThemeChoice Choice, ThemeVariant Variant)[] OwnVariants =
+    [
+        (ThemeChoice.Terminal, Terminal),
+        (ThemeChoice.HighContrast, HighContrast),
+        (ThemeChoice.Blueprint, Blueprint),
+        (ThemeChoice.Brutal, Brutal),
+        (ThemeChoice.Cockpit, Cockpit),
+    ];
+
     /// <summary><c>System</c> → <see cref="ThemeVariant.Default"/> (folgt OS), sonst die feste Variante.</summary>
     public static ThemeVariant ToVariant(ThemeChoice choice) => choice switch
     {
         ThemeChoice.Light => ThemeVariant.Light,
         ThemeChoice.Dark => ThemeVariant.Dark,
-        ThemeChoice.Terminal => Terminal,
-        ThemeChoice.HighContrast => HighContrast,
-        _ => ThemeVariant.Default,
+        _ => OwnVariants.FirstOrDefault(o => o.Choice == choice).Variant ?? ThemeVariant.Default,
     };
 
     /// <summary>
@@ -44,10 +61,11 @@ public static class ThemeVariantMap
                 return ThemeChoice.Light;
             if (v == ThemeVariant.Dark)
                 return ThemeChoice.Dark;
-            if (v == Terminal)
-                return ThemeChoice.Terminal;
-            if (v == HighContrast)
-                return ThemeChoice.HighContrast;
+            foreach ((ThemeChoice choice, ThemeVariant own) in OwnVariants)
+            {
+                if (v == own)
+                    return choice;
+            }
         }
         return ThemeChoice.Dark;
     }

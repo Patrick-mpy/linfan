@@ -19,7 +19,7 @@ public class UpdateCheckServiceTests
         var svc = With(HttpStatusCode.OK,
             """{ "tag_name": "v0.2.0", "html_url": "https://github.com/o/r/releases/tag/v0.2.0" }""");
 
-        UpdateInfo? info = await svc.CheckAsync(Current);
+        UpdateInfo? info = (await svc.CheckAsync(Current)).Newer;
 
         Assert.NotNull(info);
         Assert.Equal("0.2.0", info!.LatestVersion);
@@ -27,24 +27,31 @@ public class UpdateCheckServiceTests
     }
 
     [Fact]
-    public async Task SameVersion_ReturnsNull()
+    public async Task SameVersion_IsUpToDate()
     {
         var svc = With(HttpStatusCode.OK, """{ "tag_name": "0.1.0" }""");
-        Assert.Null(await svc.CheckAsync(Current));
+        Assert.Equal(UpdateCheckResult.UpToDate, await svc.CheckAsync(Current));
     }
 
     [Fact]
-    public async Task OlderVersion_ReturnsNull()
+    public async Task OlderVersion_IsUpToDate()
     {
         var svc = With(HttpStatusCode.OK, """{ "tag_name": "0.0.9" }""");
-        Assert.Null(await svc.CheckAsync(Current));
+        Assert.Equal(UpdateCheckResult.UpToDate, await svc.CheckAsync(Current));
     }
 
     [Fact]
-    public async Task NotFound_ReturnsNull()  // vor dem ersten Release
+    public async Task NotFound_Fails() // a repo that is gone or renamed must not read as "up to date"
     {
         var svc = With(HttpStatusCode.NotFound, "Not Found");
-        Assert.Null(await svc.CheckAsync(Current));
+        Assert.Equal(UpdateCheckResult.Failed, await svc.CheckAsync(Current));
+    }
+
+    [Fact]
+    public async Task RateLimited_Fails()
+    {
+        var svc = With(HttpStatusCode.Forbidden, "rate limit");
+        Assert.Equal(UpdateCheckResult.Failed, await svc.CheckAsync(Current));
     }
 
     [Theory]
@@ -52,17 +59,17 @@ public class UpdateCheckServiceTests
     [InlineData("{ }")]                       // kein tag_name
     [InlineData("""{ "tag_name": 42 }""")]    // tag_name kein String
     [InlineData("""{ "tag_name": "garbage" }""")]
-    public async Task MalformedOrMissing_ReturnsNull(string body)
+    public async Task MalformedOrMissing_Fails(string body)
     {
         var svc = With(HttpStatusCode.OK, body);
-        Assert.Null(await svc.CheckAsync(Current));
+        Assert.Equal(UpdateCheckResult.Failed, await svc.CheckAsync(Current));
     }
 
     [Fact]
     public async Task MissingHtmlUrl_FallsBackToReleasesLatest()
     {
         var svc = With(HttpStatusCode.OK, """{ "tag_name": "0.2.0" }""");
-        UpdateInfo? info = await svc.CheckAsync(Current);
+        UpdateInfo? info = (await svc.CheckAsync(Current)).Newer;
         Assert.Equal("https://github.com/o/r/releases/latest", info!.ReleaseUrl);
     }
 
@@ -83,17 +90,17 @@ public class UpdateCheckServiceTests
         var svc = With(HttpStatusCode.OK,
             $$"""{ "tag_name": "0.2.0", "html_url": {{System.Text.Json.JsonSerializer.Serialize(htmlUrl)}} }""");
 
-        UpdateInfo? info = await svc.CheckAsync(Current);
+        UpdateInfo? info = (await svc.CheckAsync(Current)).Newer;
 
         Assert.Equal("https://github.com/o/r/releases/latest", info!.ReleaseUrl);
     }
 
     [Fact]
-    public async Task NetworkError_ReturnsNull()
+    public async Task NetworkError_Fails()
     {
         var svc = new UpdateCheckService(
             new HttpClient(new StubHandler((_, _) => throw new HttpRequestException("offline"))), "o/r");
-        Assert.Null(await svc.CheckAsync(Current));
+        Assert.Equal(UpdateCheckResult.Failed, await svc.CheckAsync(Current));
     }
 
     private sealed class StubHandler : HttpMessageHandler

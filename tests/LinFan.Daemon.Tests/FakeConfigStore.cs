@@ -46,9 +46,13 @@ internal sealed class FakeConfigStore : IConfigStore
     /// <summary>Makes <see cref="Load"/> throw until <see cref="SetAside"/> runs, like a config the daemon cannot use.</summary>
     public Exception? LoadFailure { get; set; }
 
+    /// <summary>Runs at the start of every <see cref="Load"/> with its number (1 for the first), e.g. to hold the setup.</summary>
+    public Action<int>? OnLoad { get; set; }
+
     public AppConfig Load()
     {
         LoadCount++;
+        OnLoad?.Invoke(LoadCount);
         if (LoadFailure is { } failure)
             throw failure;
         return Stored;

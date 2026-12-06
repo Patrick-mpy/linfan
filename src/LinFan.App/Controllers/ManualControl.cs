@@ -7,11 +7,10 @@ using LinFan.App.Services;
 namespace LinFan.App.Controllers;
 
 /// <summary>
-/// Temporäre Manuell-Steuerung eines Lüfters als Zuordnungs-/Identifikationshilfe (Geräte-Tab, Onboarding,
-/// Positions-Modal). Anders als die Dashboard-Steuerung ist sie „auf Zeit" gedacht: beim Verlassen der Fläche
-/// ruft die jeweilige Stelle <see cref="Revert"/> → zurück auf Kurve/Hardware-Auto. Zusätzlich verwirft der
-/// Daemon manuelle Overrides ohnehin beim letzten GUI-Disconnect, sodass kein Override vergessen liegen bleibt.
-/// Sendet gedrosselt über die geteilte <see cref="ManualPwmPump"/>; <see cref="LiveRpm"/> wird vom Poll-Loop gespeist.
+/// Temporary manual control of a fan, to hear, find or assign it (Settings › Fans, the assistant, the position dialog).
+/// Unlike the overview's manual control it is meant „for a while": leaving the surface calls <see cref="Revert"/> - back
+/// to the curve or hardware auto. The daemon also drops manual overrides once no client watches, so none is left behind.
+/// Sends throttled through the shared <see cref="ManualPwmPump"/>; <see cref="LiveRpm"/> is fed by the poll loop.
 /// </summary>
 public partial class ManualControl : ObservableObject
 {
@@ -19,7 +18,7 @@ public partial class ManualControl : ObservableObject
     private readonly ManualPwmPump _pump;
     private readonly Func<string, Task>? _sendAuto;
 
-    /// <summary>Nur steuerbare Lüfter zeigen den Slider (Gating in der View). Read-only-Kanäle bleiben außen vor.</summary>
+    /// <summary>Only controllable fans show the control (the view gates it); read-only channels stay out.</summary>
     public bool CanControl { get; }
 
     private bool _isActive;
@@ -32,8 +31,9 @@ public partial class ManualControl : ObservableObject
     private const int MaxPendingStaleTicks = 3;
 
     /// <summary>
-    /// Slider engagiert? <c>true</c> → manuell geregelt, <c>false</c> → zurück auf Kurve/Hardware-Auto. Engaging is
-    /// refused while <see cref="EngageBlocked"/> (the binding is told the old value again); letting go always works.
+    /// Manual control on? <c>true</c> → driven by hand, <c>false</c> → back to the curve or hardware auto. Engaging is
+    /// refused while <see cref="EngageBlocked"/> (the view locks the switch, see <see cref="CanToggle"/>); letting go
+    /// always works.
     /// </summary>
     public bool IsActive
     {
@@ -42,8 +42,7 @@ public partial class ManualControl : ObservableObject
         {
             if (value && !_isActive && EngageBlocked)
             {
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(ModeIndex));
+                OnPropertyChanged(); // refused: engaging is blocked
                 return;
             }
             if (SetActive(value))
@@ -55,7 +54,7 @@ public partial class ManualControl : ObservableObject
     {
         if (!SetProperty(ref _isActive, value, nameof(IsActive)))
             return false;
-        OnPropertyChanged(nameof(ModeIndex));
+        OnPropertyChanged(nameof(CanToggle));
         OnPropertyChanged(nameof(ShownPercent));
         OnPropertyChanged(nameof(ShownPercentText));
         return true;
@@ -66,17 +65,25 @@ public partial class ManualControl : ObservableObject
     /// switch claimed "manual"), runs dry (it writes no fan), or a calibration, identification or coupling runs - the
     /// daemon would only apply the setting once that releases the fan. Set by the owning row (see DeviceActionBlock).
     /// </summary>
-    [ObservableProperty] private bool _engageBlocked;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggle))]
+    private bool _engageBlocked;
 
-    /// <summary>Slider-Stellung in Prozent (0-100).</summary>
+    /// <summary>
+    /// The switch can be moved: off always, on only while <see cref="EngageBlocked"/> is not set. A switch that only
+    /// sprang back would stay on screen as „on": the binding ignores the value told back during its own write.
+    /// </summary>
+    public bool CanToggle => _isActive || !EngageBlocked;
+
+    /// <summary>The manual setting in percent (0-100).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShownPercent), nameof(ShownPercentText))]
     private double _percent;
 
-    /// <summary>Formatierte Live-Drehzahl (reine Anzeige) - gespeist vom Poll-Loop der jeweiligen Fläche.</summary>
+    /// <summary>The formatted live speed (display only), fed by the poll loop of the surface.</summary>
     [ObservableProperty] private string _liveRpm = "-";
 
-    /// <summary>The live speed as a bare number ("1180", "n/a") for the large readout next to the test slider.</summary>
+    /// <summary>The live speed as a bare number ("1180", "n/a") for the large readout next to the manual slider.</summary>
     [ObservableProperty] private string _liveRpmNumber = "-";
 
     /// <summary>
@@ -88,15 +95,8 @@ public partial class ManualControl : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShownPercent), nameof(ShownPercentText))]
     private double? _livePercent;
 
-    /// <summary>Segment switch "Curve | Manual": 0 = curve (or hardware auto), 1 = manual.</summary>
-    public int ModeIndex
-    {
-        get => IsActive ? 1 : 0;
-        set => IsActive = value == 1;
-    }
-
     /// <summary>
-    /// What the test slider shows: the manual setting while manual, else the live power - so switching to manual
+    /// What the manual slider shows: the manual setting while manual, else the live power - so switching to manual
     /// starts where the fan already is. Writing only takes while manual.
     /// </summary>
     public double ShownPercent
@@ -109,7 +109,7 @@ public partial class ManualControl : ObservableObject
         }
     }
 
-    /// <summary>The value beside the test slider: „40 %", or a dash while the live power is unknown.</summary>
+    /// <summary>The value beside the manual slider: „40 %", or a dash while the live power is unknown.</summary>
     public string ShownPercentText => IsActive || LivePercent is not null
         ? string.Create(CultureInfo.InvariantCulture, $"{ShownPercent:0} %")
         : "-";
@@ -123,16 +123,16 @@ public partial class ManualControl : ObservableObject
         _sendAuto = sendAuto;
     }
 
-    /// <summary>Test-Naht: Drossel-Intervall der Pumpe (in Tests auf <c>Zero</c>).</summary>
+    /// <summary>Test seam: the pump's throttle interval (<c>Zero</c> in tests).</summary>
     internal TimeSpan Throttle { set => _pump.Throttle = value; }
 
-    /// <summary>Test-Naht: läuft, solange die Pumpe noch sendet.</summary>
+    /// <summary>Test seam: runs as long as the pump still sends.</summary>
     internal Task PumpCompletion => _pump.Completion;
 
     private void OnIsActiveChanged(bool value)
     {
         if (!CanControl)
-            return; // read-only: nie engagieren (die View zeigt den Schalter ohnehin nicht)
+            return; // read-only: never engage (the view does not show the switch anyway)
         if (value)
         {
             _engagePending = true;
@@ -155,7 +155,7 @@ public partial class ManualControl : ObservableObject
             _pump.Set(PwmScale.ToPwm(value));
     }
 
-    /// <summary>Spiegelt die Live-Drehzahl (NaN/null → „n/a").</summary>
+    /// <summary>Mirrors the live speed (NaN/null → „n/a").</summary>
     public void SetLiveRpm(double? rpm)
     {
         LiveRpm = RpmText.Of(rpm);
@@ -187,10 +187,10 @@ public partial class ManualControl : ObservableObject
         SetActive(false);
     }
 
-    /// <summary>Beim Verlassen der Fläche (Sektion/Schritt/Dialog): Manuell beenden, zurück auf Auto/Kurve.</summary>
+    /// <summary>On leaving the surface (section, step, dialog): end manual control, back to the curve or auto.</summary>
     public void Revert()
     {
         if (IsActive)
-            IsActive = false; // löst OnIsActiveChanged → Stop + sendAuto
+            IsActive = false; // OnIsActiveChanged stops the pump and sends auto
     }
 }

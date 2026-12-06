@@ -32,5 +32,5 @@ public sealed class EnumMatchConverter : IValueConverter
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        throw new NotSupportedException("EnumMatchConverter ist nur für One-Way-Bindings gedacht.");
+        throw new NotSupportedException("EnumMatchConverter is one-way.");
 }

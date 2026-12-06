@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Drives the real GUI against the real daemon loop on fake hardware - see README.md here. Not part of LinFan.sln, so
+    the solution build, the tests and `dotnet format` of the solution leave it alone.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The end-to-end tests' name: LinFan.App and LinFan.Daemon open their internals to it (the IPC client's endpoint
+         seam, the internal MainWindow constructor, ApplyAppearance, the daemon's file logger). -->
+    <AssemblyName>LinFan.EndToEnd.Tests</AssemblyName>
+    <RootNamespace>LinFan.GuiSim</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The daemon tests' backend and the UI tests' login entry, shared rather than copied. -->
+    <Compile Include="..\..\tests\LinFan.Daemon.Tests\FakeHardware.cs" Link="FakeHardware.cs" />
+    <Compile Include="..\..\tests\LinFan.App.UiTests\FakeAutostart.cs" Link="FakeAutostart.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LinFan.App\LinFan.App.csproj" />
+    <ProjectReference Include="..\..\src\LinFan.Core\LinFan.Core.csproj" />
+    <ProjectReference Include="..\..\src\LinFan.Ipc\LinFan.Ipc.csproj" />
+    <ProjectReference Include="..\..\src\LinFan.Daemon\LinFan.Daemon.csproj" />
+  </ItemGroup>
+
+</Project>

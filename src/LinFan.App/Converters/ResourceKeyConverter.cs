@@ -26,5 +26,5 @@ public sealed class ResourceKeyConverter : IValueConverter
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        throw new NotSupportedException("ResourceKeyConverter ist nur für One-Way-Bindings gedacht.");
+        throw new NotSupportedException("ResourceKeyConverter is one-way.");
 }

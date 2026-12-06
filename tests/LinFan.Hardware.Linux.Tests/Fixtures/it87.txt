@@ -1,0 +1,13 @@
+# Source-derived (drivers/hwmon/it87.c, Documentation/hwmon/it87.rst; torvalds/linux master 2026-11-22): IT8728F
+# ("it8728"; mainline it87 does not know the IT8688E - that needs the out-of-tree driver). pwm1_enable is
+# S_IRUGO | S_IWUSR; 0 = full speed, 1 = manual, 2 = automatic. Values are illustrative.
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=it8728
+644 pwm1=128
+644 pwm1_enable=2
+644 pwm2=96
+644 pwm2_enable=2
+444 fan1_input=1100
+444 fan2_input=850
+444 temp1_input=34000
+644 temp1_type=4

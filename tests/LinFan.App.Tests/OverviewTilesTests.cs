@@ -10,7 +10,8 @@ using Xunit;
 namespace LinFan.App.Tests;
 
 /// <summary>
-/// <see cref="OverviewTiles"/> - the hottest-sensor, fans and profile tiles and the section captions from one snapshot.
+/// <see cref="OverviewTiles"/> - the hottest-sensor, average and fans tiles, the running profile and the section captions
+/// from one snapshot.
 /// </summary>
 public sealed class OverviewTilesTests
 {
@@ -61,7 +62,7 @@ public sealed class OverviewTilesTests
     [Fact]
     public void Hottest_IsTheHottestVisibleReadableSensor_WithItsSavedGroupName()
     {
-        OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true, unsavedChanges: false);
+        OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true);
 
         Assert.Equal("61.2 °C", tiles.HottestValue);   // the hidden 95 °C does not count
         Assert.Equal(61.24, tiles.HottestTemperature);
@@ -75,7 +76,7 @@ public sealed class OverviewTilesTests
     public void Hottest_Hot_IsSaidInTheTilesName_Ungrouped_Named()
     {
         OverviewTiles tiles = OverviewTiles.Build(
-            Snapshot(new[] { new SensorReading("x", "Loose", SensorKind.Temperature, "°C", 85) }), connected: true, unsavedChanges: false);
+            Snapshot(new[] { new SensorReading("x", "Loose", SensorKind.Temperature, "°C", 85) }), connected: true);
 
         Assert.True(tiles.HottestIsHot);
         Assert.Equal("Loose · Ungruppiert", tiles.HottestName);
@@ -86,7 +87,7 @@ public sealed class OverviewTilesTests
     [Fact]
     public void NoSensor_ShowsADash()
     {
-        OverviewTiles tiles = OverviewTiles.Build(Snapshot(Array.Empty<SensorReading>()), connected: true, unsavedChanges: false);
+        OverviewTiles tiles = OverviewTiles.Build(Snapshot(Array.Empty<SensorReading>()), connected: true);
 
         Assert.Equal("-", tiles.HottestValue);
         Assert.Equal("Keine Sensoren", tiles.HottestName);
@@ -95,37 +96,125 @@ public sealed class OverviewTilesTests
     [Fact]
     public void Fans_AverageTheControllableVisibleOnes_AndSayWhoControlsThem()
     {
-        OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true, unsavedChanges: false);
+        OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true);
 
         // f1 50 %, f2 20 %, f3 100 % → 57 %; speed only from the fans with a tachometer: (1200 + 900) / 2.
         Assert.Equal("Ø 57 % · 1050 RPM", tiles.FanHeadline);
         Assert.Equal("3 steuerbar · 1 über Kurven, 1 manuell, 1 sonstige", tiles.FanDetail);
-        Assert.Equal("4 Lüfter · Verlauf: letzte 60 Sek.", tiles.FanCountText); // the read-only one is in the table too
+        // The read-only one is in the table too; the hidden controllable one on hardware auto.
+        Assert.Equal("4 Lüfter · dazu 1 nicht gesteuert · Verlauf: letzte 60 Sek.", tiles.FanCountText);
     }
 
     [Fact]
     public void Fans_Offline_DoNotClaimWhoControlsThem()
     {
-        Assert.Equal("3 steuerbar", OverviewTiles.Build(Snapshot(), connected: false, unsavedChanges: false).FanDetail);
+        Assert.Equal("3 steuerbar", OverviewTiles.Build(Snapshot(), connected: false).FanDetail);
     }
 
     [Fact]
     public void Fans_InADryRun_CountByCurves()
     {
-        Assert.StartsWith("3 steuerbar · 1 über Kurven", OverviewTiles.Build(Snapshot(dryRun: true), true, false).FanDetail);
+        Assert.StartsWith("3 steuerbar · 1 über Kurven", OverviewTiles.Build(Snapshot(dryRun: true), true).FanDetail);
     }
 
     [Fact]
-    public void Profile_NamesTheRunningOne_CountsActiveCurves_AndUnsavedChanges()
+    public void Profile_NamesTheRunningOne()
     {
-        OverviewTiles clean = OverviewTiles.Build(Snapshot(), connected: true, unsavedChanges: false);
-        OverviewTiles dirty = OverviewTiles.Build(Snapshot(), connected: true, unsavedChanges: true);
+        OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true);
 
-        Assert.Equal("Ausgewogen", clean.ProfileName);
-        Assert.Equal("1 Kurve aktiv", clean.ProfileDetail); // the switched-off copy does not count
-        Assert.Equal("1 Kurve aktiv · ungespeicherte Änderungen", dirty.ProfileDetail);
-        Assert.Equal("Sensor → Kurve → Lüfter · Profil „Ausgewogen“", clean.LoopsSubtitle);
-        Assert.Equal("Profil: Ausgewogen, 1 Kurve aktiv", clean.ProfileTileName);
+        Assert.Equal("Ausgewogen", tiles.ProfileName);
+        Assert.Equal("Sensor → Kurve → Lüfter · Profil „Ausgewogen“", tiles.LoopsSubtitle);
+    }
+
+    private static readonly SensorReading[] Mixed =
+    {
+        new("t1", "Tctl", SensorKind.Temperature, "°C", 70),
+        new("t4", "CCD", SensorKind.Temperature, "°C", 60),
+        new("t5", "NVMe", SensorKind.Temperature, "°C", 35),
+        new("t2", "edge", SensorKind.Temperature, "°C", 95),         // hidden
+        new("t3", "Board", SensorKind.Temperature, "°C", double.NaN),
+    };
+
+    private static MonitorSnapshot WithCurves(params (CurveConfig Curve, FanConfig Fan)[] loops)
+    {
+        MonitorSnapshot snapshot = Snapshot(Mixed);
+        return snapshot with
+        {
+            Config = snapshot.Config with
+            {
+                Sensors = new[] { new SensorConfig { SensorId = "t2", Hidden = true } },
+                Curves = loops.Select(l => l.Curve).ToArray(),
+                Fans = loops.Select(l => l.Fan).ToArray(),
+            },
+        };
+    }
+
+    [Fact]
+    public void Average_IsTakenOverTheSensorsTheCurvesRead()
+    {
+        // t1 + t4 from the curve; the cool NVMe sensor does not count, the hidden and the unreadable one neither.
+        OverviewTiles tiles = OverviewTiles.Build(WithCurves(
+            (Quiet with { SourceSensorIds = new[] { "t1", "t4", "t2", "t3" } }, new FanConfig { FanId = "f1", AssignedCurveId = "c1" })),
+            connected: true);
+
+        Assert.Equal("65.0 °C", tiles.AverageValue);
+        Assert.Equal(65, tiles.AverageTemperature);
+        Assert.Equal("2 Sensoren deiner Kurven", tiles.AverageDetail);
+        Assert.Equal("Tctl, CCD", tiles.AverageSensors);
+        Assert.Equal("Ø Temperatur: 65.0 °C, 2 Sensoren deiner Kurven", tiles.AverageTileName);
+        Assert.True(tiles.HasReadableSensor);
+    }
+
+    [Fact]
+    public void Average_OfOneCurveSensor_NamesIt()
+    {
+        OverviewTiles tiles = OverviewTiles.Build(WithCurves((Quiet, new FanConfig { FanId = "f1", AssignedCurveId = "c1" })), true);
+
+        Assert.Equal("70.0 °C", tiles.AverageValue);
+        Assert.Equal("Sensor deiner Kurve: Tctl", tiles.AverageDetail);
+    }
+
+    /// <summary>
+    /// A curve that drives no fan - switched off, without a fan, or only with one LinFan leaves alone - does not pick the
+    /// sensors: then every visible readable one counts.
+    /// </summary>
+    [Fact]
+    public void Average_WithoutADrivingCurve_IsOverEveryVisibleSensor()
+    {
+        OverviewTiles off = OverviewTiles.Build(WithCurves(
+            (Quiet with { Enabled = false }, new FanConfig { FanId = "f1", AssignedCurveId = "c1" })), true);
+        OverviewTiles leftAlone = OverviewTiles.Build(WithCurves(
+            (Quiet, new FanConfig { FanId = "f1", AssignedCurveId = "c1", Hidden = true })), true);
+        OverviewTiles none = OverviewTiles.Build(WithCurves(), true);
+
+        foreach (OverviewTiles tiles in new[] { off, leftAlone, none })
+        {
+            Assert.Equal("55.0 °C", tiles.AverageValue); // (70 + 60 + 35) / 3
+            Assert.Equal("Alle 3 Sensoren", tiles.AverageDetail);
+            Assert.Equal("Tctl, CCD, NVMe", tiles.AverageSensors);
+        }
+    }
+
+    [Fact]
+    public void Average_WhenTheCurvesSensorsCannotBeRead_IsOverEveryVisibleSensor()
+    {
+        OverviewTiles tiles = OverviewTiles.Build(WithCurves(
+            (Quiet with { SourceSensorIds = new[] { "t2", "t3" } }, new FanConfig { FanId = "f1", AssignedCurveId = "c1" })), true);
+
+        Assert.Equal("55.0 °C", tiles.AverageValue); // the hidden and the unreadable source give way to t1, t4, t5
+        Assert.Equal("Alle 3 Sensoren", tiles.AverageDetail);
+    }
+
+    [Fact]
+    public void Average_WithoutAReadableSensor_ShowsADash()
+    {
+        OverviewTiles tiles = OverviewTiles.Build(Snapshot(new[] { new SensorReading("x", "X", SensorKind.Temperature, "°C", double.NaN) }), true);
+
+        Assert.Equal("-", tiles.AverageValue);
+        Assert.True(double.IsNaN(tiles.AverageTemperature));
+        Assert.Equal("Keine Sensoren", tiles.AverageDetail);
+        Assert.Null(tiles.AverageSensors); // no empty tooltip
+        Assert.False(tiles.HasReadableSensor);
     }
 
     [Fact]
@@ -134,10 +223,10 @@ public sealed class OverviewTilesTests
         try
         {
             Localizer.Instance.SetLanguage(LanguageChoice.English);
-            OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true, unsavedChanges: false);
+            OverviewTiles tiles = OverviewTiles.Build(Snapshot(), connected: true);
 
             Assert.Equal("3 controllable · 1 by curves, 1 manual, 1 other", tiles.FanDetail);
-            Assert.Equal("1 curve active", tiles.ProfileDetail);
+            Assert.Equal("Your curve’s sensor: Tctl", tiles.AverageDetail);
         }
         finally
         {

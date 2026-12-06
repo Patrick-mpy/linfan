@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:LinFan.App.Controllers"
+             xmlns:ctrl="clr-namespace:LinFan.App.Controls"
+             x:Class="LinFan.App.Controls.AirflowRoleList"
+             x:Name="Root"
+             ClipToBounds="False">
+    <ItemsControl ItemsSource="{Binding #Root.Roles}">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <ctrl:AutoFillGrid MinItemWidth="{Binding $parent[ctrl:AirflowRoleList].MinTileWidth}" Spacing="{StaticResource SpacingMd}" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="c:AirflowRoleTile">
+                <Border Classes="roleTile" Classes.unused="{Binding IsUnused}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Border Grid.Column="0" Classes="miniCurve" VerticalAlignment="Top">
+                            <ctrl:MiniCurve Width="64" Height="36" Samples="{Binding Samples}"
+                                            DotTemperature="NaN" Stroke="{DynamicResource Accent}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <WrapPanel ItemSpacing="6" LineSpacing="2">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <ctrl:StatusChip Text="{Binding StateText}" Tone="{Binding StateTone}" ToolTip.Tip="{Binding StateTooltip}"
+                                                 IsVisible="{Binding StateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </WrapPanel>
+                            <Button Classes="link" Content="{Binding CurveName}" Command="{Binding Open}"
+                                    IsVisible="{Binding InProfile}" FontSize="12" HorizontalAlignment="Left" />
+                            <TextBlock Text="{Binding CurveName}" IsVisible="{Binding !InProfile}" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap">
+                                <Run Text="{Binding Who}" />
+                                <Run Text=" · " />
+                                <Run Text="{Binding Detail}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding FansText}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

@@ -19,6 +19,36 @@ public class AutoFillGridTests
     public void Columns_AreAsManyAsFit(double width, int columns) =>
         Assert.Equal(columns, AutoFillGrid.ColumnsFor(width, minItemWidth: 250, spacing: 10, count: 5));
 
+    [Theory]
+    [InlineData(4, 4, 4)]
+    [InlineData(3, 4, 2)] // never three and one
+    [InlineData(2, 4, 2)]
+    [InlineData(1, 4, 1)]
+    [InlineData(6, 4, 4)] // never more columns than children
+    [InlineData(4, 6, 3)]
+    [InlineData(4, 5, 1)] // a prime count only fills rows as one column
+    public void EvenColumns_FillEveryRow(int columns, int count, int even) =>
+        Assert.Equal(even, AutoFillGrid.EvenColumns(columns, count));
+
+    [AvaloniaFact]
+    public void EvenRows_TurnsThreeAndOne_IntoTwoAndTwo()
+    {
+        var tiles = Enumerable.Range(0, 4).Select(_ => new Border { Height = 40 }).ToArray();
+        var grid = new AutoFillGrid { MinItemWidth = 200, Spacing = 10, EvenRows = true };
+        grid.Children.AddRange(tiles);
+
+        grid.Measure(new Size(700, double.PositiveInfinity)); // three would fit
+        grid.Arrange(new Rect(0, 0, 700, grid.DesiredSize.Height));
+
+        Assert.Equal(40 + 10 + 40, grid.DesiredSize.Height);
+        Assert.Equal(new Rect(0, 0, 345, 40), tiles[0].Bounds);
+        Assert.Equal(new Rect(355, 50, 345, 40), tiles[3].Bounds);
+
+        grid.Measure(new Size(900, double.PositiveInfinity)); // four fit
+        grid.Arrange(new Rect(0, 0, 900, grid.DesiredSize.Height));
+        Assert.Equal(40, grid.DesiredSize.Height);
+    }
+
     [AvaloniaFact]
     public void Children_FillTheWidth_RowByRow()
     {

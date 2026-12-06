@@ -6,6 +6,190 @@ the git tag `vX.Y.Z` is the source of truth.
 
 Open items are tracked as GitHub issues.
 
+## [0.6.0] - 2026-12-06
+
+A setup assistant rebuilt around the case and its airflow, a shorter one for laptops, a live log for when something
+goes wrong - calibration that no longer mistakes a start boost for a fan's speed, and case fans that may stop while
+their curve is at 0 %.
+
+### Added
+
+- **Missing mainboard sensors are explained and can be fixed** (Linux). Most mainboard sensor chip drivers (nct6775,
+  it87 …) do not load by themselves. LinFan offers to load the right one for good (it asks for the administrator
+  password); the overview points to it while it is missing, and the notice can be hidden with "Don't show again".
+- **Settings › Diagnostics:** the service's log, live and filterable, with verbose logging for 30 minutes on request,
+  and "Save diagnosis …", one ZIP with logs, versions, state and configuration - the service's own log file included,
+  without the entries that name who connected. Home folder, user and computer names are replaced in it. `"plausibilityTrace": true` in the service's `config.json` adds each fan's speed against its
+  calibration to `plausibility.log`.
+- **Settings › Program** replaces "Start & background" and holds the **over-temperature limit**, which the app can now
+  set (60-105 °C). Where the CPU's own throttling point is known (Intel on Linux, common desktop Ryzen), it suggests a
+  limit 3 °C above it, so a Ryzen 7000/9000 at 95 °C under load no longer trips the fail-safe.
+- **Fans can be left to hardware auto.** A "Controlled by LinFan" switch per fan replaces hiding it: the fan stays with
+  the firmware even where a profile gives it a curve, and its air still counts in the airflow analysis. Hidden fans that
+  a profile gives a curve are controlled again on the first start, as they already ran on it.
+- **A "Motherboard" position** for onboard fans, and **Blueprint, Brutal and Cockpit themes** with an accent colour picker.
+- **Airflow role curves: "With several sensors, what counts" - Automatic or Maximum.** Automatic averages a component's sensors;
+  Maximum lets the hottest one decide. The speed-sensor row names the fan that took it.
+- **Silent stop: "Stop at 0 %".** A calibrated fan may stop while its curve is at 0 %, switched per fan or per mounting
+  position in Settings › Fans. It restarts with a short kick and is checked to turn; one that does not runs at full speed
+  until it turns, and does not stop again until it is recalibrated or the computer restarts (the overview warns when it
+  does not start). Above 0 % it runs at least at its start point. The switch stays locked, with the reason, for pumps,
+  fans that never stood still during calibration, and calibrations from an older version. The setup assistant presets it
+  for case fans in a desktop case.
+- **Calibrate all fans, or the ticked ones,** from Settings › Fans. Fans without a speed sensor are skipped; the summary
+  afterwards says which fans can stop at 0 %.
+- **Fans and sensors that appear while the service runs** (a fan plugged in on a bench, a driver loaded later) show up
+  within seconds, and a returning fan is brought into a known state: its curve, or hardware auto (full speed where there
+  is no automatic mode).
+- **"Not connected" fan position** for an empty mainboard header, kept out of the airflow views. Offered only for fans
+  that have not shown a speed since the window opened.
+- **Curve editor crosshair** with the temperature and fan speed at the pointer.
+- **Water-cooling pumps (groundwork):** a pump is never run below 30 % (its manual sliders stop there) or handed to
+  firmware auto, and a stalled pump sends every fan to full speed. Any controllable fan can be marked as a pump with the
+  "Water pump" switch, in the settings and in the setup assistant. The assistant asks for the marking before the first
+  calibration and saves it at once; calibration, identification and coupling stay locked until the service has it, so
+  no unmarked pump is run out like a fan. Tested with a case fan standing in for a pump, not yet with a real pump -
+  as a backup, set the pump header to full speed in the BIOS (see docs/HARDWARE.md).
+- **Calibration is logged in detail:** every step, its run-out, probes and start search go to the service log, and
+  `calibrate` prints them live. The app says "Finding the start point …" while the start search runs.
+- **If the LinFan service hangs on Windows, it hands the fans back and restarts itself.** When the control loop has not
+  run for 30 seconds, the fans go to their safe state and the service ends, so Windows starts it again about 3 seconds
+  later. A sleep or hibernation does not count as a hang.
+
+### Changed
+
+- **Settings › Fans: the separate "Test" block is gone.** Manual control moved into "Advanced": the power range has a
+  "Control manually" switch that turns its track into one slider, with the power and the live speed beside it.
+- **Starting a calibration ends a fan's manual speed.** The calibration takes the fan over, and afterwards the curve (or
+  hardware auto) runs it again. Identifying and coupling keep the manual speed.
+- **A new setup assistant: welcome, fans, airflow & profile, done.** It first asks for the kind of computer (tower,
+  server, laptop or open bench). Placing a fan is a click into the case diagram, the airflow step shows the pressure
+  balance, and any step can be revisited. Laptops get a shorter assistant without a case view or pressure balance.
+- **The overview shows four tiles** (status, hottest sensor, average temperature, fans) with the notices below them.
+  The average covers the sensors the running profile's curves read. The status tile says what the service is doing.
+- **A hot sensor is a notice, no longer critical.** From 80 °C it shows orange; it turns critical only when it stays
+  within 5 °C of the over-temperature limit for 30 seconds.
+- **Settings in plain, short sentences**, and locked actions say why. Start points show in percent ("starts at 38 %").
+- **Import and reset wait for the service's answer** and say whether they were applied, corrected, refused, replaced or failed.
+- **Start at login is per user.** The Windows installer no longer offers a machine-wide autostart; switch it on under
+  Settings › Program.
+- **The window in the tray frees its memory.** With "Keep running in the background when closed", closing the window
+  releases its memory about two seconds later (about 40 MB less on Windows 10 with the overview open). Unsaved edits and
+  the open area are kept.
+- **The app in the tray does less work:** it applies no state and asks the service to stop sending snapshots until a
+  window comes back. Manual fan speeds set in the overview end when the window goes to the tray.
+- **Built for .NET 10** (LTS) instead of .NET 8, which reached end of support on 10 November 2026. **Smaller downloads
+  and installs:** the Linux tarball, `.run` and `.deb` and the Windows installer ship a single .NET runtime for both the app and the
+  service (the installer is about 37 MB instead of 61 MB).
+- **"Full speed" instead of "Hardware auto"** where LinFan keeps a fan at full speed (a pump without a curve, a fan
+  without an automatic mode, a Dell laptop fan sharing its switch). The tooltip says why.
+- **A pump that does not turn during calibration** gets its own message, asking to check that the pump runs.
+- **Command line and service log are in English.**
+- **Settings › Fans shows a fan's warnings in its row** (standstill, failed control, a calibration that no longer fits),
+  at the top of Advanced while it is open.
+
+### Fixed
+
+- **Importing a file that is no LinFan backup no longer empties the configuration.** A copy of the service's own
+  `config.json`, or any other JSON without a configuration in it, was offered as a backup with no fans, profiles or
+  curves, and confirming it replaced everything with that. Such a file is now refused as no valid backup.
+- **A fan that no longer follows its setting is noticed at low speeds too.** Near its start point a fan's speed was not
+  compared with its calibration at all, so one stuck at full speed went unnoticed there - for some fans most of their
+  everyday range. It now counts when the fan turns clearly faster than it did at the end of that range, and the notice
+  asks to check the plug as well.
+- **The overview's calibration notices** (the new 0 % stop, the fans not calibrated yet) no longer appear while a
+  calibration runs, including between the fans of "Calibrate all", and no longer count fans without a speed sensor,
+  which no calibration can measure.
+- **Long fan names** no longer run over the overview's fan table or the control loops' chips: they are trimmed, and the
+  full name shows in the tooltip.
+- **The "Advanced" header** opens from anywhere in its row.
+- **The bulk position menu shows the current positions each time it opens.** After changing the case type it still
+  listed the old case's positions. Likewise the sensors' "Move to" menu kept the groups it first showed, and the airflow
+  proposal's profile menu the profiles it first showed - new or renamed ones were missing, and the running profile, or
+  a target changed outside the menu, could be marked wrong.
+- **Windows: fans on Nuvoton NCT6683D, NCT6686D and NCT6687D boards go to 100 % when LinFan lets go of them.** The
+  hardware library does not return them to the board's automatic control, so they stayed at a fixed speed while shown as
+  automatic. Winbond W83627, W83667 and W83687 fans were never handed back at all. Fans LinFan never controlled stay on
+  the board's automatic control.
+- **Windows: USB fan controllers (NZXT Kraken, Razer PWM PC Fan Controller) are no longer set to a fixed speed.** A fan
+  LinFan controlled goes to 100 % on every hand-back; one it never controlled is left as the controller has it.
+- **Windows: ARCTIC Fan Controllers and AMD Radeon graphics fans are read-only.** The ARCTIC driver can stop the
+  controller's other fans with its first write, and the Radeon interface is ignored by current drivers. ARCTIC
+  controllers are no longer set to 30 % when LinFan closes.
+- **Windows: a read-only run without administrator rights no longer hands fans back on exit,** and a hand-back the
+  hardware silently refuses leaves full speed (not at a Windows shutdown or restart, where fans are handed straight to
+  the board). Switching a fan to manual starts it at full speed.
+- **Windows: fans on hardware auto show their actual power,** not 0 or the last value LinFan wrote.
+- **Windows: a CPU temperature LinFan cannot read is no longer taken for 0 °C.** Without a working PawnIO driver the
+  library reports the CPU as 0 °C, on some AMD chips even below zero. Such a reading now counts as unreadable.
+- **A mainboard temperature input with no sensor no longer trips the fail-safe.** Super-I/O chips report it as -128 or
+  127 °C and flip between them. 127 °C counts as over-temperature only together with -128 °C on a mainboard chip.
+- **A fan whose writes keep failing** is handed to the firmware after three failed writes and retried a minute later,
+  instead of switching every second. **A fan the firmware takes back** (Linux) is back on its curve within 30 seconds.
+- **A fan whose curve held it at 0 %** goes to the firmware when the curve's sensor becomes unreadable, instead of staying stopped.
+- **Linux, Nuvoton chips:** a handed-back fan returns to the BIOS's own mode instead of "Thermal Cruise", which many boards
+  leave at 0 °C targets, making fans run loud.
+- **Linux: NZXT Kraken coolers (2023, X53/Z53) are handed back at full speed**; their driver's automatic mode would load
+  an empty curve.
+- **Linux, Dell laptops (dell_smm):** when LinFan drives one fan, the others run at full speed rather than on their last
+  speed; the BIOS takes them back only together.
+- **Linux: fans the driver does not let anyone write are shown read-only**, and fans on controllers without a mode switch
+  (Corsair Commander Pro, Aqua Computer, ASUS ROG Ryujin, some Dell laptops) can be calibrated and set by hand.
+- **Linux: NVMe drives and memory modules keep their names after a reboot**, keyed by PCI address and slot. Existing
+  settings move over on the first start.
+- **Linux: the service starts on systems without ICU**; before, the fail-safe never ran there.
+- **A failing control loop restarts the service** (exit code 1 instead of 0), so systemd and the Windows failure actions
+  start it again.
+- **Windows: a missing PawnIO driver is named** in the setup assistant, Settings › Diagnostics and the overview, with a
+  button to PawnIO's site. LinFan does not install PawnIO yet.
+- **Windows: the service waits for a LinFan daemon started by hand** instead of failing and restarting every few seconds,
+  and GUI connections can no longer end up at that daemon.
+- **Windows installer:** an upgrade right after a crash no longer stops with "could not be stopped", and a failed service
+  setup is reported (silent install: exit code 10). A second setup started while one is running now says so and exits
+  instead of running alongside it.
+- **Windows install script:** an upgrade no longer leaves the service stopped when a file of the old build is still in
+  use - it waits up to 10 s, and if the copy fails the previous build is put back and started again. Upgrades keep the
+  plausibility trace (`logs\plausibility.log`) instead of deleting it.
+- **Calibration no longer stores a wrong start point.** A PWM that the fan holds only while turning is not stored, and
+  the start point is found to about 3 % rather than a whole 12.5 % ramp step. A start boost is no longer stored as speed.
+- **Calibration waits until a fan really stands** and a fan that is still coasting down is no longer taken for one that
+  holds its speed. A calibration takes up to about a minute longer.
+- **Calibration measures full speed** (the ramp ended at 87 %), and fans that run fast at 0 % are calibrated, coupled
+  and identified correctly. Recalibrate such a fan once.
+- **Calibration discards a measurement whose speed does not follow the PWM**, and a fan that never turned fails with
+  "did not turn at any step". An unplugged fan no longer replaces its stored calibration.
+- **Impossible speeds** (above three times the calibrated maximum or 20,000 RPM) count as no reading, in the plausibility
+  check, in calibration and for pumps.
+- **Automatic speed-sensor coupling and the standstill warning are more precise:** a coasting fan is not misread, an
+  unreadable sensor is not counted as 0, and a fan that stands still is reported about a minute after it should turn.
+- **Calibration and coupling** report "Another fan action is still running" at once instead of timing out.
+- **A calibration started right after another one finished** is no longer cancelled a second later.
+- **Overview and settings:** the manual slider is locked while a fan is calibrated, identified or coupled; the setup
+  assistant's "Calibrate" is enabled without first moving a fan's switch; saving keeps a curve source that is not detected
+  right now.
+- **Command line exit codes:** `calibrate` exits with 4 when it discards a measurement and with 3 when cancelled or when
+  the temperature is lost; `auto` on a fan without hardware auto sets full speed and exits with 0 instead of 1.
+- **Settings survive an unreadable `ui.json`:** window size and dismissed hints are kept.
+- **A double click on the tray icon** no longer opens two windows.
+
+### Compatibility
+
+- **Recalibrate your fans after updating.** Fans calibrated by an older version show "Recalibrate", and the overview
+  suggests it: their calibrations can hold start points or speeds that the fixes above correct. Fans that run fast at
+  0 % need one recalibration.
+- **Windows NCT6683D/6686D/6687D and Winbond W83627/W83667/W83687 boards: restart the PC after updating LinFan.**
+- **Windows: the service runs from the `App` folder.** An upgrade removes the old `Daemon` folder and updates the
+  service's program path. A first install asks for a restart; unattended installs need `/NORESTART`.
+- **Command line output is in English.** Scripts that parse the German output need adjusting.
+- **Older services** read the "Motherboard" position as no position (set it again after updating both), and do not know
+  the tray pause: the service then logs a warning ("IPC-Kommando ignoriert") each time the window goes to the tray.
+- **An app up to 0.5.0** shows a calibration the service refused as busy, or discarded as not following the PWM, as an unknown error.
+- **Windows:** curves on AMD Radeon and ARCTIC fans no longer apply; the driver or the controller keeps them.
+- **macOS 14 and Linux with a glibc older than 2.27** are no longer supported. .NET 10 runs on macOS 15 and later and on
+  Linux with glibc 2.27 or later.
+- **App and service of different versions** read "Controlled by LinFan" differently - both safely. The app names a
+  service that runs another version.
+
 ## [0.5.0] - 2026-11-13
 
 A new overview that shows what needs attention, an app that notices replaced hardware - and a security review of

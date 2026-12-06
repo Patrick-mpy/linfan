@@ -68,4 +68,15 @@ public class UntrustedTextTests
         Assert.Equal("Fan", UntrustedText.Strip(hidden));
         Assert.Equal("Fan\\U000E0041\\U000E0042", UntrustedText.Escape(hidden));
     }
+
+    [Fact]
+    public void Cap_NeverSplitsASurrogatePair()
+    {
+        string text = new string('x', 9) + "\U0001F600" + "tail"; // the emoji's high surrogate is character 10
+
+        string capped = UntrustedText.Cap(text, 10);
+
+        Assert.StartsWith(new string('x', 9) + " …", capped);
+        Assert.Contains("[6 characters cut]", capped);
+    }
 }

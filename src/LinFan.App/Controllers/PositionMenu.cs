@@ -10,14 +10,16 @@ namespace LinFan.App.Controllers;
 /// The position menu (settings list rows, bulk bar, position dialog): only the positions the case type has
 /// (<see cref="CaseSchema.IsInSchema"/>), under headings - coolers, then the case positions (a tower: intake and exhaust by
 /// their short name „Vorn" …; a server: with the usual front-to-rear flow first; a laptop: its vents in their usual
-/// direction first, named as the schema names them), then the rest. No submenus.
+/// direction first, named as the schema names them), then the rest. No submenus. „Nicht angeschlossen" only for fans that
+/// read no speed so far, or where it is the current value.
 /// </summary>
 public static class PositionMenu
 {
     /// <param name="current">The value to mark; <c>null</c> builds plain actions (the bulk menu has no current value).</param>
     /// <param name="detail">A note per position on the right (the dialog: who sits there), or none.</param>
+    /// <param name="offerNotConnected">Offer „Nicht angeschlossen": the fans the menu acts on read no speed so far.</param>
     public static List<MenuChoice> Build(FanLocation? current, Action<FanLocation> pick, CaseType caseType,
-                                         Func<FanLocation, string>? detail = null)
+                                         Func<FanLocation, string>? detail = null, bool offerNotConnected = true)
     {
         Localizer l = Localizer.Instance;
         (FanLocation, string) Full(FanLocation loc) => (loc, FanLocationOption.For(loc).Display);
@@ -27,7 +29,8 @@ public static class PositionMenu
         var sections = new List<(string Heading, (FanLocation Loc, string Header)[] Items)>();
         if (caseType == CaseType.Laptop)
         {
-            sections.Add((l["FanPositionMenu.LaptopFans"], [Schema(FanLocation.CpuCooler), Schema(FanLocation.GpuCooler)]));
+            sections.Add((l["FanPositionMenu.LaptopFans"],
+                [Schema(FanLocation.CpuCooler), Schema(FanLocation.GpuCooler), Schema(FanLocation.Other)]));
             sections.Add((l["FanPositionMenu.LaptopVents"],
             [
                 Schema(FanLocation.CaseBottomIntake), Schema(FanLocation.CaseTopIntake),
@@ -41,7 +44,7 @@ public static class PositionMenu
         }
         else
         {
-            sections.Add((l["FanPositionMenu.Coolers"], [Full(FanLocation.CpuCooler), Full(FanLocation.GpuCooler), Full(FanLocation.Radiator)]));
+            sections.Add((l["FanPositionMenu.Coolers"], [Full(FanLocation.CpuCooler), Full(FanLocation.GpuCooler), Full(FanLocation.Radiator), Full(FanLocation.Motherboard)]));
         }
         if (caseType == CaseType.Tower)
         {
@@ -68,7 +71,14 @@ public static class PositionMenu
                 [Schema(FanLocation.CaseFrontIntake), Schema(FanLocation.FanWall), Schema(FanLocation.CaseRearExhaust)]));
             sections.Add((l["FanPositionMenu.ServerAgainst"], [Schema(FanLocation.CaseFrontExhaust), Schema(FanLocation.CaseRearIntake)]));
         }
-        sections.Add((l["FanPositionMenu.Other"], [Full(FanLocation.Psu), Full(FanLocation.Other), (FanLocation.Unspecified, l["FanSections.NoPosition"])]));
+        // A laptop lists „Sonstige" as „CPU & GPU" among its fans.
+        (FanLocation, string)[] rest = caseType == CaseType.Laptop
+            ? [Full(FanLocation.NotConnected), (FanLocation.Unspecified, l["FanSections.NoPosition"])]
+            : [Full(FanLocation.Psu), Full(FanLocation.Other), Full(FanLocation.NotConnected), (FanLocation.Unspecified, l["FanSections.NoPosition"])];
+        // A fan that turned is plugged in; one already marked keeps its mark in the menu.
+        if (!offerNotConnected && current != FanLocation.NotConnected)
+            rest = [.. rest.Where(i => i.Item1 != FanLocation.NotConnected)];
+        sections.Add((l["FanPositionMenu.Other"], rest));
 
         var menu = new List<MenuChoice>();
         foreach ((string heading, (FanLocation Loc, string Header)[] items) in sections)

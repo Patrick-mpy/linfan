@@ -39,6 +39,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LinFan.Hardware.Windows.Tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LinFan.Hardware.Mac.Tests", "tests\LinFan.Hardware.Mac.Tests\LinFan.Hardware.Mac.Tests.csproj", "{5676329D-723D-4BCE-B832-4EBC7D32B2C8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LinFan.EndToEnd.Tests", "tests\LinFan.EndToEnd.Tests\LinFan.EndToEnd.Tests.csproj", "{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -241,6 +243,18 @@ Global
 		{5676329D-723D-4BCE-B832-4EBC7D32B2C8}.Release|x64.Build.0 = Release|Any CPU
 		{5676329D-723D-4BCE-B832-4EBC7D32B2C8}.Release|x86.ActiveCfg = Release|Any CPU
 		{5676329D-723D-4BCE-B832-4EBC7D32B2C8}.Release|x86.Build.0 = Release|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Debug|x64.Build.0 = Debug|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Debug|x86.Build.0 = Debug|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Release|x64.ActiveCfg = Release|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Release|x64.Build.0 = Release|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Release|x86.ActiveCfg = Release|Any CPU
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -262,5 +276,6 @@ Global
 		{73E61516-C213-4EDC-8F03-FBD2FE64A137} = {BEC8B08F-CF9A-4383-A6EB-E51740849E57}
 		{FB404BAB-C2DD-4FDF-A027-34604645140C} = {BEC8B08F-CF9A-4383-A6EB-E51740849E57}
 		{5676329D-723D-4BCE-B832-4EBC7D32B2C8} = {BEC8B08F-CF9A-4383-A6EB-E51740849E57}
+		{2E7E07A9-5AC4-4C60-BEF6-F91ABB57A23B} = {BEC8B08F-CF9A-4383-A6EB-E51740849E57}
 	EndGlobalSection
 EndGlobal

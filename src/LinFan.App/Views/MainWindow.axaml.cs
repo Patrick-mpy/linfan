@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,9 +19,9 @@ using LinFan.Core.Models;
 namespace LinFan.App.Views;
 
 /// <summary>
-/// Hauptfenster. Code-Behind bleibt minimal (nur reine UI-Belange) - Logik liegt im Controller.
-/// Zuständig hier: Onboarding-Dialog (folgt <see cref="MainController.Onboarding"/>), die
-/// Unsaved-Nachfrage beim Schließen und das Merken der Fenster-Geometrie (<see cref="UiSettingsStore"/>).
+/// The main window. Its code-behind keeps to pure UI concerns - the logic lives in the controller. Handled here: the
+/// setup assistant's dialog (follows <see cref="MainController.Onboarding"/>) and the other dialogs the controller asks
+/// for, the unsaved-changes prompt on closing and the window geometry (<see cref="UiSettingsStore"/>).
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -29,34 +30,43 @@ public partial class MainWindow : Window
     private bool _allowClose;
     private bool _quitRequested;
 
-    /// <summary>Setzt die App, sobald ein Tray-Icon erfolgreich erstellt wurde. Ohne Tray wird nie ins Tray minimiert.</summary>
+    /// <summary>Set by <see cref="MainWindowHost"/> when a tray icon exists. Without one the window never goes to the tray.</summary>
     internal bool TrayAvailable { get; set; }
 
-    // Zuletzt bekannte Normal-Geometrie (weder maximiert noch minimiert). Die persistieren wir, damit ein
-    // maximiert geschlossenes Fenster beim Entmaximieren eine sinnvolle Größe/Position zurückbekommt
-    // (Maximiert/Minimiert liefern sonst eine unbrauchbare Geometrie).
+    /// <summary>The window closed to go to the tray, not to quit - the app runs on.</summary>
+    internal bool ReleasedToTray { get; private set; }
+
+    // The last known normal geometry (neither maximized nor minimized). Saved so that a window closed maximized gets a
+    // sensible size and position back when it is restored - maximized or minimized it would report an unusable one.
     private double? _normalWidth;
     private double? _normalHeight;
     private PixelPoint? _normalPosition;
 
-    public MainWindow() : this(new UiSettingsStore())
+    /// <summary>For the XAML loader and the designer only - the app opens the window with its controller.</summary>
+    public MainWindow() : this(null, new UiSettingsStore())
     {
     }
 
-    /// <summary>Store-Injektion für Tests (wie <see cref="SettingsController"/>) - sonst schriebe jeder Test,
-    /// der das Fenster schließt, die echte Geometrie des Nutzers um.</summary>
-    internal MainWindow(UiSettingsStore settingsStore)
+    public MainWindow(MainController controller) : this(controller, new UiSettingsStore())
+    {
+    }
+
+    /// <summary>The store is injected for tests (like <see cref="SettingsController"/>'s) - otherwise every test that
+    /// closes the window would overwrite the user's real geometry. The controller comes only through here: the window's
+    /// subscriptions (<see cref="Resubscribe"/>) would not follow a later DataContext.</summary>
+    internal MainWindow(MainController? controller, UiSettingsStore settingsStore)
     {
         _settingsStore = settingsStore;
+        DataContext = controller;
         InitializeComponent();
         RestoreGeometry(_settingsStore.Load());
 
-        // Normal-Geometrie live mitführen, solange das Fenster im Normal-Zustand ist. Genau EINMAL für die
-        // Fenster-Lebensdauer abonnieren (nicht in OnOpened): OnOpened feuert nach jedem Tray-Restore
-        // (Show nach Hide) erneut, ein Abo dort summierte sich pro Restore zu Handler-Leaks. Beide Handler
-        // sind ohne Screens nutzbar (anders als die Off-Screen-Zentrierung in OnOpened).
-        PositionChanged += (_, _) => CaptureNormalGeometry();
-        SizeChanged += (_, _) => CaptureNormalGeometry();
+        // Track the normal geometry while the window is in its normal state. Both handlers work without screens, unlike
+        // the off-screen centring in OnOpened. Captured after the event: on Windows a window that maximizes reports its
+        // new position and size before its WindowState follows (Avalonia's WM_SIZE raises Resized first), so a capture
+        // inside the event would take the maximized geometry as the normal one.
+        PositionChanged += (_, _) => Dispatcher.UIThread.Post(CaptureNormalGeometry, DispatcherPriority.Background);
+        SizeChanged += (_, _) => Dispatcher.UIThread.Post(CaptureNormalGeometry, DispatcherPriority.Background);
 
         // Tunnel so targets that mark the press handled (e.g. CurveChart's drag capture) cannot bypass
         // the click-away focus release below.
@@ -77,6 +87,9 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnSettingsDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnSettingsDragLeave);
         AddHandler(DragDrop.DropEvent, OnSettingsDrop);
+
+        // After InitializeComponent: a log change during the load would reach a LogScroller not yet created.
+        Resubscribe(controller);
     }
 
     private static readonly KeyGesture SaveGesture = new(Key.S, KeyModifiers.Control);
@@ -174,28 +187,49 @@ public partial class MainWindow : Window
             WindowState = WindowState.Maximized;
     }
 
+    // A window shown - at the start, from the tray icon, by a second launch - or closed changes IsVisible (a close sets it
+    // false before Closed), so the controller learns here whether a window is on screen.
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty)
+            (DataContext as MainController)?.SetWindowHidden(!IsVisible);
+    }
+
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
 
+        // A setup assistant that started while there was no window (in the tray) shows with the next one.
+        if (_controller is { Onboarding: not null } controller)
+            FollowOnboarding(controller);
+
         // Position erst jetzt prüfen - die Screens stehen erst nach dem Anzeigen bereit. Liegt das Fenster
         // off-screen (gespeicherter Monitor weg / Auflösung geändert), auf den Hauptbildschirm zentrieren.
-        if (_normalPosition is { } pos && Screens is { } screens)
-        {
-            List<PixelRect> bounds = screens.All.Select(sc => sc.Bounds).ToList();
-            var rect = new PixelRect(pos.X, pos.Y, (int)Width, (int)Height);
-            if (bounds.Count > 0 && !WindowPlacement.IsOnAnyScreen(rect, bounds))
-                CenterOnPrimary();
-        }
+        if (_normalPosition is { } pos && !IsOnScreen(pos))
+            CenterOnPrimary();
     }
 
     private void CaptureNormalGeometry()
     {
         if (WindowState != WindowState.Normal)
             return;
+        // Windows parks a minimizing window at (-32000, -32000) while its state still reads Normal. A geometry on no
+        // screen is never one the user chose - keep the last one that was.
+        if (!IsOnScreen(Position))
+            return;
         _normalWidth = Width;
         _normalHeight = Height;
         _normalPosition = Position;
+    }
+
+    /// <summary>Whether the window at <paramref name="position"/> would show on a screen; true while no screens are known.</summary>
+    private bool IsOnScreen(PixelPoint position)
+    {
+        if (Screens is not { All.Count: > 0 } screens)
+            return true;
+        var rect = new PixelRect(position, PixelSize.FromSize(new Size(Width, Height), DesktopScaling));
+        return WindowPlacement.IsOnAnyScreen(rect, screens.All.Select(sc => sc.Bounds).ToList());
     }
 
     private void CenterOnPrimary()
@@ -217,8 +251,8 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Normal)
             CaptureNormalGeometry();
 
-        // Load-modify-write: erhält die separat gespeicherten UI-Prefs (Theme, Tray) derselben Datei.
-        _settingsStore.Save(_settingsStore.Load() with
+        // Load-modify-write: keeps the other UI prefs (theme, tray) of the same file.
+        _settingsStore.Update(s => s with
         {
             Width = _normalWidth,
             Height = _normalHeight,
@@ -228,7 +262,7 @@ public partial class MainWindow : Window
         });
     }
 
-    /// <summary>Vom Tray-„Beenden" aufgerufen: echtes Schließen erzwingen (umgeht das Minimieren ins Tray).</summary>
+    /// <summary>"Quit" from the tray (<see cref="MainWindowHost.Quit"/>): a close that ends the app instead of going to the tray.</summary>
     public void RequestQuit()
     {
         _quitRequested = true;
@@ -253,31 +287,32 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
 
-        // „In den Tray minimieren": das Schließen abfangen und das Fenster nur verstecken - außer es wurde
-        // ein echtes Beenden angefordert (Tray) oder es läuft bereits ein bestätigtes Schließen (_allowClose).
-        // Nur mit tatsächlich vorhandenem Tray, sonst würde das Fenster unerreichbar. Die ungespeicherten
-        // Änderungen bleiben im Speicher; die Geometrie wird erst beim echten Beenden persistiert.
+        // "Minimize to tray": the window closes without asking and the app runs on in the tray - unless a real quit was
+        // asked for (tray) or a confirmed close is under way (_allowClose). Only with a tray icon, or the app could not be
+        // reached again. Unsaved edits live in the controller and stay; MainWindowHost builds a new window from the tray.
         if (!_quitRequested && !_allowClose && TrayAvailable && MinimizeToTrayEnabled)
         {
-            e.Cancel = true;
-            (DataContext as MainController)?.OnHiddenToTray();
-            Hide();
+            ReleasedToTray = true;
+            PersistGeometry();
             return;
         }
 
-        // Beim Schließen mit ungespeicherten Editor-Änderungen einmal nachfragen (Speichern/Verwerfen/Abbrechen).
+        // Unsaved editor changes are asked about once (save / discard / cancel).
         if (_allowClose || DataContext is not MainController controller || !controller.Editor.HasUnsavedChanges)
         {
-            PersistGeometry(); // nur auf den Pfaden, die wirklich schließen
+            PersistGeometry(); // only on the paths that really close
             return;
         }
 
-        e.Cancel = true; // Schließen aufhalten, bis der Nutzer entschieden hat
+        e.Cancel = true; // held until the user has decided
         try
         {
             UnsavedChoice choice = await new UnsavedChangesDialog().ShowDialog<UnsavedChoice>(this);
             if (choice == UnsavedChoice.Cancel)
-                return; // Fenster offen lassen - Geometrie NICHT speichern
+            {
+                _quitRequested = false; // the window stays - a later close goes to the tray again
+                return;
+            }
             if (choice == UnsavedChoice.Save)
                 await controller.Editor.SaveCommand.ExecuteAsync(null);
         }
@@ -289,7 +324,7 @@ public partial class MainWindow : Window
         }
 
         _allowClose = true;
-        Close(); // re-entrant: läuft erneut durch OnClosing → früher Pfad persistiert die Geometrie
+        Close(); // re-entrant: through OnClosing again, whose early path saves the geometry
     }
 
     // Bestätigung destruktiver Aktionen über einen modalen Dialog (statt der alten Aufklapp-Flyouts).
@@ -308,21 +343,104 @@ public partial class MainWindow : Window
             () => { controller.Editor.RevertCommand.Execute(null); return Task.CompletedTask; });
     }
 
-    // "Copy" in the offline banner: the clipboard is a view service, the controller only shows "Copied". Without a
-    // clipboard, or when writing fails, nothing claims success - the command stays selectable in the banner.
+    // "Copy" in the offline banner: the controller only shows "Copied".
     private async void OnCopyDiagnosticCommand(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainController controller || Clipboard is not { } clipboard)
+        if (DataContext is MainController controller)
+        {
+            await CopyAsync(controller, () => controller.Connection.DiagnosticCommand, controller.Connection.MarkCopied,
+                "Copying the diagnostic command failed");
+        }
+    }
+
+    // Copy in Settings › Diagnostics › Locations.
+    private async void OnCopyProgramPath(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainController controller && sender is Control { DataContext: ProgramPathRow row })
+            await CopyAsync(controller, () => row.Path, row.MarkCopied, "Copying a location failed");
+    }
+
+    /// <summary>
+    /// Copies <paramref name="text"/> and then reports <paramref name="copied"/>. The clipboard is a view service: without
+    /// one, or when writing fails (a platform service failing, recorded), nothing claims success.
+    /// </summary>
+    private async Task CopyAsync(MainController controller, Func<string> text, Action copied, string failure)
+    {
+        if (Clipboard is not { } clipboard)
             return;
         try
         {
-            await clipboard.SetTextAsync(controller.Connection.DiagnosticCommand);
-            controller.Connection.MarkCopied();
+            await clipboard.SetTextAsync(text());
+            copied();
         }
         catch (Exception ex)
         {
-            // A platform service failing: the banner shows no "Copied", which says enough.
-            controller.RecordError("Clipboard", "Copying the diagnostic command failed", ex);
+            controller.RecordError("Clipboard", failure, ex);
+        }
+    }
+
+    private bool _followPosted; // one check and one scroll per refresh, however many rows it changed
+
+    // The live log keeps its newest row in view - unless the user scrolled up to read.
+    private void OnLogLinesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_followPosted)
+            return;
+        ScrollViewer scroller = LogScroller;
+        bool atEnd = scroller.Offset.Y >= scroller.Extent.Height - scroller.Viewport.Height - 24; // before this change's layout
+        _followPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _followPosted = false;
+            if (atEnd)
+                scroller.ScrollToEnd();
+        }, DispatcherPriority.Background);
+    }
+
+    private async void OnCopyLog(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainController controller)
+        {
+            await CopyAsync(controller, () => controller.ProgramLog.CopyText(), controller.ProgramLog.MarkCopied,
+                "Copying the log failed");
+        }
+    }
+
+    private static readonly FilePickerFileType ZipFileType = new("ZIP") { Patterns = new[] { "*.zip" } };
+
+    private async void OnSaveDiagnosis(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainController controller)
+            return;
+        try
+        {
+            IStorageFile? file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = Localizer.Instance["Program.SaveDiagnosis"],
+                SuggestedFileName = controller.ProgramLog.DiagnosisFileName,
+                DefaultExtension = "zip",
+                FileTypeChoices = new[] { ZipFileType },
+            });
+            if (file is null)
+                return; // cancelled
+
+            try
+            {
+                await using (Stream stream = await file.OpenWriteAsync())
+                    await controller.ProgramLog.WriteDiagnosisAsync(stream);
+            }
+            catch
+            {
+                // A half-written ZIP is no diagnosis - leave nothing behind that looks like one.
+                try { await file.DeleteAsync(); } catch { /* best effort */ }
+                throw;
+            }
+            controller.ProgramLog.ReportDiagnosis(saved: true);
+        }
+        catch (Exception ex)
+        {
+            controller.RecordError("Diagnosis", "Saving the diagnosis failed", ex);
+            controller.ProgramLog.ReportDiagnosis(saved: false);
         }
     }
 
@@ -502,7 +620,7 @@ public partial class MainWindow : Window
         return section?.DataContext switch
         {
             SensorGroupSection when e.DataTransfer.Contains(SensorIdsFormat) => section,
-            FanLocationSection when e.DataTransfer.Contains(FanIdsFormat) => section,
+            FanLocationSection { IsUnmanaged: false } when e.DataTransfer.Contains(FanIdsFormat) => section,
             _ => null,
         };
     }
@@ -633,47 +751,73 @@ public partial class MainWindow : Window
             await onConfirmed();
     }
 
-    private CurveEditorController? _editor;
-    private MainController? _overview;
+    private MainController? _controller;
 
-    protected override void OnDataContextChanged(EventArgs e)
+    // The controller outlives the window: subscribed, it would keep every closed window with all its controls.
+    protected override void OnClosed(EventArgs e)
     {
-        base.OnDataContextChanged(e);
+        Resubscribe(null);
+        base.OnClosed(e);
+    }
 
-        if (_editor is not null)
+    /// <summary>
+    /// The fan list's bulk bar and the banners at it (question, progress, result) are scrolled into view when they appear:
+    /// ticking or asking far down the list would otherwise leave them off screen. Posted, so they are laid out first.
+    /// </summary>
+    private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not CurveEditorController editor)
+            return;
+        string? target = e.PropertyName switch
         {
-            _editor.LocationDialogRequested -= OnLocationDialogRequested;
-            _editor.ProfileSwitchConfirmationRequested -= OnProfileSwitchConfirmationRequested;
-        }
-        _editor = (DataContext as MainController)?.Editor;
-        if (_editor is not null)
-        {
-            _editor.LocationDialogRequested += OnLocationDialogRequested;
-            _editor.ProfileSwitchConfirmationRequested += OnProfileSwitchConfirmationRequested;
-        }
+            nameof(CurveEditorController.HasFanSelection) when editor.HasFanSelection => "FanBulkBar",
+            nameof(CurveEditorController.HasCalibrationRequest) when editor.HasCalibrationRequest => "FanCalibrateBanners",
+            nameof(CurveEditorController.IsCalibratingFans) when editor.IsCalibratingFans => "FanCalibrateBanners",
+            nameof(CurveEditorController.HasCalibrationResult) when editor.HasCalibrationResult => "FanCalibrateBanners",
+            _ => null,
+        };
+        if (target is not null)
+            Dispatcher.UIThread.Post(() => this.FindControl<Control>(target)?.BringIntoView(), DispatcherPriority.Loaded);
+    }
 
-        if (_overview is not null)
+    /// <summary>Moves the window's subscriptions to <paramref name="controller"/>; <c>null</c> drops them.</summary>
+    private void Resubscribe(MainController? controller)
+    {
+        if (_controller is not null)
         {
-            _overview.OverviewScrollRequested -= OnOverviewScrollRequested;
-            _overview.HardwareDialogRequested -= OnHardwareDialogRequested;
+            _controller.Editor.LocationDialogRequested -= OnLocationDialogRequested;
+            _controller.Editor.PropertyChanged -= OnEditorPropertyChanged;
+            _controller.Editor.ProfileSwitchConfirmationRequested -= OnProfileSwitchConfirmationRequested;
+            _controller.OverviewScrollRequested -= OnOverviewScrollRequested;
+            _controller.HardwareDialogRequested -= OnHardwareDialogRequested;
+            _controller.PropertyChanged -= OnControllerPropertyChanged;
+            _controller.ProgramLog.Lines.CollectionChanged -= OnLogLinesChanged;
         }
-        _overview = DataContext as MainController;
-        if (_overview is not null)
+        _controller = controller;
+        if (_controller is not null)
         {
-            _overview.OverviewScrollRequested += OnOverviewScrollRequested;
-            _overview.HardwareDialogRequested += OnHardwareDialogRequested;
+            _controller.Editor.LocationDialogRequested += OnLocationDialogRequested;
+            _controller.Editor.PropertyChanged += OnEditorPropertyChanged;
+            _controller.Editor.ProfileSwitchConfirmationRequested += OnProfileSwitchConfirmationRequested;
+            _controller.OverviewScrollRequested += OnOverviewScrollRequested;
+            _controller.HardwareDialogRequested += OnHardwareDialogRequested;
+            _controller.PropertyChanged += OnControllerPropertyChanged;
+            _controller.ProgramLog.Lines.CollectionChanged += OnLogLinesChanged;
         }
-
-        if (DataContext is MainController controller)
-            controller.PropertyChanged += OnControllerPropertyChanged;
     }
 
     /// <summary>
     /// A status tile or hint leads to a section of the overview: scroll it to the top of the view. Posted, so a tile the
-    /// hint has just opened is laid out first.
+    /// hint has just opened is laid out first. The hint strip sits right below the tiles: it is only brought into view,
+    /// so the tiles stay where they are.
     /// </summary>
     private void OnOverviewScrollRequested(object? sender, OverviewSection section)
     {
+        if (section == OverviewSection.Hints)
+        {
+            Dispatcher.UIThread.Post(() => HintStrip.BringIntoView(), DispatcherPriority.Loaded);
+            return;
+        }
         Control target = section == OverviewSection.Temperatures ? OverviewTemperatures : OverviewFans;
         Dispatcher.UIThread.Post(() =>
         {
@@ -684,16 +828,16 @@ public partial class MainWindow : Window
 
     private void OnControllerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MainController.Onboarding))
-            return;
+        if (e.PropertyName == nameof(MainController.Onboarding) && sender is MainController controller)
+            FollowOnboarding(controller);
+    }
 
-        if (sender is not MainController controller)
-            return;
-
+    private void FollowOnboarding(MainController controller)
+    {
         if (controller.Onboarding is { } onboarding)
         {
             if (_onboardingWindow is not null)
-                return; // bereits offen
+                return; // already open
 
             _onboardingWindow = new OnboardingWindow { DataContext = onboarding };
             _onboardingWindow.Closed += (_, _) => _onboardingWindow = null;
@@ -701,7 +845,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Controller hat Onboarding auf null gesetzt (nach Skip/Finish) → Fenster schließen
+            // The controller ended the assistant (skip or finish) - its window closes
             _onboardingWindow?.Close();
             _onboardingWindow = null;
         }

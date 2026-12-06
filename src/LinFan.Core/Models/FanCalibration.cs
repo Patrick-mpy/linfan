@@ -25,4 +25,19 @@ public sealed record FanCalibration
     /// fan's speed is read from another sensor now, the series describes that sensor's fan, not necessarily this one.
     /// </summary>
     public string? Tachometer { get; init; }
+
+    /// <summary>
+    /// The PWM the calibration saw the fan stand still at - the ramp's first PWM, where it stood for the whole standstill
+    /// time before the ramp and still stood at the first sample. <c>null</c> = no such evidence: a pump (never stopped), a
+    /// fan that never stood there, or a calibration from before this was recorded. Only this makes a fan eligible for a
+    /// silent stop (<see cref="Services.SilentStop"/>); it is never derived from the series afterwards.
+    /// </summary>
+    public byte? StopPwm { get; init; }
+
+    /// <summary>
+    /// How the calibration was measured (<see cref="Services.CalibrationService.CurrentRevision"/> when it was made); 0 =
+    /// before revisions were recorded. A revision below the current one means the measurement has changed since and the
+    /// fan should be calibrated again. Display only: it never changes how the fan is driven.
+    /// </summary>
+    public int Revision { get; init; }
 }

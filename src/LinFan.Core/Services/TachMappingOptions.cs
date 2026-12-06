@@ -22,6 +22,27 @@ public sealed record TachMappingOptions
     public TimeSpan BaselineSettleTime { get; init; } = TimeSpan.FromSeconds(6);
 
     /// <summary>
+    /// Spacing of the confirmation readings after the baseline and the drive settle time. At least 1 s (clamped):
+    /// a backend refreshes at most every 500 ms, so readings closer together would agree trivially.
+    /// </summary>
+    public TimeSpan StabilizeInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How much longer than <see cref="BaselineSettleTime"/> the baseline may wait while a sensor is <b>still falling</b>
+    /// (a fan still coasting down would under-read the rise and be reported as having no tachometer). Zero = one
+    /// reading, as before. Together with <see cref="MaxDriveExtraTime"/> this bounds the time every other fan stands
+    /// near PWM 0 - the longest near-zero-airflow window of the product: worst case
+    /// <c>BaselineSettleTime + MaxBaselineExtraTime + SettleTime + MaxDriveExtraTime</c> = 15 s with the defaults.
+    /// </summary>
+    public TimeSpan MaxBaselineExtraTime { get; init; } = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// How much longer than <see cref="SettleTime"/> to wait while the strongest sensor is still rising. Not a
+    /// precondition for a match: a rise that is still growing only under-reads, which a dominant winner survives.
+    /// </summary>
+    public TimeSpan MaxDriveExtraTime { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// Mindest-Drehzahlanstieg, damit ein Sensor als „reagiert" gilt. Darunter ⇒
     /// <see cref="TachMappingOutcome.NoResponse"/> (Lüfter ohne Tacho).
     /// </summary>
@@ -32,6 +53,13 @@ public sealed record TachMappingOptions
     /// <see cref="TachMappingOutcome.Ambiguous"/> (Luft-Übersprechen). Größer = strenger.
     /// </summary>
     public double DominanceFactor { get; init; } = 2.0;
+
+    /// <summary>
+    /// The PWM that holds a fan as slow as it goes (<see cref="CalibrationService.QuietPwm"/>): the target for the
+    /// baseline and every other fan for the whole run. 0 for all by default - a fan that runs fast at 0 would otherwise
+    /// raise the baseline, its own included, and hide its rise.
+    /// </summary>
+    public Func<FanId, byte> QuietPwm { get; init; } = _ => 0;
 
     /// <summary>Temperatur-Obergrenze: darüber wird die Kopplung abgebrochen (Fail-Safe, Watchdog).</summary>
     public double FailSafeTempC { get; init; } = AppConfig.DefaultFailSafeTempC;

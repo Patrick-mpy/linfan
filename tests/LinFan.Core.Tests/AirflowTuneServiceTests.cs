@@ -36,6 +36,7 @@ public sealed class AirflowTuneServiceTests
     [InlineData(FanLocation.Radiator, AirflowDirection.Internal)]
     [InlineData(FanLocation.Psu, AirflowDirection.Internal)]
     [InlineData(FanLocation.FanWall, AirflowDirection.Internal)]
+    [InlineData(FanLocation.Motherboard, AirflowDirection.Internal)]
     [InlineData(FanLocation.Unspecified, AirflowDirection.Unknown)]
     [InlineData(FanLocation.Other, AirflowDirection.Unknown)]
     public void DirectionOf_MapsEveryLocation(FanLocation location, AirflowDirection expected)
@@ -162,6 +163,7 @@ public sealed class AirflowTuneServiceTests
     [InlineData(FanLocation.CaseRearExhaust, "airflow-exhaust")]
     [InlineData(FanLocation.Unspecified, "airflow-default")]
     [InlineData(FanLocation.Other, "airflow-default")]
+    [InlineData(FanLocation.Motherboard, "airflow-default")]
     public void Analyze_AssignsRoleCurvePerLocation(FanLocation location, string expectedCurveId)
     {
         AppConfig config = ConfigWith(Fan("f1", location));
@@ -257,6 +259,20 @@ public sealed class AirflowTuneServiceTests
 
         Assert.Null(result.Fans.Single().SuggestedCurveId);
         Assert.DoesNotContain(result.SuggestedCurves, c => c.Id.Contains("psu"));
+    }
+
+    [Fact]
+    public void Analyze_Motherboard_IsAPosition_OnTheDefaultCurve_OutsideTheBalance()
+    {
+        AppConfig config = ConfigWith(Fan("mb", FanLocation.Motherboard), Fan("front", FanLocation.CaseFrontIntake));
+
+        AirflowTuneResult result = AirflowTuneService.Analyze(config);
+
+        AirflowFanSuggestion mb = result.Fans.Single(f => f.FanId == "mb");
+        Assert.Equal(AirflowReason.LocationBasedCurve, mb.Reason);
+        Assert.Equal("airflow-default", mb.SuggestedCurveId);
+        Assert.Equal(1, result.IntakeWeight);
+        Assert.Equal(0, result.ExhaustWeight);
     }
 
     [Fact]
@@ -654,6 +670,7 @@ public sealed class AirflowTuneServiceTests
     [InlineData(FanLocation.Other, "airflow-default")]
     [InlineData(FanLocation.Psu, null)]
     [InlineData(FanLocation.Radiator, "airflow-cpu")]
+    [InlineData(FanLocation.Motherboard, "airflow-default")]
     [InlineData(FanLocation.CaseTopIntake, "airflow-intake")]
     public void Propose_MapsEveryPositionToItsRoleCurve(FanLocation location, string? curveId)
     {
@@ -767,6 +784,162 @@ public sealed class AirflowTuneServiceTests
         Assert.Equal(new[] { "manual" }, applied.Curves.Select(c => c.Id)); // the curve stays, no role curve comes in
     }
 
+    // ── E2 · What counts with several sensors (AirflowAggregation) ─────────────────────
+
+    private static readonly SensorConfig[] TwoCpuTwoGpuSensors =
+    [
+        new() { SensorId = "c1", Name = "CPU Tctl" },
+        new() { SensorId = "c2", Name = "CPU Package" },
+        new() { SensorId = "g1", Name = "amdgpu edge" },
+        new() { SensorId = "g2", Name = "amdgpu junction" },
+    ];
+
+    private static CurveConfig RoleCurve(string id, SensorAggregation aggregation, params string[] sources) =>
+        Curve(id) with { SourceSensorIds = sources, Aggregation = aggregation };
+
+    [Theory]
+    [InlineData(AirflowAggregation.Automatic, SensorAggregation.Avg, SensorAggregation.Avg, SensorAggregation.Max)]
+    [InlineData(AirflowAggregation.Maximum, SensorAggregation.Max, SensorAggregation.Max, SensorAggregation.Max)]
+    public void Analyze_TheAggregationDecidesHowEachRoleCountsItsSensors(
+        AirflowAggregation aggregation, SensorAggregation cpu, SensorAggregation gpu, SensorAggregation caseCurves)
+    {
+        AppConfig config = AllRolesConfig() with { Sensors = TwoCpuTwoGpuSensors };
+
+        AirflowTuneResult result = AirflowTuneService.Analyze(config, AirflowAggressiveness.Balanced, aggregation: aggregation);
+
+        Assert.Equal(cpu, result.SuggestedCurves.Single(c => c.Id == "airflow-cpu").Aggregation);
+        Assert.Equal(gpu, result.SuggestedCurves.Single(c => c.Id == "airflow-gpu").Aggregation);
+        Assert.All(result.SuggestedCurves.Where(c => c.Id is "airflow-intake" or "airflow-exhaust" or "airflow-default"),
+            c => Assert.Equal(caseCurves, c.Aggregation));
+        Assert.All(result.SuggestedCurves, c => Assert.Equal(InterpolationMode.Linear, c.InterpolationMode));
+    }
+
+    [Fact]
+    public void BuildProfiles_GivesEveryVariantTheChosenAggregation()
+    {
+        AppConfig config = AllRolesConfig() with { Sensors = TwoCpuTwoGpuSensors };
+
+        IReadOnlyList<Profile> automatic = AirflowTuneService.BuildProfiles(config, AllRolesFanIds());
+        IReadOnlyList<Profile> maximum = AirflowTuneService.BuildProfiles(config, AllRolesFanIds(),
+            aggregation: AirflowAggregation.Maximum);
+
+        Assert.All(automatic, p => Assert.Equal(SensorAggregation.Avg, p.Curves.Single(c => c.Id == "airflow-cpu").Aggregation));
+        Assert.All(maximum, p => Assert.All(p.Curves, c => Assert.Equal(SensorAggregation.Max, c.Aggregation)));
+        Assert.All(maximum, p => Assert.Equal(AirflowAggregation.Maximum, AirflowTuneService.DeriveAggregation(p)));
+        Assert.All(automatic, p => Assert.Equal(AirflowAggregation.Automatic, AirflowTuneService.DeriveAggregation(p)));
+    }
+
+    [Fact]
+    public void DeriveAggregation_IsMaximum_OnlyWhenEveryMultiSourceComponentCurveTakesTheMaximum()
+    {
+        Profile Of(params CurveConfig[] curves) => ProfileWith("p", curves);
+
+        // No role curves, or component curves with one sensor: nothing tells the two apart.
+        Assert.Equal(AirflowAggregation.Automatic, AirflowTuneService.DeriveAggregation(Of()));
+        Assert.Equal(AirflowAggregation.Automatic, AirflowTuneService.DeriveAggregation(
+            Of(RoleCurve("airflow-cpu", SensorAggregation.Max, "c1"))));
+        // A case curve takes the maximum either way.
+        Assert.Equal(AirflowAggregation.Automatic, AirflowTuneService.DeriveAggregation(
+            Of(RoleCurve("airflow-intake", SensorAggregation.Max, "c1", "g1"))));
+        // Another curve with several sensors on Max is not a role curve.
+        Assert.Equal(AirflowAggregation.Automatic, AirflowTuneService.DeriveAggregation(
+            Of(RoleCurve("my-cpu", SensorAggregation.Max, "c1", "c2"))));
+
+        Assert.Equal(AirflowAggregation.Maximum, AirflowTuneService.DeriveAggregation(
+            Of(RoleCurve("airflow-cpu", SensorAggregation.Max, "c1", "c2"))));
+        Assert.Equal(AirflowAggregation.Maximum, AirflowTuneService.DeriveAggregation(
+            Of(RoleCurve("airflow-cpu", SensorAggregation.Max, "c1", "c2"), RoleCurve("airflow-gpu", SensorAggregation.Avg, "g1"))));
+        Assert.Equal(AirflowAggregation.Automatic, AirflowTuneService.DeriveAggregation(
+            Of(RoleCurve("airflow-cpu", SensorAggregation.Max, "c1", "c2"), RoleCurve("airflow-gpu", SensorAggregation.Avg, "g1", "g2"))));
+    }
+
+    [Fact]
+    public void Propose_WithoutAPick_FollowsTheProfile_AndChangesNoCurveItHas()
+    {
+        AppConfig config = AllRolesConfig() with { Sensors = TwoCpuTwoGpuSensors };
+        Profile target = ProfileWith("p", [RoleCurve("airflow-cpu", SensorAggregation.Max, "c1", "c2")]);
+
+        AirflowProposal proposal = AirflowTuneService.Propose(config, target, AllRolesFanIds());
+
+        Assert.Equal(AirflowAggregation.Maximum, proposal.Aggregation);
+        Assert.Empty(proposal.AggregationChanges);
+        // The GPU template follows what the profile's CPU curve shows.
+        Assert.Equal(SensorAggregation.Max, proposal.RoleCurves.Single(r => r.Curve.Id == "airflow-gpu").Curve.Aggregation);
+
+        // Asking for the derived value is no change either.
+        Assert.Empty(AirflowTuneService.Propose(config, target, AllRolesFanIds(), aggregation: AirflowAggregation.Maximum)
+            .AggregationChanges);
+    }
+
+    [Fact]
+    public void Propose_APickThatDiffers_ListsEveryMultiSourceRoleCurveThatCountsOtherwise()
+    {
+        AppConfig config = AllRolesConfig() with { Sensors = TwoCpuTwoGpuSensors };
+        Profile target = ProfileWith("p",
+        [
+            RoleCurve("airflow-cpu", SensorAggregation.Avg, "c1", "c2"),
+            RoleCurve("airflow-gpu", SensorAggregation.Avg, "g1"),               // one sensor - counts the same
+            RoleCurve("airflow-intake", SensorAggregation.Avg, "c1", "g1"),      // tuned by hand to Avg
+            RoleCurve("airflow-exhaust", SensorAggregation.Max, "c1", "g1"),     // already Max
+            RoleCurve("manual", SensorAggregation.Avg, "c1", "c2"),              // not a role curve
+        ]);
+
+        AirflowProposal proposal = AirflowTuneService.Propose(config, target, AllRolesFanIds(), aggregation: AirflowAggregation.Maximum);
+
+        Assert.Equal(AirflowAggregation.Maximum, proposal.Aggregation);
+        Assert.Equal(
+            new[]
+            {
+                new AirflowAggregationChange("airflow-cpu", 2, SensorAggregation.Avg, SensorAggregation.Max),
+                new AirflowAggregationChange("airflow-intake", 2, SensorAggregation.Avg, SensorAggregation.Max),
+            },
+            proposal.AggregationChanges);
+        // The proposal itself keeps the profile's curves as they are.
+        Assert.Equal(SensorAggregation.Avg, proposal.RoleCurves[0].Curve.Aggregation);
+        Assert.Equal(SensorAggregation.Max, proposal.RoleCurves.Single(r => r.Curve.Id == "airflow-default").Curve.Aggregation);
+    }
+
+    [Fact]
+    public void Propose_BackToAutomatic_ListsTheComponentCurvesOnly()
+    {
+        AppConfig config = AllRolesConfig() with { Sensors = TwoCpuTwoGpuSensors };
+        Profile target = ProfileWith("p",
+        [
+            RoleCurve("airflow-cpu", SensorAggregation.Max, "c1", "c2"),
+            RoleCurve("airflow-gpu", SensorAggregation.Max, "g1", "g2"),
+            RoleCurve("airflow-intake", SensorAggregation.Max, "c1", "g1"),
+        ]);
+
+        AirflowProposal proposal = AirflowTuneService.Propose(config, target, AllRolesFanIds(), aggregation: AirflowAggregation.Automatic);
+
+        Assert.Equal(new[] { "airflow-cpu", "airflow-gpu" }, proposal.AggregationChanges.Select(c => c.CurveId));
+        Assert.All(proposal.AggregationChanges, c => Assert.Equal(SensorAggregation.Avg, c.Proposed));
+        // A new template in that proposal averages too.
+        Assert.Equal(SensorAggregation.Max, proposal.RoleCurves.Single(r => r.Curve.Id == "airflow-exhaust").Curve.Aggregation);
+    }
+
+    [Fact]
+    public void ApplyTo_SetsOnlyThePickedAggregations_AndAsNewProfileCarriesThem()
+    {
+        AppConfig config = AllRolesConfig() with { Sensors = TwoCpuTwoGpuSensors };
+        CurveConfig cpu = RoleCurve("airflow-cpu", SensorAggregation.Avg, "c1", "c2");
+        CurveConfig gpu = RoleCurve("airflow-gpu", SensorAggregation.Avg, "g1", "g2");
+        Profile target = ProfileWith("p", [cpu, gpu], new ProfileAssignment("cpu", "airflow-cpu"), new ProfileAssignment("gpu", "airflow-gpu"));
+        AirflowProposal proposal = AirflowTuneService.Propose(config, target, ["cpu", "gpu"], aggregation: AirflowAggregation.Maximum);
+        Assert.Equal(2, proposal.AggregationChanges.Count);
+
+        Profile applied = AirflowTuneService.ApplyTo(target, proposal, [], proposal.AggregationChanges.Where(c => c.CurveId == "airflow-cpu"));
+
+        Assert.Equal(cpu with { Aggregation = SensorAggregation.Max }, applied.Curves[0]);
+        Assert.Same(gpu, applied.Curves[1]); // not picked
+        Assert.Equal(target.Assignments, applied.Assignments);
+        Assert.Equal(SensorAggregation.Avg, target.Curves[0].Aggregation); // the target itself stays
+
+        Profile created = AirflowTuneService.AsNewProfile(target, proposal, [], "p2", "Kopie", proposal.AggregationChanges);
+        Assert.All(created.Curves, c => Assert.Equal(SensorAggregation.Max, c.Aggregation));
+        Assert.Equal(AirflowAggregation.Maximum, AirflowTuneService.DeriveAggregation(created));
+    }
+
     // ── F · Pressure verdict and its basis ────────────────────────────────
 
     [Theory]
@@ -869,6 +1042,11 @@ public sealed class AirflowTuneServiceTests
         foreach (FanLocation location in Enum.GetValues<FanLocation>())
         {
             AirflowTuneResult result = AirflowTuneService.Analyze(ConfigWith(Fan("f", location)));
+            if (location == FanLocation.NotConnected)
+            {
+                Assert.Empty(result.Fans); // no fan at all (NotConnectedLocationTests)
+                continue;
+            }
             AirflowFanSuggestion s = result.Fans.Single();
 
             if (location == FanLocation.Psu)
@@ -956,6 +1134,10 @@ public sealed class AirflowTuneServiceTests
     [InlineData(FanLocation.GpuCooler, CaseType.Laptop, true)]
     [InlineData(FanLocation.Radiator, CaseType.Laptop, false)]
     [InlineData(FanLocation.Psu, CaseType.Laptop, false)]
+    [InlineData(FanLocation.Motherboard, CaseType.Tower, true)]
+    [InlineData(FanLocation.Motherboard, CaseType.Server, true)]
+    [InlineData(FanLocation.Motherboard, CaseType.Open, true)]
+    [InlineData(FanLocation.Motherboard, CaseType.Laptop, false)]
     [InlineData(FanLocation.FanWall, CaseType.Laptop, false)]
     [InlineData(FanLocation.CaseFrontIntake, CaseType.Laptop, false)]
     [InlineData(FanLocation.CaseFrontExhaust, CaseType.Laptop, false)]
@@ -1143,6 +1325,38 @@ public sealed class AirflowTuneServiceTests
 
         Assert.Empty(result.AgainstFlowFanIds);
         Assert.DoesNotContain(AirflowHint.AgainstCaseFlow, result.Hints);
+    }
+
+    [Fact]
+    public void Analyze_AControllableFanLinFanDoesNotControl_StillCountsInTheBalance_ButGetsNoProposal()
+    {
+        // The firmware runs it, so it moves air - only the curve proposal leaves it out.
+        AppConfig config = ConfigWith(
+            Fan("front", FanLocation.CaseFrontIntake),
+            Fan("rear", FanLocation.CaseRearExhaust) with { Hidden = true },
+            Fan("ghost-gpu", FanLocation.GpuCooler) with { Hidden = true });
+
+        AirflowTuneResult result = AirflowTuneService.Analyze(
+            config, controllableFanIds: new HashSet<string> { "front", "rear" });
+
+        Assert.Equal(new[] { "front" }, result.Fans.Select(f => f.FanId)); // no suggestion for either hidden fan
+        Assert.Equal(1, result.ExhaustFans);
+        Assert.NotEqual(PressureVerdict.OnlyIntake, result.Verdict);
+        Assert.DoesNotContain(result.SuggestedCurves, c => c.Id == "airflow-exhaust"); // no role curve for it
+        Assert.DoesNotContain(result.SuggestedCurves, c => c.Id == "airflow-gpu");     // read-only: out entirely
+    }
+
+    [Fact]
+    public void AControllableFanLinFanDoesNotControl_CountsInTheCaseTypeHints()
+    {
+        AppConfig config = ConfigWith(Fan("top", FanLocation.CaseTopExhaust) with { Hidden = true })
+            with
+        { CaseType = CaseType.Server };
+
+        AirflowTuneResult result = AirflowTuneService.Analyze(config, controllableFanIds: new HashSet<string> { "top" });
+
+        Assert.Equal(new[] { "top" }, result.OutOfCaseFanIds);
+        Assert.Contains(AirflowHint.PositionNotInCase, result.Hints);
     }
 
     [Fact]
@@ -1344,6 +1558,7 @@ public sealed class AirflowTuneServiceTests
     [InlineData(FanLocation.CaseBottomExhaust, true)]
     [InlineData(FanLocation.CaseSideExhaust, true)]
     [InlineData(FanLocation.Psu, false)]
+    [InlineData(FanLocation.Motherboard, false)]
     [InlineData(FanLocation.Unspecified, false)]
     [InlineData(FanLocation.Other, false)]
     public void HasRoleSpecificCurve_Matrix(FanLocation location, bool expected)

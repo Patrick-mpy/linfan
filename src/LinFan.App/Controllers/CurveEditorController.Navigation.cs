@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.ObjectModel;
+using LinFan.App.Services;
 
 namespace LinFan.App.Controllers;
 
@@ -95,16 +96,7 @@ public partial class CurveEditorController
         // instead would recycle its container and drop the keyboard focus on it (arrowing from "+" to the next profile).
         if (_addCurveNavItem is { } add && NavItems.IndexOf(add) is int addAt && addAt >= 0 && addAt != target.IndexOf(add))
             NavItems.RemoveAt(addAt);
-        for (int i = 0; i < target.Count; i++)
-        {
-            if (i < NavItems.Count && ReferenceEquals(NavItems[i], target[i]))
-                continue;
-            int at = NavItems.IndexOf(target[i]);
-            if (at >= 0)
-                NavItems.Move(at, i);
-            else
-                NavItems.Insert(i, target[i]);
-        }
+        FilteredListView.Reorder(NavItems, target);
         NotifyNavSelection(); // a row the state points at may only exist from now on
     }
 

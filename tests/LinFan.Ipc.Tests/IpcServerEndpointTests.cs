@@ -38,9 +38,9 @@ public class IpcServerEndpointTests
         using var stop = new CancellationTokenSource();
         Task ticking = Task.Run(async () =>
         {
-            while (!stop.IsCancellationRequested) // a snapshot per tick, like the daemon
+            while (!stop.IsCancellationRequested) // a new snapshot per tick, like the daemon
             {
-                await first.BroadcastAsync(snapshot);
+                await first.BroadcastAsync(snapshot with { });
                 try { await Task.Delay(50, stop.Token); } catch (OperationCanceledException) { break; }
             }
         });
@@ -234,14 +234,14 @@ public class IpcServerEndpointTests
         lock (handled)
             Assert.Equal([IpcCommand.SetManualPwm, IpcCommand.SetManualPwm, IpcCommand.ForgetHardware, IpcCommand.ResetConfig], handled);
 
-        string peer = OperatingSystem.IsLinux() ? $"uid={UnixUid()}" : "Peer unbekannt";
+        string peer = OperatingSystem.IsLinux() ? $"uid={UnixUid()}" : "peer unknown";
         Assert.Contains(log.Entries, e => e.Level == LogLevel.Information
-            && e.Message.Contains("Verbindung #1 angenommen") && e.Message.Contains(peer));
+            && e.Message.Contains("connection #1 accepted") && e.Message.Contains(peer));
         Assert.Contains(log.Entries, e => e.Level == LogLevel.Information
-            && e.Message.Contains("resetConfig von Verbindung #1") && e.Message.Contains(peer));
-        Assert.Contains(log.Entries, e => e.Message.Contains("forgetHardware von Verbindung #1")); // removes entries
+            && e.Message.Contains("resetConfig from connection #1") && e.Message.Contains(peer));
+        Assert.Contains(log.Entries, e => e.Message.Contains("forgetHardware from connection #1")); // removes entries
         // A slider sends manual PWM many times a second - only the first one names who took a fan over by hand.
-        Assert.Single(log.Entries, e => e.Message.Contains("setManualPwm von Verbindung #1"));
+        Assert.Single(log.Entries, e => e.Message.Contains("setManualPwm from connection #1"));
     }
 
     [Fact]

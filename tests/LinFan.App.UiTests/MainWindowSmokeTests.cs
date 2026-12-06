@@ -25,7 +25,7 @@ public class MainWindowSmokeTests
     public void MainWindow_WithRealController_InstantiatesAndBinds()
     {
         var controller = UiTestHelpers.NewController(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()));
-        var window = new MainWindow { DataContext = controller };
+        var window = new MainWindow(controller);
         window.Show();
 
         // Erster Poll-Tick muss die Bindings gegen echte Daten auflösen (Editor wird befüllt).
@@ -46,7 +46,7 @@ public class MainWindowSmokeTests
     public void MainWindow_UnsavedBarAndTabDots_TrackTheChanges()
     {
         var controller = UiTestHelpers.NewController(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()));
-        var window = new MainWindow { DataContext = controller };
+        var window = new MainWindow(controller);
         window.Show();
         UiTestHelpers.PumpUntil(() => controller.Editor.IsReady);
 
@@ -93,7 +93,7 @@ public class MainWindowSmokeTests
                 Profiles = snapshot.Config.Profiles.Select(p => p with { Name = new string('M', 80) }).ToArray(),
             },
         }));
-        var window = new MainWindow { DataContext = controller, Width = 760 }; // = the window's MinWidth
+        var window = new MainWindow(controller) { Width = 760 }; // = the window's MinWidth
         window.Show();
         UiTestHelpers.PumpUntil(() => controller.Editor.IsReady);
         Dispatcher.UIThread.RunJobs();
@@ -122,7 +122,7 @@ public class MainWindowSmokeTests
     public void MainWindow_HeaderAtDefaultWidth_TabsSitBetweenWordmarkAndProfile()
     {
         var controller = UiTestHelpers.NewController(new FakeLiveMonitor(UiTestHelpers.SampleSnapshot()));
-        var window = new MainWindow { DataContext = controller, Width = 1000 };
+        var window = new MainWindow(controller) { Width = 1000 };
         window.Show();
         UiTestHelpers.PumpUntil(() => controller.Editor.IsReady);
         Dispatcher.UIThread.RunJobs();

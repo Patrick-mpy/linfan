@@ -24,8 +24,9 @@ public enum TachMappingFailReason
     Unknown,
 
     /// <summary>
-    /// Another coupling run was still active, so this request was refused. Reported instead of staying
-    /// silent: the GUI would otherwise wait out its timeout and write the fan off as failed.
+    /// A device action (calibration, identification, or the previous coupling) was still running or winding down, so
+    /// this request was refused. Reported instead of staying silent: the GUI would otherwise wait out its timeout and
+    /// write the fan off as failed.
     /// </summary>
     Busy,
 }

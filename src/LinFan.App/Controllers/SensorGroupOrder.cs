@@ -72,6 +72,6 @@ public static class SensorGroupOrder
                 groupById[id] = spelling[suggested];
         }
 
-        return new SensorGroupPlan(names, groupById, HasSuggestions: suggestedById.Count > 0);
+        return new SensorGroupPlan(names, groupById);
     }
 }

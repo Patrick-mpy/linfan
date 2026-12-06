@@ -147,7 +147,7 @@ public sealed class ProfileSwitchTests
         ctrl.IsConnected = true;
         Assert.True(back.CanExecute(null));
 
-        ctrl.UpdateLive(Snapshot(Config("p1"))); // still unconfirmed - a tick of the old state changes nothing yet
+        ctrl.UpdateLive(Snapshot(Config("p1")), fresh: true); // still unconfirmed - a tick of the old state changes nothing yet
         Assert.True(back.CanExecute(null));
 
         ctrl.Fans.Single().Name = "Umbenannt"; // an edit: the switch-back would need the question now …
@@ -215,7 +215,7 @@ public sealed class ProfileSwitchTests
         ctrl.RequestProfileSwitch("p1");
         Assert.Empty(sink.Activated);
 
-        ctrl.UpdateLive(Snapshot(sink.Saved.Single())); // the daemon reports "Laut" running
+        ctrl.UpdateLive(Snapshot(sink.Saved.Single()), fresh: true); // the daemon reports "Laut" running
 
         Assert.True(ctrl.CanSwitchProfile);
         Assert.True(back.CanExecute(null));
@@ -240,7 +240,7 @@ public sealed class ProfileSwitchTests
         Assert.False(ctrl.CanSwitchProfile);
         Assert.False(ctrl.SaveCommand.CanExecute(null)); // Ctrl+S could overtake it with the old running profile
         Assert.Equal("Der letzte Wechsel wird gerade übernommen …", ctrl.ProfileSwitchBlockedReason);
-        ctrl.UpdateLive(Snapshot(Config("p2")));          // the daemon was quicker than the reply
+        ctrl.UpdateLive(Snapshot(Config("p2")), fresh: true);          // the daemon was quicker than the reply
         Assert.Equal("p1", ctrl.ActiveProfile!.Id);
         Assert.Equal("", ctrl.Status.Text);              // no "switched elsewhere"
 
@@ -314,7 +314,7 @@ public sealed class ProfileSwitchTests
         Assert.False(ctrl.HasUnsavedChanges);
 
         for (int i = 0; i < CurveEditorController.SwitchConfirmTicks; i++)
-            ctrl.UpdateLive(Snapshot(Config("p1"))); // the daemon kept its config
+            ctrl.UpdateLive(Snapshot(Config("p1")), fresh: true); // the daemon kept its config
 
         Assert.Equal("p1", ctrl.ActiveProfile!.Id);
         Assert.True(ctrl.HasUnsavedChanges);
@@ -341,7 +341,7 @@ public sealed class ProfileSwitchTests
         ctrl.DeleteProfileCommand.Execute(null);
         Assert.Contains(ctrl.Profiles, p => p.Id == "p1");
 
-        ctrl.UpdateLive(Snapshot(Config("p2"))); // confirmed
+        ctrl.UpdateLive(Snapshot(Config("p2")), fresh: true); // confirmed
         Assert.True(notified > 0);
         Assert.True(ctrl.DeleteProfileCommand.CanExecute(null));
     }
@@ -368,7 +368,7 @@ public sealed class ProfileSwitchTests
         ProfileRow running = Assert.Single(ctrl.Profiles, p => p.Id == draft);
         Assert.Same(running, ctrl.ActiveProfile);
         Assert.True(running.IsActive);
-        ctrl.UpdateLive(Snapshot(saved.Single())); // confirmed
+        ctrl.UpdateLive(Snapshot(saved.Single()), fresh: true); // confirmed
         Assert.Same(running, ctrl.ActiveProfile);
         Assert.False(ctrl.Status.IsError);
     }
@@ -390,7 +390,7 @@ public sealed class ProfileSwitchTests
             }).ToList(),
         }, "p3");
 
-        ctrl.UpdateLive(Snapshot(daemon));
+        ctrl.UpdateLive(Snapshot(daemon), fresh: true);
 
         ProfileRow night = Assert.Single(ctrl.Profiles, p => p.Id == "p3");
         Assert.Same(night, ctrl.ActiveProfile);
@@ -476,6 +476,21 @@ public sealed class ProfileSwitchTests
             ? ctrl.Curves.First().Name
             : ctrl.Profiles.Single(p => p.Id == profileId).Curves.First().Name;
 
+    /// <summary>Data this GUI cannot read locks switching too, and the reason points there - not at an unreachable service.</summary>
+    [Fact]
+    public void UnreadableData_LocksSwitching_AndSaysWhy()
+    {
+        var (ctrl, _) = Editor();
+
+        ctrl.ConnectionProblem = ConnectionProblem.UnreadableData;
+        ctrl.IsConnected = false;
+
+        Assert.False(ctrl.CanSwitchProfile);
+        Assert.StartsWith("Daten nicht lesbar", ctrl.ProfileSwitchBlockedReason);
+        ctrl.ConnectionProblem = ConnectionProblem.Unreachable;
+        Assert.StartsWith("Nicht verbunden", ctrl.ProfileSwitchBlockedReason);
+    }
+
     [Fact]
     public async Task Offline_NoSwitchPathSendsAnything()
     {
@@ -518,11 +533,11 @@ public sealed class ProfileSwitchTests
         ctrl.RequestProfileSwitch("p2");
 
         for (int i = 1; i < CurveEditorController.SwitchConfirmTicks; i++)
-            ctrl.UpdateLive(Snapshot(Config("p1"))); // the daemon has not got there yet
+            ctrl.UpdateLive(Snapshot(Config("p1")), fresh: true); // the daemon has not got there yet
         Assert.Equal("p2", ctrl.ActiveProfile!.Id);
         Assert.False(ctrl.Status.IsError);
 
-        ctrl.UpdateLive(Snapshot(Config("p1")));
+        ctrl.UpdateLive(Snapshot(Config("p1")), fresh: true);
 
         Assert.Equal("p1", ctrl.ActiveProfile!.Id);
         Assert.True(ctrl.Profiles.Single(p => p.Id == "p1").IsActive);
@@ -539,7 +554,7 @@ public sealed class ProfileSwitchTests
         ctrl.RequestProfileSwitch("p2");
 
         for (int i = 0; i < 2 * CurveEditorController.SwitchConfirmTicks; i++)
-            ctrl.UpdateLive(Snapshot(Config("p2")));
+            ctrl.UpdateLive(Snapshot(Config("p2")), fresh: true);
 
         Assert.Equal("p2", ctrl.ActiveProfile!.Id);
         Assert.False(ctrl.Status.IsError);
@@ -551,7 +566,7 @@ public sealed class ProfileSwitchTests
         var (ctrl, sink) = Editor();
         ctrl.Fans.Single().Name = "Umbenannt";
 
-        ctrl.UpdateLive(Snapshot(Config("p2")));
+        ctrl.UpdateLive(Snapshot(Config("p2")), fresh: true);
 
         Assert.Equal("p2", ctrl.ActiveProfile!.Id);
         Assert.True(ctrl.Profiles.Single(p => p.Id == "p2").IsActive);

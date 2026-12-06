@@ -2,6 +2,7 @@
 
 using System.Resources;
 using Avalonia;
+using Avalonia.Controls;
 using LinFan.App.Services;
 
 // Neutrale (Haupt-Assembly-)Resourcen sind Englisch: für en-Kulturen wird keine Satellite-Assembly
@@ -35,7 +36,9 @@ internal static class Program
         // keep running are installed by App, which has a window to tell the user in.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             GuiErrorLog.Default.Fatal("Process", "Unhandled exception - the GUI ends", e.ExceptionObject as Exception);
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        // The main window closes when it goes to the tray, so its closing must not end the app: MainWindowHost asks for the
+        // end itself (TryShutdown) when the user quits; logoff and setups ask the lifetime directly.
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

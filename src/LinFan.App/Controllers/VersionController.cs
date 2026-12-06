@@ -42,6 +42,12 @@ public sealed partial class VersionController : ObservableObject, IDisposable
     /// <summary>„LinFan 0.4.0 · a1b2c3d": selectable, so a bug report can name the exact build.</summary>
     public string AppLabel => "LinFan " + Short(_app);
 
+    /// <summary>A pre-release build (<c>0.6.0-dev+…</c>): the settings menu then names it on every page.</summary>
+    public bool IsDevBuild => IsPreRelease(_app);
+
+    internal static bool IsPreRelease(string informational) =>
+        SemVer.TryParse(informational, out SemVer version) && version.PreRelease is not null;
+
     /// <summary>
     /// Connected to a service that runs another build - a different version, or none reported at all: a daemon that
     /// does not send its version is older than this app. Offline nothing is known, so nothing shows.

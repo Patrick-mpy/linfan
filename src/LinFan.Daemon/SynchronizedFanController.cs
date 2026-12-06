@@ -30,7 +30,8 @@ namespace LinFan.Daemon;
 /// <para>
 /// Every other read and write waits at most <see cref="DefaultGateTimeout"/> and then throws a
 /// <see cref="TimeoutException"/>, so a wedged write cannot stall the control loop (and its watchdog) either.
-/// <see cref="DiscoverFans"/> and <see cref="CanControl"/> take no gate: they are fixed for the backend's lifetime.
+/// <see cref="DiscoverFans"/> and <see cref="CanControl"/> take no gate: every backend answers them from an immutable
+/// catalog (swapped as a whole by a rescan).
 /// </para>
 /// <para>
 /// Misst zusätzlich die reine Backend-Dauer jedes Schreib-Aufrufs (<c>SetMode</c>/<c>SetPwm</c>/
@@ -103,9 +104,8 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
     /// </summary>
     public bool GateStalled => _gateStalled;
 
-    // Discovery and CanControl are fixed for the backend's lifetime (IFanController contract) and every backend
-    // answers them from data it built at start, so they need no gate - and a wedged write cannot make a fan look
-    // uncontrollable to the loop.
+    // Every backend answers discovery and CanControl from an immutable catalog (built at start, swapped as a whole by a
+    // rescan), so they need no gate - and a wedged write cannot make a fan look uncontrollable to the loop.
     public IReadOnlyList<FanDescriptor> DiscoverFans() => _inner.DiscoverFans();
 
     public bool CanControl(FanId id) => _inner.CanControl(id);
@@ -160,8 +160,8 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
         {
             if (!taken)
                 _log.LogError(
-                    "Fail-Safe RestoreDefaults: Gate nach {Ms:F0} ms nicht frei (hängender Hardware-Write?) - "
-                    + "am Gate vorbei geschrieben, um den sicheren Zustand nicht zu blockieren.",
+                    "Fail-safe RestoreDefaults: gate not free after {Ms:F0} ms (hanging hardware write?) - "
+                    + "written past the gate so as not to block the safe state.",
                     FailSafeGateTimeout.TotalMilliseconds);
             ReportRestoreProblems();
         }
@@ -169,7 +169,7 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
         {
             // best-effort, like Record: the restore has happened, the contract says it does not throw
         }
-        Record("RestoreDefaults", "alle", elapsed);
+        Record("RestoreDefaults", "all", elapsed);
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
             _reportedRestoreProblems = key;
         }
         if (problems.Count == 0)
-            _log.LogInformation("RestoreDefaults: alle Lüfter-Kanäle wieder auf Hardware-Auto.");
+            _log.LogInformation("RestoreDefaults: all fan channels back on hardware auto.");
         foreach (string problem in problems)
             _log.LogError("RestoreDefaults: {Problem}", problem);
     }
@@ -201,9 +201,9 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
     }
 
     /// <summary>
-    /// Führt einen Schreib-Aufruf unter dem Gate aus und misst die reine Backend-Dauer. Der Stopwatch
-    /// läuft NUR um den inneren Aufruf; das Loggen passiert AUSSERHALB des Locks - die Messung darf die
-    /// Lock-Hold-Zeit (genau die hier untersuchte Größe) nicht selbst verlängern.
+    /// Runs a write call under the gate and measures the bare backend time. The stopwatch runs ONLY around the inner
+    /// call; logging happens OUTSIDE the lock - the measurement must not itself stretch the lock hold time (the very
+    /// quantity examined here).
     /// </summary>
     private void TimedWrite(string op, string fan, Action write, bool drivesManual)
     {
@@ -213,7 +213,7 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
         {
             if (drivesManual && _manualWritesBlocked)
                 throw new ManualWritesBlockedException(
-                    $"{op} {fan} abgelehnt: der Daemon fährt herunter, nur der sichere Zustand wird noch geschrieben.");
+                    $"{op} {fan} refused: the daemon is shutting down, only the safe state is written now.");
 
             long start = Stopwatch.GetTimestamp();
             write();
@@ -234,24 +234,22 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
         {
             _gateStalled = true;
             throw new TimeoutException(
-                $"{op} {fan}: Hardware-Gate nicht frei (hängender Write?).");
+                $"{op} {fan}: hardware gate not free (hanging write?).");
         }
         _gateStalled = false;
     }
 
     private void Record(string op, string fan, TimeSpan elapsed)
     {
-        // Reine Diagnose: ein scheiterndes Logging darf einen Steuer-/Fail-Safe-Write nie reißen - der
-        // RestoreDefaults-Vertrag garantiert „wirft nicht", und der HW-Write ist hier ohnehin schon erfolgt.
+        // Diagnosis only: failing logging must never take a control or fail-safe write down - the RestoreDefaults
+        // contract promises "does not throw", and the hardware write has already happened here anyway.
         try
         {
             double ms = elapsed.TotalMilliseconds;
-            _log.LogDebug("HW-Write {Op} {Fan}: {Ms:F1} ms", op, fan, ms);
-
             if (ms >= SlowWriteThresholdMs)
                 _log.LogWarning(
-                    "Langsamer Hardware-Write {Op} {Fan}: {Ms:F1} ms (≥ {Threshold} ms) - staut unter Last "
-                    + "das Gate und kann ein Watchdog-RestoreDefaults verzögern.",
+                    "Slow hardware write {Op} {Fan}: {Ms:F1} ms (≥ {Threshold} ms) - under load it backs up the "
+                    + "gate and can delay a watchdog RestoreDefaults.",
                     op, fan, ms, SlowWriteThresholdMs);
 
             bool newMax;
@@ -262,11 +260,11 @@ internal sealed class SynchronizedFanController : IFanController, IManualWriteLa
                     _maxWriteMs = ms;
             }
             if (newMax)
-                _log.LogInformation("Neue Max-Hardware-Write-Latenz {Op} {Fan}: {Ms:F1} ms.", op, fan, ms);
+                _log.LogInformation("New max hardware write latency {Op} {Fan}: {Ms:F1} ms.", op, fan, ms);
         }
         catch
         {
-            // best-effort: Mess-/Logging-Fehler werden verschluckt, der Steuerpfad läuft unbeeinträchtigt weiter.
+            // best effort: measuring/logging errors are swallowed, the control path goes on unaffected.
         }
     }
 }

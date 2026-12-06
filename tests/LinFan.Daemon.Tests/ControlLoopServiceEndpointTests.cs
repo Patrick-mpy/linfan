@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Runtime.CompilerServices;
 using LinFan.Daemon;
 using LinFan.Ipc;
 using LinFan.Ipc.Messages;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace LinFan.Daemon.Tests;
@@ -23,8 +26,7 @@ public partial class ControlLoopServiceTests
         var service = NewService(hw, new FakeConfigStore(), ipc, log: log);
         using var cts = new CancellationTokenSource();
 
-        try { await service.StartAsync(cts.Token); }
-        catch (IpcEndpointInUseException) { /* the host gets it: the run ends */ }
+        await service.StartAsync(cts.Token);
         await WaitUntilAsync(() => service.ExecuteTask?.IsCompleted == true);
         await service.StopAsync(CancellationToken.None); // what the host does next - restores nothing either
 
@@ -35,6 +37,8 @@ public partial class ControlLoopServiceTests
         Assert.Null(ipc.CommandHandler);
         Assert.Contains(log.Snapshot(), e => e.Level == LogLevel.Critical && e.Message.Contains("/run/linfan/linfan.sock"));
         Assert.True(service.AnotherDaemonHoldsTheEndpoint); // exit code 3: the unit neither restores nor restarts
+        Assert.Equal(DaemonHost.AnotherDaemonExitCode, DaemonHost.ExitCodeOf(
+            service.RestartToTakeOver, service.AnotherDaemonHoldsTheEndpoint, service.Failed));
     }
 
     [Fact]
@@ -46,8 +50,7 @@ public partial class ControlLoopServiceTests
         var service = NewService(hw, new FakeConfigStore(), ipc);
         using var cts = new CancellationTokenSource();
 
-        try { await service.StartAsync(cts.Token); }
-        catch (IpcEndpointInUseException) { }
+        await service.StartAsync(cts.Token);
         await WaitUntilAsync(() => service.ExecuteTask?.IsCompleted == true);
         await service.StopAsync(CancellationToken.None);
 
@@ -64,12 +67,190 @@ public partial class ControlLoopServiceTests
         var service = NewService(hw, new FakeConfigStore(), ipc, dryRun: true);
         using var cts = new CancellationTokenSource();
 
-        try { await service.StartAsync(cts.Token); }
-        catch (IpcEndpointInUseException) { }
+        await service.StartAsync(cts.Token);
         await WaitUntilAsync(() => service.ExecuteTask?.IsCompleted == true);
         await service.StopAsync(CancellationToken.None);
 
         Assert.Equal(0, hw.RestoreCount);
+    }
+
+    private static ControlLoopService NewWaitingService(
+        FakeHardware hw, FakeIpcServer ipc, Func<EndpointHolder?> probe, FakeLifetime lifetime, bool dryRun = false) =>
+        new(hw, hw, new FakeConfigStore(), ipc, NullLogger<ControlLoopService>.Instance, FastTick,
+            dryRunOverride: dryRun,
+            holderWait: new EndpointHolderWait((_, _) => probe(),
+                reprobeEvery: TimeSpan.FromMilliseconds(10), pollEvery: TimeSpan.FromMilliseconds(10)),
+            lifetime: lifetime);
+
+    private sealed class FakeLifetime : IHostApplicationLifetime
+    {
+        private int _stops;
+
+        public int Stops => Volatile.Read(ref _stops);
+
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void StopApplication() => Interlocked.Increment(ref _stops);
+    }
+
+    [Fact]
+    public void WindowsService_WithoutTheHostLifetime_FailsAtConstruction()
+    {
+        // Otherwise it would only notice after the wait - and leave nobody to take the fans over.
+        var hw = FanRig();
+        Assert.Throws<ArgumentNullException>(() => new ControlLoopService(
+            hw, hw, new FakeConfigStore(), new FakeIpcServer(), NullLogger<ControlLoopService>.Instance,
+            holderWait: new EndpointHolderWait((_, _) => null)));
+    }
+
+    [Fact]
+    public async Task WindowsService_WhereAnotherDaemonServes_WaitsWithoutTouchingAFan_ThenStartsOver()
+    {
+        var hw = FanRig();
+        var ipc = new FakeIpcServer
+        {
+            StartFailure = new IpcEndpointInUseException("linfan", serving: true, holderProcessId: 4711),
+        };
+        int probes = 0;
+        var gone = new StrongBox<bool>();
+        var lifetime = new FakeLifetime();
+        var service = NewWaitingService(hw, ipc, lifetime: lifetime, probe: () =>
+        {
+            Interlocked.Increment(ref probes);
+            return Volatile.Read(ref gone.Value) ? null : new EndpointHolder(serving: true, process: null);
+        });
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => Volatile.Read(ref probes) >= 3);
+        Assert.False(service.ExecuteTask!.IsCompleted);
+        Assert.Equal(0, hw.RestoreCount);
+
+        Volatile.Write(ref gone.Value, true);
+        await WaitUntilAsync(() => service.ExecuteTask.IsCompleted);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.True(service.ExecuteTask.IsCompletedSuccessfully); // the host is stopped, not failed
+        Assert.True(service.RestartToTakeOver); // exit code 4: the failure actions start a fresh process
+        Assert.Equal(1, lifetime.Stops); // the host stops itself
+        Assert.False(service.AnotherDaemonHoldsTheEndpoint); // not exit 3
+        Assert.Equal(1, hw.RestoreCount); // only once the holder is gone: hardware auto until the fresh process
+        Assert.Empty(hw.Writes);
+        Assert.Null(ipc.CommandHandler);
+    }
+
+    [Fact]
+    public async Task WindowsService_StoppedWhileWaiting_EndsCleanly_WithoutTouchingAFan()
+    {
+        var hw = FanRig();
+        var ipc = new FakeIpcServer { StartFailure = new IpcEndpointInUseException("linfan", serving: true) };
+        int probes = 0;
+        var lifetime = new FakeLifetime();
+        var service = NewWaitingService(hw, ipc, lifetime: lifetime, probe: () =>
+        {
+            Interlocked.Increment(ref probes);
+            return new EndpointHolder(serving: true, process: null);
+        });
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => Volatile.Read(ref probes) >= 2);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.True(service.ExecuteTask!.IsCompleted);
+        Assert.False(service.RestartToTakeOver); // exit 0: a stop asked for, no restart
+        Assert.Equal(0, lifetime.Stops);
+        Assert.False(service.AnotherDaemonHoldsTheEndpoint);
+        Assert.Equal(0, hw.RestoreCount);
+        Assert.Empty(hw.Writes);
+    }
+
+    [Fact]
+    public async Task WindowsService_WhereTheHolderSendsNothing_HandsTheFansToTheHardware_OncePerEpisode()
+    {
+        // Silent, silent, serving again, silent again, gone: one restore per silent episode, one at the hand-over.
+        var hw = FanRig();
+        var ipc = new FakeIpcServer { StartFailure = new IpcEndpointInUseException("linfan", serving: false) };
+        var answers = new Queue<bool?>(new bool?[] { false, false, true, false, false, null });
+        var lifetime = new FakeLifetime();
+        var service = NewWaitingService(hw, ipc, lifetime: lifetime, probe: () =>
+        {
+            lock (answers)
+                return answers.TryDequeue(out bool? serving) && serving is { } s ? new EndpointHolder(s, null) : null;
+        });
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => service.ExecuteTask!.IsCompleted);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(3, hw.RestoreCount);
+        Assert.Empty(hw.Writes);
+        Assert.True(service.RestartToTakeOver);
+    }
+
+    [Fact]
+    public async Task WindowsService_WhenTheProbeKeepsFailing_WhileTheHolderRuns_KeepsWaiting()
+    {
+        // No restart loop through exit 4, and no takeover beside a live daemon: the holder's process is the reference.
+        // Unanswered rounds make it count as silent - one hardware-auto hand-over, the safe direction.
+        var hw = FanRig();
+        var ipc = new FakeIpcServer
+        {
+            StartFailure = new IpcEndpointInUseException("linfan", serving: true, holderProcessId: Environment.ProcessId),
+        };
+        var lifetime = new FakeLifetime();
+        int probes = 0;
+        var service = NewWaitingService(hw, ipc, lifetime: lifetime, probe: () =>
+        {
+            Interlocked.Increment(ref probes);
+            throw new InvalidOperationException("probe broke");
+        });
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => Volatile.Read(ref probes) >= 8);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.False(service.RestartToTakeOver);
+        Assert.Equal(0, lifetime.Stops);
+        Assert.Equal(1, hw.RestoreCount);
+        Assert.Empty(hw.Writes);
+    }
+
+    [Fact]
+    public async Task WindowsService_WhenTheProbeKeepsFailing_WithNoProcessToWaitOn_StartsOver()
+    {
+        var hw = FanRig();
+        var ipc = new FakeIpcServer { StartFailure = new IpcEndpointInUseException("linfan", serving: true) };
+        var lifetime = new FakeLifetime();
+        var service = NewWaitingService(hw, ipc, lifetime: lifetime,
+            probe: () => throw new InvalidOperationException("probe broke"));
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => service.ExecuteTask!.IsCompleted);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.True(service.RestartToTakeOver);
+        Assert.Equal(1, lifetime.Stops);
+        Assert.Equal(1, hw.RestoreCount); // the hand-over before the fresh start
+        Assert.True(hw.Disposed); // released before the stop is reported (crash marker, restart race)
+    }
+
+    [Fact]
+    public async Task WindowsService_InADryRun_TouchesNothing()
+    {
+        var hw = FanRig();
+        var ipc = new FakeIpcServer { StartFailure = new IpcEndpointInUseException("linfan", serving: false) };
+        var lifetime = new FakeLifetime();
+        var service = NewWaitingService(hw, ipc, lifetime: lifetime, probe: () => null, dryRun: true);
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => service.ExecuteTask?.IsCompleted == true);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, hw.RestoreCount);
+        Assert.True(service.RestartToTakeOver);
     }
 
     [Fact]
@@ -81,12 +262,12 @@ public partial class ControlLoopServiceTests
         var service = NewService(hw, new FakeConfigStore(), ipc);
         using var cts = new CancellationTokenSource();
 
-        try { await service.StartAsync(cts.Token); }
-        catch (IOException) { }
+        await service.StartAsync(cts.Token);
         await WaitUntilAsync(() => service.ExecuteTask?.IsCompleted == true);
         await service.StopAsync(CancellationToken.None);
 
         Assert.True(hw.RestoreCount >= 1);
+        Assert.True(service.Failed); // exit code 1: the service manager starts it again
     }
 
     [Fact]

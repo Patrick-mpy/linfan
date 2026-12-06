@@ -73,12 +73,6 @@
   <data name="Header.Language" xml:space="preserve">
     <value>Language</value>
   </data>
-  <data name="Header.RunInBackground" xml:space="preserve">
-    <value>Keep running in background</value>
-  </data>
-  <data name="Header.RunInBackgroundTooltip" xml:space="preserve">
-    <value>Close to the notification area instead of quitting - fan control keeps running in the background.</value>
-  </data>
   <data name="MainWindow.ApplyChangesTooltip" xml:space="preserve">
     <value>Apply - applies the unsaved changes, saved via the background service (Ctrl+S).</value>
   </data>
@@ -301,6 +295,9 @@
   <data name="MainWindow.ProfileSwitchOffline" xml:space="preserve">
     <value>Not connected - the service has to be reachable to switch the profile.</value>
   </data>
+  <data name="MainWindow.ProfileSwitchUnreadable" xml:space="preserve">
+    <value>Data not readable - this app has to be able to read the service's data to switch the profile.</value>
+  </data>
   <data name="MainWindow.ActivateProfile" xml:space="preserve">
     <value>Activate this profile</value>
   </data>
@@ -331,9 +328,6 @@
   <data name="Overview.StatusOk" xml:space="preserve">
     <value>OK</value>
   </data>
-  <data name="Overview.StatusAllWithinRange" xml:space="preserve">
-    <value>Temperatures and fans within range</value>
-  </data>
   <data name="Overview.StatusNoticeOne" xml:space="preserve">
     <value>1 notice</value>
   </data>
@@ -343,17 +337,56 @@
   <data name="Overview.StatusCritical" xml:space="preserve">
     <value>Critical</value>
   </data>
-  <data name="Overview.StatusMore" xml:space="preserve">
-    <value>{0} · +{1} more</value>
+  <data name="Overview.ServiceCurves" xml:space="preserve">
+    <value>Service running · curves in control</value>
   </data>
-  <data name="Overview.StatusTooltip" xml:space="preserve">
-    <value>Show/hide all notices</value>
+  <data name="Overview.ServiceNoCurve" xml:space="preserve">
+    <value>Service running · no curve active</value>
+  </data>
+  <data name="Overview.ServiceDryRun" xml:space="preserve">
+    <value>Dry run · writes no values</value>
+  </data>
+  <data name="Overview.ServiceFailSafe" xml:space="preserve">
+    <value>Fail-safe stepped in</value>
+  </data>
+  <data name="Overview.ServiceFailSafeDryRun" xml:space="preserve">
+    <value>Dry run · fail-safe can’t act</value>
+  </data>
+  <data name="Overview.ServiceUnreachable" xml:space="preserve">
+    <value>Service unreachable</value>
+  </data>
+  <data name="Overview.ServiceAccessDenied" xml:space="preserve">
+    <value>No access to the service</value>
+  </data>
+  <data name="Overview.ServiceUnreadable" xml:space="preserve">
+    <value>Service data not readable</value>
+  </data>
+  <data name="Overview.ToHints" xml:space="preserve">
+    <value>To the notices</value>
   </data>
   <data name="Overview.TileName" xml:space="preserve">
     <value>{0}: {1}, {2}</value>
   </data>
   <data name="Overview.HintsName" xml:space="preserve">
     <value>Notices</value>
+  </data>
+  <data name="Overview.NoHints" xml:space="preserve">
+    <value>No notices - temperatures and fans within range</value>
+  </data>
+  <data name="Overview.NoSensorsFound" xml:space="preserve">
+    <value>LinFan finds no temperature sensors - the hardware keeps controlling the fans. Settings › Diagnostics shows what is missing.</value>
+  </data>
+  <data name="Overview.MoreHintOne" xml:space="preserve">
+    <value>+1 more</value>
+  </data>
+  <data name="Overview.MoreHints" xml:space="preserve">
+    <value>+{0} more</value>
+  </data>
+  <data name="Overview.ShowMoreHints" xml:space="preserve">
+    <value>Show the other notices</value>
+  </data>
+  <data name="Overview.HideMoreHints" xml:space="preserve">
+    <value>Hide the other notices</value>
   </data>
   <data name="Overview.HintAccessible" xml:space="preserve">
     <value>{0}: {1}</value>
@@ -375,6 +408,18 @@
   </data>
   <data name="Overview.ToTemperatures" xml:space="preserve">
     <value>To the temperatures</value>
+  </data>
+  <data name="Overview.AverageTemperature" xml:space="preserve">
+    <value>Average temperature</value>
+  </data>
+  <data name="Overview.AverageCurves" xml:space="preserve">
+    <value>{0} sensors your curves use</value>
+  </data>
+  <data name="Overview.AverageCurveOne" xml:space="preserve">
+    <value>Your curve’s sensor: {0}</value>
+  </data>
+  <data name="Overview.AverageAll" xml:space="preserve">
+    <value>All {0} sensors</value>
   </data>
   <data name="Overview.HotTooltip" xml:space="preserve">
     <value>Hot (80 °C and above)</value>
@@ -400,21 +445,6 @@
   <data name="Overview.FanOther" xml:space="preserve">
     <value>{0} other</value>
   </data>
-  <data name="Overview.ProfileTile" xml:space="preserve">
-    <value>Profile</value>
-  </data>
-  <data name="Overview.ProfileOneActive" xml:space="preserve">
-    <value>1 curve active</value>
-  </data>
-  <data name="Overview.ProfileActive" xml:space="preserve">
-    <value>{0} curves active</value>
-  </data>
-  <data name="Overview.ProfileUnsaved" xml:space="preserve">
-    <value>unsaved changes</value>
-  </data>
-  <data name="Overview.OpenProfile" xml:space="preserve">
-    <value>Open the profile in the editor</value>
-  </data>
   <data name="Overview.FrozenAt" xml:space="preserve">
     <value>As of {0}</value>
   </data>
@@ -423,6 +453,9 @@
   </data>
   <data name="Overview.HintOffline" xml:space="preserve">
     <value>Background service unreachable - control and saving are locked.</value>
+  </data>
+  <data name="Overview.HintAccessDenied" xml:space="preserve">
+    <value>No access to the background service - control and saving are locked.</value>
   </data>
   <data name="Overview.HintUnreadable" xml:space="preserve">
     <value>Data from the background service cannot be read - control and saving are locked.</value>
@@ -460,6 +493,9 @@
   <data name="Overview.HintHot" xml:space="preserve">
     <value>{0} is hot ({1} °C).</value>
   </data>
+  <data name="Overview.HintNearLimit" xml:space="preserve">
+    <value>{0} stays close to the fail-safe limit ({1} °C, fail-safe from {2} °C).</value>
+  </data>
   <data name="Overview.HintStandstill" xml:space="preserve">
     <value>{0} reports 0 RPM at {1} % - has the fan stopped?</value>
   </data>
@@ -473,16 +509,19 @@
     <value>{0} is controlled manually and overrides “{1}”.</value>
   </data>
   <data name="Overview.HintCurveOffOne" xml:space="preserve">
-    <value>Curve “{0}” is off - 1 fan runs on hardware auto.</value>
+    <value>Curve “{0}” is off - 1 fan no longer follows it.</value>
   </data>
   <data name="Overview.HintCurveOff" xml:space="preserve">
-    <value>Curve “{0}” is off - {1} fans run on hardware auto.</value>
+    <value>Curve “{0}” is off - {1} fans no longer follow it.</value>
   </data>
   <data name="Overview.HintCurveNoSensor" xml:space="preserve">
     <value>Curve “{0}” has no sensor - its fans keep their last value.</value>
   </data>
   <data name="Overview.HintCurveUnreadable" xml:space="preserve">
     <value>Curve “{0}”: no readable sensor - fans keep their last value.</value>
+  </data>
+  <data name="Overview.HintCurveUnreadableHandedBack" xml:space="preserve">
+    <value>Curve “{0}”: no readable sensor - its fans keep running safely, but not by this curve.</value>
   </data>
   <data name="Overview.HintCurveNoFan" xml:space="preserve">
     <value>Curve “{0}” drives no fan.</value>
@@ -561,6 +600,12 @@
   </data>
   <data name="Overview.FanCount" xml:space="preserve">
     <value>{0} fans · history: last 60 sec.</value>
+  </data>
+  <data name="Overview.FanCountOneUnmanaged" xml:space="preserve">
+    <value>1 fan · plus {0} not controlled · history: last 60 sec.</value>
+  </data>
+  <data name="Overview.FanCountUnmanaged" xml:space="preserve">
+    <value>{0} fans · plus {1} not controlled · history: last 60 sec.</value>
   </data>
   <data name="Overview.NoFans" xml:space="preserve">
     <value>No visible fans.</value>
@@ -643,6 +688,12 @@
   <data name="Overview.ControlHoldingTooltip" xml:space="preserve">
     <value>“{0}” has no readable sensor - the fan keeps its last value. Click to open the curve.</value>
   </data>
+  <data name="Overview.ControlStopped" xml:space="preserve">
+    <value>{0} (stopped)</value>
+  </data>
+  <data name="Overview.ControlStoppedTooltip" xml:space="preserve">
+    <value>“{0}” is at 0 %, so the fan stands still. It starts again as soon as the curve rises. Click to open the curve.</value>
+  </data>
   <data name="Overview.ControlCurveUnnamed" xml:space="preserve">
     <value>Curve</value>
   </data>
@@ -659,10 +710,28 @@
     <value>Hardware auto</value>
   </data>
   <data name="Overview.ControlHardwareAutoTooltip" xml:space="preserve">
-    <value>No active curve - the mainboard controls the fan itself.</value>
+    <value>No active curve - the hardware controls the fan itself.</value>
   </data>
   <data name="Overview.ControlHardwareAutoCurveOffTooltip" xml:space="preserve">
-    <value>Curve “{0}” is off - the mainboard controls the fan itself.</value>
+    <value>Curve “{0}” is off - the hardware controls the fan itself.</value>
+  </data>
+  <data name="Overview.ControlHardwareAutoUnreadableTooltip" xml:space="preserve">
+    <value>Curve “{0}” has no readable sensor - meanwhile the hardware controls the fan itself. Check the curve’s sensor.</value>
+  </data>
+  <data name="Overview.ControlFullSpeed" xml:space="preserve">
+    <value>Full speed</value>
+  </data>
+  <data name="Overview.ControlFullSpeedTooltip" xml:space="preserve">
+    <value>No active curve - hardware auto is not available for this fan right now, so LinFan keeps it at full speed. Give it a curve to make it quieter.</value>
+  </data>
+  <data name="Overview.ControlFullSpeedCurveOffTooltip" xml:space="preserve">
+    <value>Curve “{0}” is off - hardware auto is not available for this fan right now, so it runs at full speed. Switch the curve on to make it quieter.</value>
+  </data>
+  <data name="Overview.ControlFullSpeedUnreadableTooltip" xml:space="preserve">
+    <value>Curve “{0}” cannot read its sensor - to be safe, the fan runs at full speed. Check the curve's sensor.</value>
+  </data>
+  <data name="Overview.ControlFullSpeedPumpTooltip" xml:space="preserve">
+    <value>The pump runs at full speed: no curve drives it right now, and hardware auto could stop a pump, so LinFan never uses it. Give it a working curve to run it slower.</value>
   </data>
   <data name="Overview.ControlCalibrating" xml:space="preserve">
     <value>Calibration</value>
@@ -736,8 +805,11 @@
   <data name="MainWindow.ManualPowerTooltip" xml:space="preserve">
     <value>Manual fan power in % - only active in manual mode.</value>
   </data>
+  <data name="MainWindow.ManualBusyTooltip" xml:space="preserve">
+    <value>LinFan is measuring fans right now and drives this one itself - manual control works again once that is done.</value>
+  </data>
   <data name="MainWindow.CalibrateTooltip" xml:space="preserve">
-    <value>Determines the lowest PWM value at which this fan reliably starts.</value>
+    <value>Finds the lowest power at which the fan starts reliably.</value>
   </data>
   <data name="MainWindow.Calibrate" xml:space="preserve">
     <value>Calibrate</value>
@@ -749,7 +821,7 @@
     <value>Temperature sensors</value>
   </data>
   <data name="MainWindow.SensorListSubtitle" xml:space="preserve">
-    <value>Live temperature · display name, group &amp; visibility. The group order also applies in the overview and the curve editor.</value>
+    <value>Name your sensors, sort them into groups and hide what you don't need. Groups and their order also apply in the overview and the curve editor.</value>
   </data>
   <data name="MainWindow.SearchPlaceholder" xml:space="preserve">
     <value>Search name or hardware ID …</value>
@@ -776,25 +848,22 @@
     <value>Show hidden ({0})</value>
   </data>
   <data name="MainWindow.ShowHiddenSensorsTooltip" xml:space="preserve">
-    <value>Hidden sensors are left out of the overview and the curve editor. Here they can still be shown, to edit them or show them again.</value>
-  </data>
-  <data name="MainWindow.ShowHiddenFansTooltip" xml:space="preserve">
-    <value>Hidden fans are left out of the overview but are still controlled. Here they can still be shown, to edit them or show them again.</value>
+    <value>You won't see hidden sensors in the overview or the curve editor. Here you can show them to edit them or bring them back.</value>
   </data>
   <data name="MainWindow.ShowAirflow" xml:space="preserve">
     <value>View airflow</value>
   </data>
   <data name="MainWindow.ShowAirflowTooltip" xml:space="preserve">
-    <value>Case schema, pressure balance and fitting curves from the positions (Settings › Airflow).</value>
+    <value>Shows your case with all its fans, the pressure balance and fitting curves (Settings › Airflow).</value>
   </data>
   <data name="MainWindow.NameRequired" xml:space="preserve">
     <value>Name required</value>
   </data>
   <data name="MainWindow.ToggleVisibleSensorTooltip" xml:space="preserve">
-    <value>Show/hide everywhere except the settings (still measured).</value>
+    <value>Hides the sensor everywhere except here. It is still measured, for curves too.</value>
   </data>
   <data name="MainWindow.HardwareAddressTooltip" xml:space="preserve">
-    <value>Hardware address (kernel / hwmon path).</value>
+    <value>The hardware address your system knows it by.</value>
   </data>
   <data name="MainWindow.AutoGroup" xml:space="preserve">
     <value>Group automatically</value>
@@ -818,19 +887,19 @@
     <value>Group name</value>
   </data>
   <data name="MainWindow.GroupNameTooltip" xml:space="preserve">
-    <value>Group name - rename it right here. Another group’s name merges the two.</value>
+    <value>Group name. Click into it to change it. Enter another group's name and the two are merged.</value>
   </data>
   <data name="MainWindow.GroupNameDuplicate" xml:space="preserve">
-    <value>Duplicate name</value>
+    <value>Name already in use</value>
   </data>
   <data name="MainWindow.GroupNameDuplicateTooltip" xml:space="preserve">
-    <value>This group exists already - committing the name merges the two.</value>
+    <value>This group exists already. Keep the name and the two are merged.</value>
   </data>
   <data name="MainWindow.GroupMoveUp" xml:space="preserve">
     <value>Move up</value>
   </data>
   <data name="MainWindow.GroupMoveUpTooltip" xml:space="preserve">
-    <value>Move up - sets the order, in the overview and the curve editor too.</value>
+    <value>Move up. The order also applies in the overview and the curve editor.</value>
   </data>
   <data name="MainWindow.GroupMoveDown" xml:space="preserve">
     <value>Move down</value>
@@ -842,10 +911,10 @@
     <value>Delete group</value>
   </data>
   <data name="MainWindow.GroupDeleteTooltip" xml:space="preserve">
-    <value>Delete the group - its sensors become “Ungrouped”.</value>
+    <value>Delete the group. Its sensors move to “Ungrouped”.</value>
   </data>
   <data name="MainWindow.GroupEmptyHint" xml:space="preserve">
-    <value>Still empty - move sensors here with “Group” in their row, by multi-select or by dragging their grip.</value>
+    <value>Still empty. Drag sensors here by their grip or pick this group under “Group” in a row.</value>
   </data>
   <data name="MainWindow.SensorGripTooltip" xml:space="preserve">
     <value>Drag to move the sensor to another group.</value>
@@ -854,13 +923,13 @@
     <value>Group</value>
   </data>
   <data name="MainWindow.GroupChipTooltip" xml:space="preserve">
-    <value>Choose the group - moves the sensor into that block.</value>
+    <value>Choose a group. The sensor moves into it.</value>
   </data>
   <data name="SensorGroups.NothingToGroup" xml:space="preserve">
     <value>All sensors are grouped already.</value>
   </data>
   <data name="SensorGroups.AutoGroupTooltip" xml:space="preserve">
-    <value>Sorts the ungrouped sensors ({0}) by their driver - CPU, GPU, storage, mainboard or other. Existing groups stay as they are.</value>
+    <value>Sorts the ungrouped sensors ({0}) by their driver: CPU, GPU, storage, mainboard or other. Sensors already in a group stay there.</value>
   </data>
   <data name="SensorGroups.CountEmpty" xml:space="preserve">
     <value>empty</value>
@@ -899,7 +968,7 @@
     <value>+ New group …</value>
   </data>
   <data name="SensorGroups.Created" xml:space="preserve">
-    <value>Group “{0}” added - rename it right in its header.</value>
+    <value>Group “{0}” added. You can rename it right in its header.</value>
   </data>
   <data name="SensorGroups.AutoGroupedOne" xml:space="preserve">
     <value>1 sensor grouped automatically.</value>
@@ -920,22 +989,22 @@
     <value>Group “{0}” deleted.</value>
   </data>
   <data name="SensorGroups.DeletedOne" xml:space="preserve">
-    <value>Group “{0}” deleted - 1 sensor is “Ungrouped” now.</value>
+    <value>Group “{0}” deleted. 1 sensor is in “Ungrouped” now.</value>
   </data>
   <data name="SensorGroups.DeletedMany" xml:space="preserve">
-    <value>Group “{0}” deleted - {1} sensors are “Ungrouped” now.</value>
+    <value>Group “{0}” deleted. {1} sensors are in “Ungrouped” now.</value>
   </data>
   <data name="MainWindow.FanListSubtitle" xml:space="preserve">
-    <value>Live speed · name, position &amp; visibility. The mounting position decides the block in the overview and is the basis of the airflow analysis.</value>
+    <value>Name your fans and tell LinFan where they sit. The overview and the airflow analysis go by the position.</value>
   </data>
   <data name="MainWindow.FanGripTooltip" xml:space="preserve">
     <value>Drag to change the mounting position.</value>
   </data>
   <data name="MainWindow.FanSelectAllTooltip" xml:space="preserve">
-    <value>Select all fans of this block.</value>
+    <value>Select all fans of this block - then use “Calibrate ticked” or the other actions above the list.</value>
   </data>
   <data name="MainWindow.PositionChipTooltip" xml:space="preserve">
-    <value>Choose the mounting position in the case - moves the fan into that block.</value>
+    <value>Where does the fan sit in the case? It moves into the matching block.</value>
   </data>
   <data name="MainWindow.SetPosition" xml:space="preserve">
     <value>Set position</value>
@@ -947,16 +1016,16 @@
     <value>not set</value>
   </data>
   <data name="FanSections.FlowIntake" xml:space="preserve">
-    <value>Intake - blows air into the case.</value>
+    <value>Intake: blows air into the case.</value>
   </data>
   <data name="FanSections.FlowExhaust" xml:space="preserve">
-    <value>Exhaust - blows air out.</value>
+    <value>Exhaust: blows air out.</value>
   </data>
   <data name="FanSections.FlowInternal" xml:space="preserve">
-    <value>Cooler or internal - not part of the pressure balance.</value>
+    <value>Cooler or internal: not part of the pressure balance.</value>
   </data>
   <data name="FanSections.FlowNone" xml:space="preserve">
-    <value>No position - not part of the pressure balance.</value>
+    <value>No position: not part of the pressure balance.</value>
   </data>
   <data name="FanSections.OneFan" xml:space="preserve">
     <value>1 fan</value>
@@ -980,16 +1049,34 @@
     <value>Position: {0}</value>
   </data>
   <data name="FanSections.BlockedOffline" xml:space="preserve">
-    <value>Locked - the background service is not reachable.</value>
+    <value>Locked because the background service can't be reached.</value>
+  </data>
+  <data name="FanSections.BlockedUnreadable" xml:space="preserve">
+    <value>Locked because the background service sends data this app can't read.</value>
   </data>
   <data name="FanSections.BlockedBusy" xml:space="preserve">
-    <value>Locked - a calibration, identification or tach coupling is running.</value>
+    <value>Locked because a calibration, identification or tach coupling is running.</value>
   </data>
   <data name="FanSections.BlockedNoTach" xml:space="preserve">
-    <value>Locked - this fan has no detected speed sensor of its own to measure with. Couple a tacho first.</value>
+    <value>Locked because this fan has no detected speed sensor of its own to measure with. Couple a tacho first.</value>
   </data>
   <data name="FanSections.BlockedDryRun" xml:space="preserve">
-    <value>Not available in a dry run - the service runs without root or administrator rights and writes nothing to the fans.</value>
+    <value>Not possible in a dry run: the background service runs without root or administrator rights and writes nothing to the fans.</value>
+  </data>
+  <data name="FanSections.BlockedPumpUnsaved" xml:space="preserve">
+    <value>Locked until the background service has taken over the water-pump marking - save first. Until then it does not protect the pump.</value>
+  </data>
+  <data name="FanSections.PositionSetOne" xml:space="preserve">
+    <value>Position: {0}.</value>
+  </data>
+  <data name="FanSections.PositionSet" xml:space="preserve">
+    <value>{0} fans → {1}.</value>
+  </data>
+  <data name="FanSections.StopControl" xml:space="preserve">
+    <value>Stop controlling</value>
+  </data>
+  <data name="FanSections.ResumeControl" xml:space="preserve">
+    <value>Control again</value>
   </data>
   <data name="FanSections.Hide" xml:space="preserve">
     <value>Hide</value>
@@ -997,11 +1084,38 @@
   <data name="FanSections.Show" xml:space="preserve">
     <value>Show</value>
   </data>
-  <data name="FanSections.PositionSetOne" xml:space="preserve">
-    <value>Position: {0}.</value>
+  <data name="FanSections.ControlName" xml:space="preserve">
+    <value>Control with LinFan: {0}</value>
   </data>
-  <data name="FanSections.PositionSet" xml:space="preserve">
-    <value>{0} fans → {1}.</value>
+  <data name="FanSections.ControlOnTooltip" xml:space="preserve">
+    <value>Off: the hardware runs it on its own (hardware auto).</value>
+  </data>
+  <data name="FanSections.ControlOffTooltip" xml:space="preserve">
+    <value>On: LinFan runs it.</value>
+  </data>
+  <data name="FanSections.ControlPumpTooltip" xml:space="preserve">
+    <value>LinFan always controls a pump - the mainboard's own control might stop it otherwise.</value>
+  </data>
+  <data name="FanSections.ChipHardwareAuto" xml:space="preserve">
+    <value>Hardware auto</value>
+  </data>
+  <data name="FanSections.ChipHidden" xml:space="preserve">
+    <value>hidden</value>
+  </data>
+  <data name="FanSections.Unmanaged" xml:space="preserve">
+    <value>Not controlled</value>
+  </data>
+  <data name="FanSections.UnmanagedNote" xml:space="preserve">
+    <value>LinFan doesn't control these fans. The overview doesn't show them, and the curves skip them. Those marked “Hardware auto” still count in the airflow.</value>
+  </data>
+  <data name="FanSections.UnmanagedToggle" xml:space="preserve">
+    <value>Show or hide the fans that aren't controlled.</value>
+  </data>
+  <data name="FanSections.FlowUnmanaged" xml:space="preserve">
+    <value>LinFan doesn't control these fans.</value>
+  </data>
+  <data name="FanSections.UnmanagedAdvanced" xml:space="preserve">
+    <value>Power range, manual control and calibration are only there while LinFan runs the fan.</value>
   </data>
   <data name="FanPositionMenu.Coolers" xml:space="preserve">
     <value>Coolers</value>
@@ -1058,16 +1172,16 @@
     <value>Calibration failed or was cancelled.</value>
   </data>
   <data name="MainWindow.ToggleVisibleFanTooltip" xml:space="preserve">
-    <value>Show/hide everywhere except the settings (still controlled).</value>
+    <value>Hides the fan everywhere except here. LinFan can't control it anyway.</value>
   </data>
   <data name="MainWindow.Position" xml:space="preserve">
     <value>Position</value>
   </data>
   <data name="MainWindow.AdvancedToggleTooltip" xml:space="preserve">
-    <value>Expand/collapse power range, calibration &amp; test.</value>
+    <value>Show or hide power range, manual control, calibration and water pump.</value>
   </data>
   <data name="MainWindow.AdvancedHeader" xml:space="preserve">
-    <value>Advanced · power range, calibration &amp; test</value>
+    <value>Advanced · power range &amp; calibration</value>
   </data>
   <data name="MainWindow.Min" xml:space="preserve">
     <value>Min</value>
@@ -1082,7 +1196,7 @@
     <value>Upper limit: the fan is never driven above this power.</value>
   </data>
   <data name="MainWindow.IdentifyTooltip" xml:space="preserve">
-    <value>Briefly spins the fan up to 100% (others are throttled) to identify it physically.</value>
+    <value>Spins the fan up to 100 % for a moment and throttles the others, so you can hear and see which one it is.</value>
   </data>
   <data name="MainWindow.Identify" xml:space="preserve">
     <value>Identify</value>
@@ -1235,79 +1349,37 @@
     <value>Welcome to LinFan</value>
   </data>
   <data name="Onboarding.WelcomeIntro" xml:space="preserve">
-    <value>This assistant sets up LinFan for your system. It guides you through calibrating the fans and choosing a working profile.</value>
+    <value>The assistant sets up LinFan for your computer. It calibrates the fans, you tell it where they sit, and you pick a profile.</value>
   </data>
   <data name="Onboarding.WelcomeSkipHint" xml:space="preserve">
-    <value>You can skip the assistant at any time and adjust the settings later in the main window.</value>
+    <value>You can skip at any time and do everything later in the settings.</value>
   </data>
   <data name="Onboarding.ConfigSetAside" xml:space="preserve">
     <value>Your previous configuration was unusable and was moved to {0}. This assistant sets LinFan up again.</value>
   </data>
   <data name="Onboarding.CalibrationDryRun" xml:space="preserve">
-    <value>Calibrating is not possible in a dry run - the service runs without root or administrator rights. Skip this step; you can calibrate under Settings › Fans once the service runs with those rights.</value>
+    <value>Calibrating is not possible in a dry run: the service runs without root or administrator rights. You can calibrate later under Settings › Fans once it runs with those rights.</value>
   </data>
-  <data name="Onboarding.CalibrationTitle" xml:space="preserve">
-    <value>Set up fans</value>
-  </data>
-  <data name="Onboarding.CalibrationIntro" xml:space="preserve">
-    <value>For each controllable fan this first couples its speed sensor (spins the fan up, assigns the tacho that responds), then calibrates the lowest PWM value at which it still starts. Fans without a tacho are skipped.</value>
-  </data>
-  <data name="Onboarding.ControllableFansLabel" xml:space="preserve">
-    <value>Controllable fans:</value>
+  <data name="Onboarding.CalibrationDuration" xml:space="preserve">
+    <value>This takes a few minutes, and the fans get loud for a moment.</value>
   </data>
   <data name="Onboarding.NoControllableFans" xml:space="preserve">
-    <value>(no controllable fans detected)</value>
+    <value>No controllable fan detected.</value>
   </data>
   <data name="Onboarding.CalibrateButton" xml:space="preserve">
-    <value>Calibrate (recommended)</value>
+    <value>Calibrate</value>
   </data>
   <data name="Onboarding.SkipWizard" xml:space="preserve">
     <value>Skip setup</value>
   </data>
-  <data name="Onboarding.SkipCalibration" xml:space="preserve">
-    <value>Skip calibration</value>
-  </data>
-  <data name="Onboarding.DevicesTitle" xml:space="preserve">
-    <value>Set up devices</value>
-  </data>
-  <data name="Onboarding.DevicesIntro" xml:space="preserve">
-    <value>Optional: name your fans, assign each its mounting position (the basis for airflow tuning) and choose which sensors LinFan shows.</value>
-  </data>
-  <data name="Onboarding.FanPositionsLabel" xml:space="preserve">
-    <value>Fan names and positions (optional)</value>
-  </data>
   <data name="Onboarding.IdentifyTooltip" xml:space="preserve">
-    <value>Briefly spins the fan up to 100 % (others are throttled) to identify it physically.</value>
+    <value>Spins the fan up to 100 % for a moment and throttles the others, so you can hear and see which one it is.</value>
   </data>
   <data name="Onboarding.IdentifyButton" xml:space="preserve">
     <value>Identify</value>
   </data>
-  <data name="Onboarding.PickLocationTooltip" xml:space="preserve">
-    <value>Choose the mounting position in the case (interactive preview).</value>
-  </data>
-  <data name="Onboarding.ManualControlLabel" xml:space="preserve">
-    <value>Manual control</value>
-  </data>
-  <data name="Onboarding.ManualControlTooltip" xml:space="preserve">
-    <value>Temporarily control the fan by hand (0 % = hardware floor; some fans keep a minimum speed there). Reverts to auto when you leave this step.</value>
-  </data>
-  <data name="Onboarding.SensorsLabel" xml:space="preserve">
-    <value>Visible sensors</value>
-  </data>
-  <data name="Onboarding.SensorsHint" xml:space="preserve">
-    <value>Deselected sensors are hidden everywhere except the settings (still measured). Sensors without a current reading are hidden by default.</value>
-  </data>
   <data name="Onboarding.ProfileTitle" xml:space="preserve">
-    <value>Choose profile</value>
-  </data>
-  <data name="Onboarding.AirflowProfilesIntro" xml:space="preserve">
-    <value>Fan positions detected: all three profiles are built from the airflow analysis - every fan follows a curve for its role (CPU, GPU, intake, exhaust).</value>
-  </data>
-  <data name="Onboarding.PressureVerdict" xml:space="preserve">
-    <value>Pressure balance: {0}</value>
-  </data>
-  <data name="Onboarding.AirflowFansLabel" xml:space="preserve">
-    <value>Role and curve per fan</value>
+    <value>Profile</value>
   </data>
   <data name="Onboarding.PrimarySensorLabel" xml:space="preserve">
     <value>Primary temperature sensor</value>
@@ -1325,34 +1397,10 @@
     <value>Fan profile</value>
   </data>
   <data name="Onboarding.DoneTitle" xml:space="preserve">
-    <value>Setup complete</value>
-  </data>
-  <data name="Onboarding.DoneIntro" xml:space="preserve">
-    <value>LinFan is now set up. Here's how to find your way around the main window:</value>
-  </data>
-  <data name="Onboarding.DoneOverview" xml:space="preserve">
-    <value>• Overview - keep an eye on live temperatures, fan speeds and the active curves.</value>
-  </data>
-  <data name="Onboarding.DoneCurves" xml:space="preserve">
-    <value>• Profiles &amp; curves - adjust fan curves and assign fans. Switch profiles from the profile menu at the top right.</value>
-  </data>
-  <data name="Onboarding.DoneSettings" xml:space="preserve">
-    <value>• Settings (gear at the top right) - rename devices, adjust positions and visibility, review the airflow or run this assistant again.</value>
+    <value>All set up</value>
   </data>
   <data name="Onboarding.Close" xml:space="preserve">
     <value>Close</value>
-  </data>
-  <data name="OnboardingCtrl.DoneCalibrated" xml:space="preserve">
-    <value>Calibrated fans: {0} of {1}</value>
-  </data>
-  <data name="OnboardingCtrl.DonePositions" xml:space="preserve">
-    <value>Positions assigned: {0} of {1}</value>
-  </data>
-  <data name="OnboardingCtrl.DoneProfileAirflow" xml:space="preserve">
-    <value>Active profile: {0} - airflow-based role curves</value>
-  </data>
-  <data name="OnboardingCtrl.DoneProfileFallback" xml:space="preserve">
-    <value>Active profile: {0} - driven by primary sensor {1}</value>
   </data>
   <data name="Onboarding.Back" xml:space="preserve">
     <value>Back</value>
@@ -1364,31 +1412,10 @@
     <value>Finish</value>
   </data>
   <data name="Onboarding.WelcomeSteps" xml:space="preserve">
-    <value>Four steps: Calibration · Devices · Profile · Done.</value>
-  </data>
-  <data name="OnboardingCtrl.StepCalibration" xml:space="preserve">
-    <value>Calibration</value>
-  </data>
-  <data name="OnboardingCtrl.StepDevices" xml:space="preserve">
-    <value>Devices</value>
-  </data>
-  <data name="OnboardingCtrl.StepProfile" xml:space="preserve">
-    <value>Profile</value>
+    <value>Three steps: fans, airflow &amp; profile, done.</value>
   </data>
   <data name="OnboardingCtrl.StepDone" xml:space="preserve">
     <value>Done</value>
-  </data>
-  <data name="Onboarding.SensorGroupsHint" xml:space="preserve">
-    <value>Groups were suggested from the drivers. You can rename and reorder them and move sensors later under Settings › Sensors.</value>
-  </data>
-  <data name="OnboardingCtrl.SensorGroupCountOne" xml:space="preserve">
-    <value>1 sensor</value>
-  </data>
-  <data name="OnboardingCtrl.SensorGroupCountMany" xml:space="preserve">
-    <value>{0} sensors</value>
-  </data>
-  <data name="OnboardingCtrl.SensorGroupVisible" xml:space="preserve">
-    <value>{0} of {1} visible</value>
   </data>
   <data name="SensorCategory.Cpu" xml:space="preserve">
     <value>CPU</value>
@@ -1450,7 +1477,7 @@
     <value>Which fan is it?</value>
   </data>
   <data name="FanLocationDialog.NudgeSub" xml:space="preserve">
-    <value>Nudging spins it up - on closing it follows its curve again.</value>
+    <value>Nudge spins it up. When you close the dialog, it runs as before.</value>
   </data>
   <data name="FanLocationDialog.Nudge" xml:space="preserve">
     <value>Nudge</value>
@@ -1459,10 +1486,10 @@
     <value>Stop nudging</value>
   </data>
   <data name="FanLocationDialog.NudgeTooltip" xml:space="preserve">
-    <value>Spins this fan up for a moment to find it in the case. On closing it goes back to auto/curve.</value>
+    <value>Spins the fan up for a moment so you can find it in the case. When you close the dialog, it runs as before.</value>
   </data>
   <data name="FanLocationDialog.NudgeBlocked" xml:space="preserve">
-    <value>Locked - the background service is unreachable, runs dry, or a device action is running.</value>
+    <value>Locked because the background service can't be reached, runs as a dry run, a device action is running, or a water-pump marking is not saved yet.</value>
   </data>
   <data name="FanLocationDialog.NudgePower" xml:space="preserve">
     <value>Power while nudging in %</value>
@@ -1509,9 +1536,6 @@
   <data name="MainCtrl.LoadingCurves" xml:space="preserve">
     <value>Loading curves …</value>
   </data>
-  <data name="OnboardingCtrl.CalibrationHeadline" xml:space="preserve">
-    <value>Fan {0} of {1}: {2}</value>
-  </data>
   <data name="OnboardingCtrl.CouplingStarting" xml:space="preserve">
     <value>Coupling speed sensor - fan {0} of {1} …</value>
   </data>
@@ -1528,19 +1552,25 @@
     <value>Coupling fan {0} of {1}: timed out</value>
   </data>
   <data name="OnboardingFanRow.Coupling" xml:space="preserve">
-    <value>coupling…</value>
+    <value>coupling sensor</value>
   </data>
   <data name="OnboardingFanRow.Calibrating" xml:space="preserve">
-    <value>calibrating…</value>
+    <value>measuring start</value>
   </data>
   <data name="OnboardingFanRow.Done" xml:space="preserve">
-    <value>done</value>
+    <value>calibrated</value>
   </data>
   <data name="OnboardingFanRow.NoTacho" xml:space="preserve">
-    <value>no tacho</value>
+    <value>no speed sensor</value>
+  </data>
+  <data name="Onboarding.AutoMarkedNote" xml:space="preserve">
+    <value>LinFan drove this connector and measured no speed - probably no fan is plugged in. If one is, switch on “{0}” or choose its position in the diagram.</value>
+  </data>
+  <data name="OnboardingFanRow.NoFanFound" xml:space="preserve">
+    <value>No fan detected</value>
   </data>
   <data name="OnboardingFanRow.Ambiguous" xml:space="preserve">
-    <value>not unambiguous</value>
+    <value>speed sensor unclear</value>
   </data>
   <data name="OnboardingFanRow.Failed" xml:space="preserve">
     <value>failed</value>
@@ -1567,10 +1597,10 @@
     <value>Error on {0}: {1}</value>
   </data>
   <data name="OnboardingCtrl.CalibrationDone" xml:space="preserve">
-    <value>Fan {0} calibrated (start PWM: {1})</value>
+    <value>“{0}” calibrated: starts at {1} %.</value>
   </data>
   <data name="OnboardingCtrl.CalibrationPhase" xml:space="preserve">
-    <value>{0} - pwm {1}, {2} rpm</value>
+    <value>{0}, {1} RPM</value>
   </data>
   <data name="OnboardingCtrl.CalibrationStarting" xml:space="preserve">
     <value>Fan {0}/{1} - starting …</value>
@@ -1580,9 +1610,6 @@
   </data>
   <data name="OnboardingCtrl.CalibrationInterrupted" xml:space="preserve">
     <value>Calibration interrupted: {0}</value>
-  </data>
-  <data name="OnboardingCtrl.CalibrationAborted" xml:space="preserve">
-    <value>Calibration aborted.</value>
   </data>
   <data name="OnboardingCtrl.NoTemperatureSensor" xml:space="preserve">
     <value>No temperature sensor found.</value>
@@ -1610,6 +1637,15 @@
   </data>
   <data name="CurveEditorCtrl.FansAssigned" xml:space="preserve">
     <value>{0} fans selected</value>
+  </data>
+  <data name="CurveEditorCtrl.QuotedFan" xml:space="preserve">
+    <value>“{0}”</value>
+  </data>
+  <data name="CurveEditorCtrl.UnmanagedFan" xml:space="preserve">
+    <value>{0} runs on hardware auto right now. The curve skips it.</value>
+  </data>
+  <data name="CurveEditorCtrl.UnmanagedFans" xml:space="preserve">
+    <value>{0} run on hardware auto right now. The curve skips them.</value>
   </data>
   <data name="CurveEditorCtrl.NewProfileName" xml:space="preserve">
     <value>New profile</value>
@@ -1740,6 +1776,9 @@
   <data name="FanLocationOption.Radiator" xml:space="preserve">
     <value>Radiator (AIO/Custom)</value>
   </data>
+  <data name="FanLocationOption.Motherboard" xml:space="preserve">
+    <value>Motherboard (onboard fan)</value>
+  </data>
   <data name="FanLocationOption.CaseFrontIntake" xml:space="preserve">
     <value>Case front · intake</value>
   </data>
@@ -1776,6 +1815,9 @@
   <data name="FanLocationOption.Other" xml:space="preserve">
     <value>Other</value>
   </data>
+  <data name="FanLocationOption.NotConnected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
   <data name="FanLocationOption.FanWall" xml:space="preserve">
     <value>Fan wall (server)</value>
   </data>
@@ -1790,6 +1832,9 @@
   </data>
   <data name="FanLocationOption.Group.Radiator" xml:space="preserve">
     <value>Radiator</value>
+  </data>
+  <data name="FanLocationOption.Group.Motherboard" xml:space="preserve">
+    <value>Motherboard</value>
   </data>
   <data name="FanLocationOption.Group.FrontIntake" xml:space="preserve">
     <value>Front · intake</value>
@@ -1826,6 +1871,9 @@
   </data>
   <data name="FanLocationOption.Group.Other" xml:space="preserve">
     <value>Other</value>
+  </data>
+  <data name="FanLocationOption.Group.NotConnected" xml:space="preserve">
+    <value>Not connected</value>
   </data>
   <data name="FanLocationOption.Group.FanWall" xml:space="preserve">
     <value>Fan wall</value>
@@ -1887,11 +1935,17 @@
   <data name="FanDiagram.Radiator" xml:space="preserve">
     <value>Radiator</value>
   </data>
+  <data name="FanDiagram.Motherboard" xml:space="preserve">
+    <value>Motherboard</value>
+  </data>
   <data name="FanDiagram.Psu" xml:space="preserve">
     <value>PSU</value>
   </data>
   <data name="FanDiagram.Other" xml:space="preserve">
     <value>Other</value>
+  </data>
+  <data name="FanDiagram.NotConnected" xml:space="preserve">
+    <value>Not connected</value>
   </data>
   <data name="FanDiagram.Unspecified" xml:space="preserve">
     <value>No position</value>
@@ -1933,7 +1987,7 @@
     <value>Case: {0}</value>
   </data>
   <data name="CaseType.ChipTooltip" xml:space="preserve">
-    <value>Case type - decides the diagram, the positions and the pressure balance</value>
+    <value>Case type: sets the diagram, the possible positions and the pressure balance</value>
   </data>
   <data name="CaseType.Tower" xml:space="preserve">
     <value>Tower</value>
@@ -2028,6 +2082,9 @@
   <data name="CurveEditRow.SourceCount" xml:space="preserve">
     <value>{0} sensors</value>
   </data>
+  <data name="CurveEditRow.UndetectedSource" xml:space="preserve">
+    <value>{0} (not detected)</value>
+  </data>
   <data name="CurveEditRow.ActiveHint" xml:space="preserve">
     <value>Active: source sensor and at least one fan assigned.</value>
   </data>
@@ -2036,6 +2093,9 @@
   </data>
   <data name="CurveEditRow.InactiveNoFan" xml:space="preserve">
     <value>Inactive: no fan assigned.</value>
+  </data>
+  <data name="CurveEditRow.InactiveUnmanaged" xml:space="preserve">
+    <value>Inactive: the fans of this curve run on hardware auto right now.</value>
   </data>
   <data name="CurveEditRow.InactiveProfile" xml:space="preserve">
     <value>Inactive: this curve belongs to a profile that is not the running one.</value>
@@ -2053,16 +2113,19 @@
     <value>Aborted: {0}</value>
   </data>
   <data name="FanAssignRow.CalibDone" xml:space="preserve">
-    <value>Done - start at pwm {0}</value>
+    <value>Done. The fan starts at {0} %.</value>
   </data>
   <data name="FanAssignRow.CalibDoneNoSafeStart" xml:space="preserve">
-    <value>Done - no safe start point found</value>
+    <value>Done. LinFan found no safe start point.</value>
+  </data>
+  <data name="FanAssignRow.CalibDoneIrregular" xml:space="preserve">
+    <value>Done. The fan starts at {0} %, but its speed fell while the PWM rose - check the sensor and the connection.</value>
   </data>
   <data name="FanAssignRow.PowerRangeTitle" xml:space="preserve">
     <value>Power range</value>
   </data>
   <data name="FanAssignRow.PowerRangeDesc" xml:space="preserve">
-    <value>The curve only drives the fan within this range - no slower than Min, no faster than Max.</value>
+    <value>The curve never runs the fan slower than Min or faster than Max.</value>
   </data>
   <data name="FanAssignRow.PwmValue" xml:space="preserve">
     <value>pwm {0}</value>
@@ -2071,7 +2134,7 @@
     <value>Start {0} %</value>
   </data>
   <data name="FanAssignRow.BelowStart" xml:space="preserve">
-    <value>Min is below the start point ({0} %) - below it the fan may stall.</value>
+    <value>Min is below the start point ({0} %). Below it the fan may stall.</value>
   </data>
   <data name="FanAssignRow.SetMinToStart" xml:space="preserve">
     <value>Set Min to {0} %</value>
@@ -2080,7 +2143,7 @@
     <value>Calibration &amp; tach</value>
   </data>
   <data name="FanAssignRow.CalibrationDesc" xml:space="preserve">
-    <value>This fan's start point and speed sensor.</value>
+    <value>When the fan starts turning and which sensor measures its speed.</value>
   </data>
   <data name="FanAssignRow.StartPoint" xml:space="preserve">
     <value>Start point</value>
@@ -2105,18 +2168,6 @@
   </data>
   <data name="FanAssignRow.ChipCalibrationMismatch" xml:space="preserve">
     <value>no longer fits</value>
-  </data>
-  <data name="FanAssignRow.MismatchStalls" xml:space="preserve">
-    <value>Barely turns although its calibration expects it to - recalibrating is recommended.</value>
-  </data>
-  <data name="FanAssignRow.MismatchSlower" xml:space="preserve">
-    <value>Turns much slower than its calibration suggests - was the fan replaced? Recalibrating is recommended.</value>
-  </data>
-  <data name="FanAssignRow.MismatchFaster" xml:space="preserve">
-    <value>Turns much faster than its calibration suggests - was the fan replaced? Recalibrating is recommended.</value>
-  </data>
-  <data name="FanAssignRow.MismatchOtherSensor" xml:space="preserve">
-    <value>The calibration was measured with another speed sensor than the current one - recalibrating is recommended.</value>
   </data>
   <data name="FanAssignRow.Recalibrate" xml:space="preserve">
     <value>Recalibrate</value>
@@ -2160,50 +2211,59 @@
   <data name="FanAssignRow.AssignByHand" xml:space="preserve">
     <value>Assign by hand …</value>
   </data>
-  <data name="FanAssignRow.TestTitle" xml:space="preserve">
-    <value>Test</value>
+  <data name="FanAssignRow.ManualSwitch" xml:space="preserve">
+    <value>Control manually</value>
   </data>
-  <data name="FanAssignRow.TestDesc" xml:space="preserve">
-    <value>Run the fan by hand for a moment to hear or place it. Collapsing “Advanced” returns it to its curve.</value>
+  <data name="FanAssignRow.ManualTooltip" xml:space="preserve">
+    <value>Run the fan by hand for a moment to hear or find it. When you switch this off or collapse “Advanced”, it runs as before.</value>
   </data>
-  <data name="FanAssignRow.TestCurve" xml:space="preserve">
-    <value>Curve</value>
+  <data name="FanAssignRow.ManualPower" xml:space="preserve">
+    <value>Manual power</value>
   </data>
-  <data name="FanAssignRow.TestManual" xml:space="preserve">
-    <value>Manual</value>
+  <data name="FanAssignRow.ManualHint" xml:space="preserve">
+    <value>The fan runs like this until you switch off or collapse “Advanced” - then its curve takes over again. Min and Max are locked meanwhile; the faint band shows them. Some fans do not stop even at 0 %. To find a fan, “Identify” is easier.</value>
   </data>
-  <data name="FanAssignRow.TestMode" xml:space="preserve">
-    <value>Control while testing</value>
+  <data name="FanAssignRow.ManualTooltipPump" xml:space="preserve">
+    <value>Run the pump by hand for a moment. When you switch this off or collapse “Advanced”, it runs as before.</value>
   </data>
-  <data name="FanAssignRow.TestPower" xml:space="preserve">
-    <value>Power while testing</value>
+  <data name="FanAssignRow.ManualHintPump" xml:space="preserve">
+    <value>The pump does not go below {0} % - LinFan protects it.</value>
+  </data>
+  <data name="FanAssignRow.ManualLocksRange" xml:space="preserve">
+    <value>Switch off “Control manually” first.</value>
+  </data>
+  <data name="FanAssignRow.PowerNow" xml:space="preserve">
+    <value>power now</value>
   </data>
   <data name="FanAssignRow.RpmLive" xml:space="preserve">
     <value>RPM live</value>
   </data>
-  <data name="FanAssignRow.TestFloorHint" xml:space="preserve">
-    <value>0 % is the hardware floor. To find a fan, use “Identify” instead.</value>
-  </data>
   <data name="FanAssignRow.ReadOnlyNote" xml:space="preserve">
-    <value>Display only - power range, calibration and testing exist only for controllable fans.</value>
+    <value>LinFan can only show this fan, not control it. So there is no power range, manual control or calibration.</value>
   </data>
   <data name="FanAssignRow.Identifying" xml:space="preserve">
-    <value>Identifying … (100 %, others throttled)</value>
+    <value>Running at 100 %, the others are throttled …</value>
   </data>
   <data name="CalibrationStatus.Aborted" xml:space="preserve">
     <value>Calibration aborted: {0}</value>
   </data>
   <data name="CalibrationStatus.Done" xml:space="preserve">
-    <value>Calibration done - start point at pwm {0}</value>
+    <value>Calibration done. The fan starts at {0} %.</value>
+  </data>
+  <data name="CalibrationStatus.DoneNoSafeStart" xml:space="preserve">
+    <value>Calibration done. LinFan found no safe start point.</value>
+  </data>
+  <data name="CalibrationStatus.DoneIrregular" xml:space="preserve">
+    <value>Calibration done. The fan starts at {0} %, but its speed fell while the PWM rose - check the sensor and the connection.</value>
   </data>
   <data name="CalibrationStatus.Calibrating" xml:space="preserve">
     <value>Calibrating {0}</value>
   </data>
   <data name="CalibrationBadge.NoSafeStart" xml:space="preserve">
-    <value>Already calibrated · no safe start point found</value>
+    <value>Calibrated: no safe start point found</value>
   </data>
   <data name="CalibrationBadge.StartAt" xml:space="preserve">
-    <value>Already calibrated · start at {0} %</value>
+    <value>Calibrated: starts at {0} %</value>
   </data>
   <data name="IpcLiveMonitor.Unreachable" xml:space="preserve">
     <value>Background service unreachable ({0}) - reconnecting …</value>
@@ -2223,8 +2283,11 @@
   <data name="Ipc.Phase.Starting" xml:space="preserve">
     <value>Starting …</value>
   </data>
+  <data name="Ipc.Phase.SearchingStart" xml:space="preserve">
+    <value>Finding the start point …</value>
+  </data>
   <data name="Ipc.Phase.Measuring" xml:space="preserve">
-    <value>Measuring {0} %</value>
+    <value>Measuring at {0} % power</value>
   </data>
   <data name="Ipc.Fail.Canceled" xml:space="preserve">
     <value>Aborted</value>
@@ -2237,6 +2300,15 @@
   </data>
   <data name="Ipc.Fail.Busy" xml:space="preserve">
     <value>Another fan action is still running - please try again.</value>
+  </data>
+  <data name="Ipc.Fail.NoSpeedResponse" xml:space="preserve">
+    <value>The speed sensor reported a speed that did not follow the fan - a wrong sensor, or this channel does not drive the fan. Nothing was saved.</value>
+  </data>
+  <data name="Ipc.Fail.NeverTurned" xml:space="preserve">
+    <value>The fan did not turn at any step, not even at full speed - is it connected, and is the right speed sensor assigned? Nothing was saved.</value>
+  </data>
+  <data name="Ipc.Fail.PumpNeverTurned" xml:space="preserve">
+    <value>The pump did not turn, not even at full power - check that it runs. Nothing was saved.</value>
   </data>
   <data name="Ipc.Fail.NoTacho" xml:space="preserve">
     <value>No tacho signal - calibration not possible.</value>
@@ -2251,13 +2323,16 @@
     <value>Speed sensor assigned.</value>
   </data>
   <data name="Ipc.Tach.NoResponse" xml:space="preserve">
-    <value>No speed signal found (fan without tacho).</value>
+    <value>No speed signal found - maybe no fan is plugged in here, or it does not report its speed.</value>
   </data>
   <data name="Ipc.Tach.Ambiguous" xml:space="preserve">
     <value>Not unambiguous - please assign manually.</value>
   </data>
   <data name="FanAssignRow.TachAuto" xml:space="preserve">
     <value>Automatic (hardware)</value>
+  </data>
+  <data name="FanAssignRow.TachAutoTaken" xml:space="preserve">
+    <value>None - {0} is coupled to {1}</value>
   </data>
   <data name="FanAssignRow.TachAutoNamed" xml:space="preserve">
     <value>Automatic: {0}</value>
@@ -2269,10 +2344,10 @@
     <value>Not detected: {0}</value>
   </data>
   <data name="FanAssignRow.Coupling" xml:space="preserve">
-    <value>Coupling … (spinning up, measuring speeds)</value>
+    <value>Looking for the speed sensor …</value>
   </data>
   <data name="MainWindow.CoupleSensorTooltip" xml:space="preserve">
-    <value>Automatically finds this fans speed sensor: spins the fan up, throttles the others, and assigns the tacho that responds.</value>
+    <value>Looks for this fan's speed sensor: LinFan spins it up, throttles the others and takes the sensor that responds.</value>
   </data>
   <data name="MainWindow.CancelCouple" xml:space="preserve">
     <value>Cancel coupling</value>
@@ -2284,7 +2359,7 @@
     <value>Speed sensor</value>
   </data>
   <data name="MainWindow.TachometerTooltip" xml:space="preserve">
-    <value>Pick the speed sensor by hand. Sensors another fan already uses are locked.</value>
+    <value>Pick the speed sensor yourself. Sensors another fan already uses can't be picked.</value>
   </data>
   <data name="MainWindow.TabSettings" xml:space="preserve">
     <value>Settings</value>
@@ -2308,7 +2383,7 @@
     <value>Airflow</value>
   </data>
   <data name="Airflow.Subtitle" xml:space="preserve">
-    <value>From the mounting positions: the pressure balance in the case and fitting curves per profile. When a position changes, everything is recomputed right away.</value>
+    <value>From your fans' positions LinFan works out how air flows through the case and suggests fitting curves. Change a position and everything is recalculated at once.</value>
   </data>
   <data name="Airflow.CaseTitle" xml:space="preserve">
     <value>Case</value>
@@ -2323,10 +2398,13 @@
     <value>Component</value>
   </data>
   <data name="Airflow.FanTooltip" xml:space="preserve">
-    <value>{0} · {1} - click to change the position</value>
+    <value>{0} · {1}. Click to change the position.</value>
   </data>
   <data name="Airflow.FanTooltipReadOnly" xml:space="preserve">
-    <value>{0} · {1} · not controllable - click to change the position</value>
+    <value>{0} · {1} · not controllable. Click to change the position.</value>
+  </data>
+  <data name="Airflow.FanTooltipHardwareAuto" xml:space="preserve">
+    <value>{0} · {1} · hardware auto. Click to change the position.</value>
   </data>
   <data name="Airflow.BalanceTitle" xml:space="preserve">
     <value>Pressure balance</value>
@@ -2335,7 +2413,7 @@
     <value>by speed</value>
   </data>
   <data name="Airflow.BasisRpmTooltip" xml:space="preserve">
-    <value>Sum of the calibrated top speed of all case fans - all of them are calibrated.</value>
+    <value>All case fans are calibrated. Their top speeds are counted.</value>
   </data>
   <data name="Airflow.BasisCount" xml:space="preserve">
     <value>by count</value>
@@ -2374,43 +2452,46 @@
     <value>Positive</value>
   </data>
   <data name="Airflow.VerdictUnknown" xml:space="preserve">
-    <value>Cannot be determined.</value>
+    <value>Can't be determined yet.</value>
   </data>
   <data name="Airflow.VerdictNotApplicable" xml:space="preserve">
-    <value>Open bench - without a case there is no pressure balance.</value>
+    <value>Open bench: without a case there is no pressure balance.</value>
   </data>
   <data name="Airflow.VerdictLaptop" xml:space="preserve">
-    <value>Laptop - the fans draw in and blow out directly; there is no pressure balance here.</value>
+    <value>Laptop: the fans draw air in and blow it out directly. There is no pressure balance here.</value>
   </data>
   <data name="Airflow.VerdictFanWallOnly" xml:space="preserve">
-    <value>Fan wall only - it moves the air inside the case; without fans at the front or rear there is no pressure balance.</value>
+    <value>Fan wall only: it moves the air inside the case. Without fans at the front or rear there is no pressure balance.</value>
   </data>
   <data name="Airflow.VerdictOnlyExhaust" xml:space="preserve">
-    <value>Exhaust only - strong negative pressure, fresh air only comes in through gaps.</value>
+    <value>Exhaust only: strong negative pressure. Fresh air only gets in through gaps.</value>
   </data>
   <data name="Airflow.VerdictOnlyIntake" xml:space="preserve">
-    <value>Intake only - strong positive pressure, warm air tends to build up.</value>
+    <value>Intake only: strong positive pressure. Warm air builds up more easily.</value>
   </data>
   <data name="Airflow.VerdictNegative" xml:space="preserve">
-    <value>Negative pressure - pulls dust in through gaps and drive bays.</value>
+    <value>Negative pressure: dust gets in through gaps and drive bays.</value>
   </data>
   <data name="Airflow.VerdictBalanced" xml:space="preserve">
     <value>Balanced.</value>
   </data>
   <data name="Airflow.VerdictSlightPositive" xml:space="preserve">
-    <value>Slight positive pressure - good against dust.</value>
+    <value>Slight positive pressure: good against dust.</value>
   </data>
   <data name="Airflow.VerdictStrongPositive" xml:space="preserve">
-    <value>Strong positive pressure - warm air tends to build up; raise the exhaust a little.</value>
+    <value>Strong positive pressure: warm air builds up more easily. Let the exhaust fans run a little faster.</value>
   </data>
   <data name="Airflow.HintsName" xml:space="preserve">
     <value>Notices</value>
   </data>
   <data name="Airflow.HintNoPosition" xml:space="preserve">
-    <value>“{0}” has no mounting position - until then the default curve applies.</value>
+    <value>“{0}” has no position yet. Until then the default curve applies.</value>
+  </data>
+  <data name="Airflow.HintNotConnectedTurns" xml:space="preserve">
+    <value>“{0}” is turning, but it is marked “Not connected”. Give it a position so LinFan counts it in the airflow.</value>
   </data>
   <data name="Airflow.HintNoPositionReadOnly" xml:space="preserve">
-    <value>“{0}” has no mounting position.</value>
+    <value>“{0}” has no position yet.</value>
   </data>
   <data name="Airflow.SetPosition" xml:space="preserve">
     <value>Set position</value>
@@ -2419,16 +2500,16 @@
     <value>Opens “Choose position” with the case diagram.</value>
   </data>
   <data name="Airflow.HintUncalibratedOne" xml:space="preserve">
-    <value>“{0}” is not calibrated - the pressure balance is only estimated by count.</value>
+    <value>“{0}” is not calibrated. So the pressure balance is only estimated by count.</value>
   </data>
   <data name="Airflow.HintUncalibrated" xml:space="preserve">
-    <value>{0} case fans are not calibrated - the pressure balance is only estimated by count.</value>
+    <value>{0} case fans are not calibrated. So the pressure balance is only estimated by count.</value>
   </data>
   <data name="Airflow.CalibrateFan" xml:space="preserve">
     <value>Calibrate “{0}”</value>
   </data>
   <data name="Airflow.CalibrateTooltip" xml:space="preserve">
-    <value>Finds this fan's start point and speed - the progress shows under Fans › Advanced.</value>
+    <value>Finds out when the fan starts turning and how fast it can spin. You'll see the progress under Fans › Advanced.</value>
   </data>
   <data name="Airflow.HintNoIntake" xml:space="preserve">
     <value>No intake fan. Is one entered the wrong way round?</value>
@@ -2440,22 +2521,22 @@
     <value>Check direction</value>
   </data>
   <data name="Airflow.CheckDirectionTooltip" xml:space="preserve">
-    <value>Opens “Choose position” - intake ⇄ exhaust can be switched there.</value>
+    <value>Opens “Choose position”. There you can swap intake and exhaust.</value>
   </data>
   <data name="Airflow.HintNoCaseFans" xml:space="preserve">
-    <value>No case fan with a position yet - without them there is no pressure balance.</value>
+    <value>No case fan has a position yet. Without positions there is no pressure balance.</value>
   </data>
   <data name="Airflow.HintNotInCaseOne" xml:space="preserve">
-    <value>“{0}” has a position that “{1}” does not have - it does not count in the pressure balance.</value>
+    <value>“{0}” has a position that “{1}” doesn't have. It doesn't count in the pressure balance.</value>
   </data>
   <data name="Airflow.HintNotInCase" xml:space="preserve">
-    <value>{0} fans have a position that “{1}” does not have - they do not count in the pressure balance.</value>
+    <value>{0} fans have a position that “{1}” doesn't have. They don't count in the pressure balance.</value>
   </data>
   <data name="Airflow.HintNotInCaseOneOpen" xml:space="preserve">
-    <value>“{0}” has a position that “{1}” does not have - on an open bench only component fans count.</value>
+    <value>“{0}” has a position that “{1}” doesn't have. On an open bench only component fans count.</value>
   </data>
   <data name="Airflow.HintNotInCaseOpen" xml:space="preserve">
-    <value>{0} fans have a position that “{1}” does not have - on an open bench only component fans count.</value>
+    <value>{0} fans have a position that “{1}” doesn't have. On an open bench only component fans count.</value>
   </data>
   <data name="Airflow.HintNotInCaseOneLaptop" xml:space="preserve">
     <value>“{0}” has a position that “{1}” does not have.</value>
@@ -2467,7 +2548,7 @@
     <value>Opens “Choose position” with the diagram for “{0}”.</value>
   </data>
   <data name="Airflow.HintMixedSide" xml:space="preserve">
-    <value>{0}: {1} × intake and {2} × exhaust on the same side - part of the fresh air is drawn straight out again. The pressure balance counts each fan by its direction.</value>
+    <value>{0}: {1} × intake and {2} × exhaust on the same side. Part of the fresh air is drawn straight out again. The pressure balance counts each fan by its direction.</value>
   </data>
   <data name="Airflow.HintAgainstFlowOne" xml:space="preserve">
     <value>“{0}” blows against the usual server direction (front → rear). Is it mounted the right way round?</value>
@@ -2521,7 +2602,7 @@
     <value>Open in editor</value>
   </data>
   <data name="Airflow.Emptied" xml:space="preserve">
-    <value>Without fans afterwards (they stay in the profile): {0}.</value>
+    <value>These curves have no fans afterwards but stay in the profile: {0}.</value>
   </data>
   <data name="Airflow.EmptiedCurve" xml:space="preserve">
     <value>“{0}”</value>
@@ -2530,7 +2611,7 @@
     <value>Apply to “{0}”</value>
   </data>
   <data name="Airflow.ApplyTooltip" xml:space="preserve">
-    <value>Writes the ticked changes into “{0}” - save afterwards.</value>
+    <value>Applies the ticked changes to “{0}”. Save afterwards.</value>
   </data>
   <data name="Airflow.NothingPicked" xml:space="preserve">
     <value>Nothing ticked.</value>
@@ -2545,28 +2626,28 @@
     <value>Create as new profile</value>
   </data>
   <data name="Airflow.CreateTooltip" xml:space="preserve">
-    <value>A copy of the profile with the ticked changes - the original stays unchanged.</value>
+    <value>Creates a copy of the profile with the ticked changes. The original stays as it is.</value>
   </data>
   <data name="Airflow.NewProfileName" xml:space="preserve">
     <value>{0} · Airflow</value>
   </data>
   <data name="Airflow.NotRunning" xml:space="preserve">
-    <value>“{0}” is not running - takes effect only after switching to it. </value>
+    <value>“{0}” is not running. Nothing takes effect before you switch to it. </value>
   </data>
   <data name="Airflow.SaveToApply" xml:space="preserve">
-    <value>Goes into the editor; only saving applies it.</value>
+    <value>The changes go into the editor and apply only once you save.</value>
   </data>
   <data name="Airflow.Applied" xml:space="preserve">
-    <value>Airflow proposal applied to “{0}” - save now.</value>
+    <value>Airflow proposal applied to “{0}”. Now save it.</value>
   </data>
   <data name="Airflow.Created" xml:space="preserve">
-    <value>Profile “{0}” created - save now.</value>
+    <value>Profile “{0}” created. Now save it.</value>
   </data>
   <data name="Airflow.RolesTitle" xml:space="preserve">
     <value>Role curves</value>
   </data>
   <data name="Airflow.RolesSub" xml:space="preserve">
-    <value>Every position gets a role. If the profile lacks the curve, the proposal creates it from the template.</value>
+    <value>Every position has a role with its own curve. If the profile lacks that curve, the proposal creates it from the template.</value>
   </data>
   <data name="Airflow.RoleCpu" xml:space="preserve">
     <value>CPU / radiator</value>
@@ -2596,7 +2677,7 @@
     <value>Default</value>
   </data>
   <data name="Airflow.RoleDefaultWho" xml:space="preserve">
-    <value>fans without a position or “Other”</value>
+    <value>motherboard fans, fans without a position or “Other”</value>
   </data>
   <data name="Airflow.CurveExists" xml:space="preserve">
     <value>exists</value>
@@ -2610,14 +2691,38 @@
   <data name="Airflow.CurveOffTooltip" xml:space="preserve">
     <value>The profile has this curve, but it is switched off - its fans run on hardware auto until you switch it on in the curve editor.</value>
   </data>
+  <data name="Airflow.SourcesAvg" xml:space="preserve">
+    <value>Average of {0}</value>
+  </data>
+  <data name="Airflow.SourcesMax" xml:space="preserve">
+    <value>Hottest of {0}</value>
+  </data>
+  <data name="Airflow.AggregationLabel" xml:space="preserve">
+    <value>With several sensors, what counts</value>
+  </data>
+  <data name="Airflow.AggregationChangeTitle" xml:space="preserve">
+    <value>{0} · {1} sensors</value>
+  </data>
+  <data name="AirflowAggregation.Automatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="AirflowAggregation.Maximum" xml:space="preserve">
+    <value>Maximum</value>
+  </data>
+  <data name="AirflowAggregation.AutomaticHint" xml:space="preserve">
+    <value>CPU and GPU curves average their sensors (Tctl and hot spot always read higher), case curves follow the hottest.</value>
+  </data>
+  <data name="AirflowAggregation.MaximumHint" xml:space="preserve">
+    <value>Every role curve follows its hottest sensor - safer, but louder.</value>
+  </data>
+  <data name="AirflowAggregation.AutomaticSummary" xml:space="preserve">
+    <value>Components average their sensors, the case follows the hottest.</value>
+  </data>
+  <data name="AirflowAggregation.MaximumSummary" xml:space="preserve">
+    <value>Safer: the hottest sensor counts.</value>
+  </data>
   <data name="Airflow.NoSensor" xml:space="preserve">
     <value>no sensor</value>
-  </data>
-  <data name="Airflow.SensorsAvg" xml:space="preserve">
-    <value>{0} sensors · average</value>
-  </data>
-  <data name="Airflow.SensorsMax" xml:space="preserve">
-    <value>{0} sensors · maximum</value>
   </data>
   <data name="Airflow.NoFan" xml:space="preserve">
     <value>no fan</value>
@@ -2625,8 +2730,8 @@
   <data name="Settings.SectionAppearance" xml:space="preserve">
     <value>Appearance</value>
   </data>
-  <data name="Settings.SectionBackground" xml:space="preserve">
-    <value>Startup &amp; background</value>
+  <data name="Settings.SectionProgram" xml:space="preserve">
+    <value>Program</value>
   </data>
   <data name="Settings.SectionBackup" xml:space="preserve">
     <value>Backup &amp; setup</value>
@@ -2635,7 +2740,7 @@
     <value>Setup assistant</value>
   </data>
   <data name="Settings.AppearanceDesc" xml:space="preserve">
-    <value>Color scheme, accent color and language of the interface.</value>
+    <value>LinFan's colors, accent color and language.</value>
   </data>
   <data name="Theme.System" xml:space="preserve">
     <value>System</value>
@@ -2661,11 +2766,38 @@
   <data name="Theme.TerminalHint" xml:space="preserve">
     <value>Phosphor green, monospace, square</value>
   </data>
+  <data name="Theme.TerminalTintedHint" xml:space="preserve">
+    <value>Phosphor in your accent color, square</value>
+  </data>
   <data name="Theme.HighContrast" xml:space="preserve">
     <value>High contrast</value>
   </data>
   <data name="Theme.HighContrastHint" xml:space="preserve">
     <value>Black and white, strong outlines</value>
+  </data>
+  <data name="Theme.Blueprint" xml:space="preserve">
+    <value>Blueprint</value>
+  </data>
+  <data name="Theme.BlueprintHint" xml:space="preserve">
+    <value>Light lines on blue, corner marks</value>
+  </data>
+  <data name="Theme.BlueprintTintedHint" xml:space="preserve">
+    <value>Light lines on your accent color</value>
+  </data>
+  <data name="Theme.Brutal" xml:space="preserve">
+    <value>Brutal</value>
+  </data>
+  <data name="Theme.BrutalHint" xml:space="preserve">
+    <value>Dark, hard edges and shadows</value>
+  </data>
+  <data name="Theme.Cockpit" xml:space="preserve">
+    <value>Cockpit</value>
+  </data>
+  <data name="Theme.CockpitHint" xml:space="preserve">
+    <value>Sci-fi: navy, chamfered corners</value>
+  </data>
+  <data name="Theme.CockpitTintedHint" xml:space="preserve">
+    <value>Sci-fi in your accent color, chamfered</value>
   </data>
   <data name="Settings.ThemeGroupName" xml:space="preserve">
     <value>Color scheme</value>
@@ -2674,7 +2806,7 @@
     <value>Accent color</value>
   </data>
   <data name="Settings.AccentHint" xml:space="preserve">
-    <value>For buttons, switches, selections and curves. Every theme gets a readable variant of it - light themes a little darker, dark ones a little lighter.</value>
+    <value>For buttons, switches, selections and curves. LinFan adjusts it per theme so everything stays easy to read.</value>
   </data>
   <data name="Accent.Standard" xml:space="preserve">
     <value>Default</value>
@@ -2707,7 +2839,7 @@
     <value>{0} - in the theme “{1}” {2}</value>
   </data>
   <data name="Accent.CustomTooltip" xml:space="preserve">
-    <value>A color of your own, as a hex value</value>
+    <value>A color of your own: picker or hex value</value>
   </data>
   <data name="Accent.Hex" xml:space="preserve">
     <value>Hex</value>
@@ -2728,16 +2860,19 @@
     <value>adjusted for readability</value>
   </data>
   <data name="Accent.AdjustedTooltip" xml:space="preserve">
-    <value>The chosen color would lack contrast in this theme - LinFan lightens or darkens it.</value>
+    <value>The color would be hard to read in this theme. So LinFan lightens or darkens it a little.</value>
+  </data>
+  <data name="Accent.TintNote" xml:space="preserve">
+    <value>In the “{0}” theme the accent color also tints background, text and frames.</value>
   </data>
   <data name="Accent.ClashWarning" xml:space="preserve">
-    <value>Close to the warning and exhaust orange - notices and exhaust areas stand out less.</value>
+    <value>This color resembles the orange of warnings and exhaust. Notices then stand out less.</value>
   </data>
   <data name="Accent.ClashDanger" xml:space="preserve">
-    <value>Close to the error red - critical notices stand out less.</value>
+    <value>This color resembles the red of errors. Critical notices then stand out less.</value>
   </data>
   <data name="Accent.ClashSuccess" xml:space="preserve">
-    <value>Close to the success green - “OK” marks stand out less.</value>
+    <value>This color resembles the green of “OK”. Success messages then stand out less.</value>
   </data>
   <data name="Accent.PreviewSelected" xml:space="preserve">
     <value>Selected</value>
@@ -2745,8 +2880,20 @@
   <data name="Accent.PreviewLink" xml:space="preserve">
     <value>Open curve ›</value>
   </data>
+  <data name="ColorPicker.FieldName" xml:space="preserve">
+    <value>Saturation {0} %, brightness {1} %</value>
+  </data>
+  <data name="ColorPicker.HueName" xml:space="preserve">
+    <value>Hue {0}°</value>
+  </data>
+  <data name="ColorPicker.FieldHint" xml:space="preserve">
+    <value>Saturation (←/→) and brightness (↑/↓)</value>
+  </data>
+  <data name="ColorPicker.HueHint" xml:space="preserve">
+    <value>Hue (arrow keys, Home/End)</value>
+  </data>
   <data name="Settings.LanguageHint" xml:space="preserve">
-    <value>“System” follows the language of the operating system.</value>
+    <value>“System” uses the language of your operating system.</value>
   </data>
   <data name="Settings.LanguageChipName" xml:space="preserve">
     <value>Language: {0}</value>
@@ -2754,23 +2901,32 @@
   <data name="Settings.LanguageSystemDetail" xml:space="preserve">
     <value>operating system · {0}</value>
   </data>
-  <data name="Settings.BackgroundDesc" xml:space="preserve">
-    <value>Behaviour when the window is closed and at startup.</value>
+  <data name="Settings.ProgramDesc" xml:space="preserve">
+    <value>Start, safety and updates.</value>
+  </data>
+  <data name="Settings.SectionDiagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Settings.DiagnosticsDesc" xml:space="preserve">
+    <value>What the service and the window log, and where LinFan keeps its files - for troubleshooting and bug reports.</value>
   </data>
   <data name="Settings.BackupDesc" xml:space="preserve">
-    <value>Back up your configuration, run the setup again or reset everything.</value>
+    <value>Back up your settings, run the setup again or reset everything.</value>
   </data>
   <data name="Settings.ActionsOffline" xml:space="preserve">
-    <value>Locked while the background service is unreachable.</value>
+    <value>Works again as soon as the background service can be reached.</value>
+  </data>
+  <data name="Settings.ActionsUnreadable" xml:space="preserve">
+    <value>Locked while this app cannot read the background service's data.</value>
   </data>
   <data name="Settings.BackupTitle" xml:space="preserve">
     <value>Backup</value>
   </data>
   <data name="Settings.BackupRowDesc" xml:space="preserve">
-    <value>Sensors, fans, profiles, curves and calibration plus theme and language in one file. Importing replaces the current configuration.</value>
+    <value>Saves sensors, fans, profiles, curves, calibration, theme and language in one file. Importing it replaces your current settings.</value>
   </data>
   <data name="Settings.OnboardingDesc" xml:space="preserve">
-    <value>Calibration, devices and profile choice again, step by step. Names, groups and calibration are kept; the assistant replaces your profiles and curves with new ones.</value>
+    <value>Walks you through calibration, devices and profile choice again, step by step. Names, groups and calibration stay. The assistant replaces your profiles and curves with new ones.</value>
   </data>
   <data name="Settings.Export" xml:space="preserve">
     <value>Export backup…</value>
@@ -2788,7 +2944,7 @@
     <value>Import …</value>
   </data>
   <data name="Settings.ImportTooltip" xml:space="preserve">
-    <value>Restore settings from a backup file - replaces the current configuration.</value>
+    <value>Restores your settings from a backup file and replaces the current ones.</value>
   </data>
   <data name="Settings.ImportConfirmTitle" xml:space="preserve">
     <value>Import the backup?</value>
@@ -2814,13 +2970,13 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>Save everything to a file before resetting.</value>
   </data>
   <data name="Settings.ResetDesc" xml:space="preserve">
-    <value>Deletes all names, groups, profiles, curves and calibration. This cannot be undone - export a backup first.</value>
+    <value>Deletes all names, groups, profiles, curves and calibration. This can't be undone, so best export a backup first.</value>
   </data>
   <data name="Settings.ResetConfirmTitle" xml:space="preserve">
     <value>Reset configuration?</value>
   </data>
   <data name="Settings.ResetConfirmMessage" xml:space="preserve">
-    <value>This deletes all names, groups, profiles, curves and calibration and restores factory defaults. This cannot be undone.</value>
+    <value>LinFan deletes all names, groups, profiles, curves and calibration and starts as if new. This can't be undone.</value>
   </data>
   <data name="Settings.ResetConfirm" xml:space="preserve">
     <value>Reset</value>
@@ -2858,6 +3014,27 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   <data name="Settings.ImportNotConfirmed" xml:space="preserve">
     <value>The background service did not confirm the import - its configuration may be unchanged. Check it, and the service's log.</value>
   </data>
+  <data name="Settings.BackupImportedCorrected" xml:space="preserve">
+    <value>Backup imported - the background service corrected entries it could not take as they were ({0}). Its log names them.</value>
+  </data>
+  <data name="Settings.ImportRejectedLimits" xml:space="preserve">
+    <value>The background service refused the backup: it exceeds the service's limits. Its configuration is unchanged.</value>
+  </data>
+  <data name="Settings.ImportFailedService" xml:space="preserve">
+    <value>The background service could not apply or save the backup - its configuration is unchanged. Details in the service's log.</value>
+  </data>
+  <data name="Settings.ConfigSuperseded" xml:space="preserve">
+    <value>Another import or reset arrived before the background service had applied this one and replaced it - check its configuration.</value>
+  </data>
+  <data name="Settings.Resetting" xml:space="preserve">
+    <value>Resetting … waiting for the service to confirm it.</value>
+  </data>
+  <data name="Settings.ResetNotConfirmed" xml:space="preserve">
+    <value>The background service did not confirm the reset - its configuration may be unchanged. Check it, and the service's log.</value>
+  </data>
+  <data name="Settings.ResetFailedService" xml:space="preserve">
+    <value>The background service could not save the reset - its configuration is unchanged. Details in the service's log.</value>
+  </data>
   <data name="Settings.ConfigReset" xml:space="preserve">
     <value>Reset to factory defaults.</value>
   </data>
@@ -2877,7 +3054,7 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>Check for updates on startup</value>
   </data>
   <data name="Settings.CheckForUpdatesTooltip" xml:space="preserve">
-    <value>Queries GitHub for a newer release each time the app starts.</value>
+    <value>Checks GitHub for a new version every time LinFan starts.</value>
   </data>
   <data name="Settings.OpenRepository" xml:space="preserve">
     <value>LinFan on GitHub</value>
@@ -2906,41 +3083,11 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   <data name="CurveEditorCtrl.AirflowCurveDefault" xml:space="preserve">
     <value>Airflow · Default</value>
   </data>
-  <data name="CurveEditorCtrl.AirflowReasonHardwareAuto" xml:space="preserve">
-    <value>Stays on hardware auto (no software curve).</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowReasonNoPosition" xml:space="preserve">
-    <value>No position set - neutral default curve; set a position for a better suggestion.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowReasonLocationCurve" xml:space="preserve">
-    <value>{0} → curve: {1}</value>
-  </data>
   <data name="CurveEditorCtrl.AirflowHintNoSensors" xml:space="preserve">
-    <value>No sensors configured - pick the source sensor of the suggested curves manually.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintCountEstimate" xml:space="preserve">
-    <value>Without full calibration the balance is estimated by fan count only (no RPM proxy).</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNoIntake" xml:space="preserve">
-    <value>No intake fan detected - check the fresh-air supply.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNoExhaust" xml:space="preserve">
-    <value>No exhaust fan detected - check the heat exhaust.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNegativePressure" xml:space="preserve">
-    <value>Negative pressure: more exhaust than intake - consider more intake or throttle the exhaust (otherwise dust gets pulled in through gaps).</value>
+    <value>No sensors set up. Pick the source sensor of the suggested curves yourself.</value>
   </data>
   <data name="CurveEditorCtrl.AirflowHintNoCpuSensor" xml:space="preserve">
-    <value>No CPU sensor recognized by name - check the source of the CPU curve.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintNotInCase" xml:space="preserve">
-    <value>A fan has a position the chosen case type does not have - it does not count in the pressure balance.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintMixedSide" xml:space="preserve">
-    <value>Intake and exhaust on the same side - part of the fresh air is drawn straight out again.</value>
-  </data>
-  <data name="CurveEditorCtrl.AirflowHintAgainstFlow" xml:space="preserve">
-    <value>A fan blows against the usual server direction (front → rear).</value>
+    <value>No CPU sensor recognized by name. Check the source of the CPU curve.</value>
   </data>
   <data name="Overview.HintHardwareReplacedFansOne" xml:space="preserve">
     <value>“{0}” was replaced by another device - start point unverified, recalibrating is recommended.</value>
@@ -2963,17 +3110,50 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   <data name="Overview.ActionReview" xml:space="preserve">
     <value>Review …</value>
   </data>
+  <data name="Overview.HintSensorDriver" xml:space="preserve">
+    <value>LinFan can’t see your mainboard’s fans and temperatures yet - their driver isn’t loaded.</value>
+  </data>
+  <data name="Overview.HintPawnIo" xml:space="preserve">
+    <value>LinFan can’t see your mainboard’s fans and temperatures - the PawnIO driver isn’t installed or is out of date.</value>
+  </data>
+  <data name="Overview.ActionToSensorDriver" xml:space="preserve">
+    <value>Set up …</value>
+  </data>
   <data name="Overview.HintCalibrationSlower" xml:space="preserve">
     <value>{0} turns much slower than its calibration suggests - was the fan replaced? Recalibrating is recommended.</value>
   </data>
   <data name="Overview.HintCalibrationFaster" xml:space="preserve">
-    <value>{0} turns much faster than its calibration suggests - was the fan replaced? Recalibrating is recommended.</value>
+    <value>{0} turns much faster than its calibration suggests - was the fan replaced, or has it stopped reacting to its setting (check its plug)? Recalibrating is recommended.</value>
   </data>
   <data name="Overview.HintCalibrationOtherSensor" xml:space="preserve">
     <value>{0}: the calibration was measured with another speed sensor than the current one - recalibrating is recommended.</value>
   </data>
   <data name="Overview.HintCalibrationStalls" xml:space="preserve">
     <value>{0} barely turns at {1} % although its calibration expects it to - recalibrating is recommended.</value>
+  </data>
+  <data name="Overview.HintCalibrationStalledBefore" xml:space="preserve">
+    <value>{0} stalled earlier at a setting where its calibration says it should turn - recalibrating is recommended.</value>
+  </data>
+  <data name="Overview.HintSilentRestartFailed" xml:space="preserve">
+    <value>{0} did not start again after stopping, so LinFan ran it at full speed until it turned. Until you recalibrate it, it won’t stop at 0 % - after a computer restart, LinFan tries again. Check the fan and its cable, then recalibrate.</value>
+  </data>
+  <data name="Overview.HintCalibrationOutdatedOne" xml:space="preserve">
+    <value>New: fans can stop completely at 0 %. A new calibration checks whether 1 of your fans can. Until then everything runs as before.</value>
+  </data>
+  <data name="Overview.HintCalibrationOutdated" xml:space="preserve">
+    <value>New: fans can stop completely at 0 %. A new calibration checks whether {0} of your fans can. Until then everything runs as before.</value>
+  </data>
+  <data name="Overview.HintDismissTooltip" xml:space="preserve">
+    <value>You can show it again under Settings › Diagnostics.</value>
+  </data>
+  <data name="Overview.HintDismiss" xml:space="preserve">
+    <value>Don’t show again</value>
+  </data>
+  <data name="Overview.CalibrationHintHidden" xml:space="preserve">
+    <value>The notice about recalibrating is hidden.</value>
+  </data>
+  <data name="Overview.CalibrationHintShowAgain" xml:space="preserve">
+    <value>Show again</value>
   </data>
   <data name="HardwareDialog.WindowTitle" xml:space="preserve">
     <value>Changed hardware</value>
@@ -3085,5 +3265,923 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   </data>
   <data name="HardwareDialog.DiscardsUnsaved" xml:space="preserve">
     <value>Your unsaved changes are discarded with it.</value>
+  </data>
+  <data name="Overview.HintFailSafePumpStopped" xml:space="preserve">
+    <value>Pump stopped - all fans run at full speed until it turns again.</value>
+  </data>
+  <data name="Overview.HintFailSafePumpStoppedDryRun" xml:space="preserve">
+    <value>A pump stopped - in a dry run the fail-safe only reports it and writes nothing.</value>
+  </data>
+  <data name="Overview.HintPumpUnwatched" xml:space="preserve">
+    <value>Pump “{0}” is not watched - assign a speed sensor to it.</value>
+  </data>
+  <data name="Overview.ActionToFan" xml:space="preserve">
+    <value>To the fan</value>
+  </data>
+  <data name="Overview.PumpBadge" xml:space="preserve">
+    <value>Pump</value>
+  </data>
+  <data name="Overview.PumpBadgeTooltip" xml:space="preserve">
+    <value>Water pump: never below 30 %, never handed to hardware auto.</value>
+  </data>
+  <data name="Overview.ControlFailSafePumpTooltip" xml:space="preserve">
+    <value>A pump stopped: the fail-safe runs every fan at full speed until it turns again.</value>
+  </data>
+  <data name="FanAssignRow.DeviceTitle" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="FanAssignRow.DeviceChoice" xml:space="preserve">
+    <value>Device on this channel</value>
+  </data>
+  <data name="FanAssignRow.DeviceFan" xml:space="preserve">
+    <value>Fan</value>
+  </data>
+  <data name="FanAssignRow.DevicePump" xml:space="preserve">
+    <value>Water pump</value>
+  </data>
+  <data name="FanAssignRow.DeviceFanDesc" xml:space="preserve">
+    <value>If a water pump is connected here instead of a fan, switch this over. LinFan then never runs it below 30 % and never stops it.</value>
+  </data>
+  <data name="FanAssignRow.DevicePumpDesc" xml:space="preserve">
+    <value>Water pump: never below 30 %, always controlled by LinFan. If it stops, all fans go to full speed - pick its speed sensor above so LinFan notices.</value>
+  </data>
+  <data name="FanAssignRow.PowerRangePumpDesc" xml:space="preserve">
+    <value>The curve never runs the pump slower than Min or faster than Max. Min stays at 30 % or more.</value>
+  </data>
+  <data name="FanAssignRow.PumpUnwatched" xml:space="preserve">
+    <value>Pump is not watched - assign a speed sensor to it. Until then only the 30 % floor protects it.</value>
+  </data>
+  <data name="FanAssignRow.PumpPinTach" xml:space="preserve">
+    <value>Pin “{0}” ({1}) as speed sensor</value>
+  </data>
+  <data name="Overview.HintPumpLatched" xml:space="preserve">
+    <value>Pump “{0}” stood still and has run at 100 % since. Check its connection. “Acknowledge” returns it to its curve.</value>
+  </data>
+  <data name="Overview.HintPumpLatchedDryRun" xml:space="preserve">
+    <value>Pump “{0}” stood still. In a dry run LinFan does not hold it at 100 %, it only reports this. “Acknowledge” ends the notice.</value>
+  </data>
+  <data name="Overview.ActionAcknowledge" xml:space="preserve">
+    <value>Acknowledge</value>
+  </data>
+  <data name="Overview.ControlFailSafeLatchedTooltip" xml:space="preserve">
+    <value>This pump stood still. It runs at full speed until you acknowledge it on the overview.</value>
+  </data>
+  <data name="HardwareDialog.PumpWarningOne" xml:space="preserve">
+    <value>Pump “{0}” loses its pump protection without its entry: it goes to hardware auto, whose curve may stop it. When you set it up again, mark it as a pump again.</value>
+  </data>
+  <data name="HardwareDialog.PumpWarning" xml:space="preserve">
+    <value>{0} pumps lose their pump protection without their entries: they go to hardware auto, whose curve may stop them. When you set them up again, mark them as pumps again.</value>
+  </data>
+  <data name="Onboarding.AirflowFanTooltip" xml:space="preserve">
+    <value>“{0}”, {1}. A click leads back to the fans.</value>
+  </data>
+  <data name="Onboarding.AirflowIntro" xml:space="preserve">
+    <value>This is how the air flows by your settings. Each position gets a role with its own curve; the profile decides how quiet or strong they run.</value>
+  </data>
+  <data name="Onboarding.AirflowIntroNoPositions" xml:space="preserve">
+    <value>No fan has a position yet. Then every fan follows one sensor.</value>
+  </data>
+  <data name="Onboarding.AirflowTitle" xml:space="preserve">
+    <value>Airflow &amp; profile</value>
+  </data>
+  <data name="Onboarding.CalibrateTooltip" xml:space="preserve">
+    <value>Measures every fan LinFan controls, one after the other: when it starts to turn and how fast it gets at most.</value>
+  </data>
+  <data name="Onboarding.CaseHint" xml:space="preserve">
+    <value>Pick a fan on the right, click its place</value>
+  </data>
+  <data name="Onboarding.CaseTitle" xml:space="preserve">
+    <value>Case</value>
+  </data>
+  <data name="Onboarding.ControlLabel" xml:space="preserve">
+    <value>Controlled by LinFan</value>
+  </data>
+  <data name="Onboarding.PumpLabel" xml:space="preserve">
+    <value>This is a water pump</value>
+  </data>
+  <data name="Onboarding.PumpName" xml:space="preserve">
+    <value>{0} is a water pump</value>
+  </data>
+  <data name="Onboarding.PumpTooltip" xml:space="preserve">
+    <value>Switch this on if the pump of a water cooling is connected here instead of a fan (e.g. an AIO: a CPU cooler with tubes to a radiator). Without water cooling, leave it off. The connector is often labelled PUMP or AIO_PUMP on the cable or in the mainboard manual. Takes effect at once, before any calibration: LinFan takes the pump over, never runs it below 30 % and never stops it. If the pump is not in the list or has no switch, LinFan does not control it - nothing to do then.</value>
+  </data>
+  <data name="Onboarding.BlockedPumpPending" xml:space="preserve">
+    <value>One moment - LinFan is taking over the pump. Calibrating and identifying wait until then, so the pump is never stopped.</value>
+  </data>
+  <data name="Onboarding.PumpSaveFailed" xml:space="preserve">
+    <value>The water-pump marking could not be saved, so calibrating stays locked. Switch “This is a water pump” off and on again to retry.</value>
+  </data>
+  <data name="Onboarding.PumpSwitchCalibrating" xml:space="preserve">
+    <value>Locked while the calibration runs. Is this the pump? Click “Cancel” above, switch on “This is a water pump”, then calibrate again.</value>
+  </data>
+  <data name="Onboarding.PumpSwitchSaving" xml:space="preserve">
+    <value>One moment - LinFan is saving the change.</value>
+  </data>
+  <data name="Onboarding.DoneTileCalibrated" xml:space="preserve">
+    <value>Fans calibrated</value>
+  </data>
+  <data name="Onboarding.DoneTileCase" xml:space="preserve">
+    <value>Case</value>
+  </data>
+  <data name="Onboarding.DoneTilePlaced" xml:space="preserve">
+    <value>Fans with a position</value>
+  </data>
+  <data name="Onboarding.DoneTileProfile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Onboarding.DoneTileTooltip" xml:space="preserve">
+    <value>Back to this step.</value>
+  </data>
+  <data name="Onboarding.FanListName" xml:space="preserve">
+    <value>Fans</value>
+  </data>
+  <data name="Onboarding.FanNameField" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Onboarding.FanNameFieldName" xml:space="preserve">
+    <value>Name of the selected fan or pump</value>
+  </data>
+  <data name="Onboarding.FansTitle" xml:space="preserve">
+    <value>Set up the fans</value>
+  </data>
+  <data name="Onboarding.HintBackTooltip" xml:space="preserve">
+    <value>Back to the fans, with this fan selected.</value>
+  </data>
+  <data name="Onboarding.HintCalibrateTooltip" xml:space="preserve">
+    <value>Back to the fans and start the calibration.</value>
+  </data>
+  <data name="Onboarding.HintDirectionTooltip" xml:space="preserve">
+    <value>Back to the fans. There you switch between intake and exhaust.</value>
+  </data>
+  <data name="Onboarding.HintInCaseTooltip" xml:space="preserve">
+    <value>Back to the fans, with the schema for “{0}”.</value>
+  </data>
+  <data name="Onboarding.NextCurves" xml:space="preserve">
+    <value>Adjust the curves. You switch the profile at the top right.</value>
+  </data>
+  <data name="Onboarding.NextCurvesTitle" xml:space="preserve">
+    <value>Profiles &amp; curves</value>
+  </data>
+  <data name="Onboarding.NextOverview" xml:space="preserve">
+    <value>Temperatures, fan speeds and the running curves at a glance.</value>
+  </data>
+  <data name="Onboarding.NextOverviewTitle" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="Onboarding.NextSensors" xml:space="preserve">
+    <value>Those without a reading are hidden already. You can group them under Settings › Sensors.</value>
+  </data>
+  <data name="Onboarding.NextSensorsTitle" xml:space="preserve">
+    <value>Sensors</value>
+  </data>
+  <data name="Onboarding.NextSettings" xml:space="preserve">
+    <value>Names, positions, airflow and accent color. This is also where you run the assistant again.</value>
+  </data>
+  <data name="Onboarding.NextSettingsTitle" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Onboarding.NextTitle" xml:space="preserve">
+    <value>What comes next</value>
+  </data>
+  <data name="Onboarding.PositionChip" xml:space="preserve">
+    <value>Position</value>
+  </data>
+  <data name="Onboarding.PositionChipTooltip" xml:space="preserve">
+    <value>Pick the mounting position from the list.</value>
+  </data>
+  <data name="Onboarding.PositionsHint" xml:space="preserve">
+    <value>With positions each role gets its own curve, and LinFan shows the pressure balance.</value>
+  </data>
+  <data name="Onboarding.ProfileRolesHint" xml:space="preserve">
+    <value>All three profiles are built this way. You can switch later at the top right.</value>
+  </data>
+  <data name="Onboarding.Quoted" xml:space="preserve">
+    <value>“{0}”</value>
+  </data>
+  <data name="Onboarding.RecalibrateButton" xml:space="preserve">
+    <value>Calibrate again</value>
+  </data>
+  <data name="Onboarding.SchemaName" xml:space="preserve">
+    <value>Mounting position of “{0}”</value>
+  </data>
+  <data name="Onboarding.StepGoTo" xml:space="preserve">
+    <value>Go to “{0}”</value>
+  </data>
+  <data name="Onboarding.StepLockedCalibrating" xml:space="preserve">
+    <value>Locked while the calibration runs.</value>
+  </data>
+  <data name="Onboarding.StepLockedDone" xml:space="preserve">
+    <value>Only with “Finish”.</value>
+  </data>
+  <data name="Onboarding.StepsName" xml:space="preserve">
+    <value>Setup progress</value>
+  </data>
+  <data name="Onboarding.StopCalibration" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Onboarding.ThemeHint" xml:space="preserve">
+    <value>Accent color and language under Settings › Appearance</value>
+  </data>
+  <data name="Onboarding.ThemeTitle" xml:space="preserve">
+    <value>How should LinFan look?</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationDoneNoStart" xml:space="preserve">
+    <value>“{0}” is measured, without a safe start point.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedText" xml:space="preserve">
+    <value>Start point and speed are measured.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitle" xml:space="preserve">
+    <value>Calibration done: {0} of {1} fans</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationHere" xml:space="preserve">
+    <value>“{0}” is being measured: it stops briefly and then speeds up. By your choice it sits here: {1}. If that is wrong, click the right place.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationHerePump" xml:space="preserve">
+    <value>“{0}” is being measured: the pump starts at full power and then slows down step by step - it never stops. By your choice it sits here: {1}. If that is wrong, click the right place.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleText" xml:space="preserve">
+    <value>Measures the fans one after the other. That way you see which one sits where.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationPumpFirst" xml:space="preserve">
+    <value>Water cooling? First pick the pump in the fan list and switch on “This is a water pump” - otherwise the calibration stops it for a moment like a fan.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleTitle" xml:space="preserve">
+    <value>Calibration (recommended)</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitle" xml:space="preserve">
+    <value>Calibration: fan {0} of {1}</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedText" xml:space="preserve">
+    <value>{0} of {1} fans are calibrated. You can calibrate the rest later under Settings › Fans.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTitle" xml:space="preserve">
+    <value>Calibration cancelled</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationUnclearText" xml:space="preserve">
+    <value>Not calibrated without a clear speed sensor: {0}. You can assign the sensor later under Settings › Fans.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationWhere" xml:space="preserve">
+    <value>“{0}” is being measured: it stops briefly and then speeds up. Where is it? Click its place in the case.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationWherePump" xml:space="preserve">
+    <value>“{0}” is being measured: the pump starts at full power and then slows down step by step - it never stops. Where is it? Click its place in the case.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationPickToPlace" xml:space="preserve">
+    <value>“{0}” is being measured: it stops briefly and then speeds up. To place it, pick it in the list.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationPickToPlacePump" xml:space="preserve">
+    <value>“{0}” is being measured: the pump starts at full power and then slows down step by step - it never stops. To place it, pick it in the list.</value>
+  </data>
+  <data name="OnboardingCtrl.CouplingPhase" xml:space="preserve">
+    <value>Coupling the speed sensor, {0}</value>
+  </data>
+  <data name="OnboardingCtrl.DoneLeadAirflow" xml:space="preserve">
+    <value>From now on LinFan runs your fans with the profile “{0}”, one curve per role.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneLeadSensor" xml:space="preserve">
+    <value>From now on LinFan runs your fans with the profile “{0}”, following “{1}”.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneLeftAlone" xml:space="preserve">
+    <value>Hardware auto runs: {0}. You change that under Settings › Fans.</value>
+  </data>
+  <data name="OnboardingCtrl.StepAirflow" xml:space="preserve">
+    <value>Airflow &amp; profile</value>
+  </data>
+  <data name="OnboardingCtrl.StepFans" xml:space="preserve">
+    <value>Fans</value>
+  </data>
+  <data name="OnboardingFanRow.ReadOnly" xml:space="preserve">
+    <value>display only</value>
+  </data>
+  <data name="OnboardingFanRow.Uncalibrated" xml:space="preserve">
+    <value>not calibrated</value>
+  </data>
+  <data name="OnboardingFanRow.Waiting" xml:space="preserve">
+    <value>waiting</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFailedText" xml:space="preserve">
+    <value>The measurement failed for {0}. You can calibrate later under Settings › Fans.</value>
+  </data>
+  <data name="Program.AutostartTitle" xml:space="preserve">
+    <value>Start with the system</value>
+  </data>
+  <data name="Program.AutostartDesc" xml:space="preserve">
+    <value>LinFan opens after you sign in. The service controls your fans without the window too, from system start.</value>
+  </data>
+  <data name="Program.AutostartMinimized" xml:space="preserve">
+    <value>Start in the notification area only</value>
+  </data>
+  <data name="Program.AutostartMinimizedTooltip" xml:space="preserve">
+    <value>LinFan starts without a window, only with its icon in the notification area.</value>
+  </data>
+  <data name="Program.AutostartHowLinux" xml:space="preserve">
+    <value>Creates an entry in ~/.config/autostart.</value>
+  </data>
+  <data name="Program.AutostartHowWindows" xml:space="preserve">
+    <value>Creates a startup entry for your user account.</value>
+  </data>
+  <data name="Program.AutostartFailed" xml:space="preserve">
+    <value>The startup entry could not be changed.</value>
+  </data>
+  <data name="Program.TrayTitle" xml:space="preserve">
+    <value>Keep running in the background when closed</value>
+  </data>
+  <data name="Program.TrayDesc" xml:space="preserve">
+    <value>When you close the window, LinFan stays in the notification area and tells you about warnings. When this is off, closing quits LinFan. Your fans keep running either way.</value>
+  </data>
+  <data name="Program.LimitTitle" xml:space="preserve">
+    <value>Fail-safe from</value>
+  </data>
+  <data name="Program.LimitDesc" xml:space="preserve">
+    <value>When a sensor gets this hot, the hardware takes over every fan (hardware auto) until it cools down. Pumps then run at full speed. This protects you while the window is closed too.</value>
+  </data>
+  <data name="Program.LimitSliderName" xml:space="preserve">
+    <value>Fail-safe temperature in °C</value>
+  </data>
+  <data name="FailSafe.SuggestionKnown" xml:space="preserve">
+    <value>Suggested for “{0}”: {1} °C, {2} °C above its throttle point ({3} °C). Up to there the CPU slows itself down. The limit applies to every sensor, graphics card and SSD included.</value>
+  </data>
+  <data name="FailSafe.SuggestionUnknownCpu" xml:space="preserve">
+    <value>No throttle point is known for “{0}”. The suggestion is the default of {1} °C.</value>
+  </data>
+  <data name="FailSafe.SuggestionNoCpu" xml:space="preserve">
+    <value>CPU not recognized. The suggestion is the default of {0} °C.</value>
+  </data>
+  <data name="FailSafe.WarnBelowThrottle" xml:space="preserve">
+    <value>Not above the CPU’s throttle point ({0} °C). Under load it regularly runs there - the fail-safe may then trip in normal work.</value>
+  </data>
+  <data name="Program.LimitSuggested" xml:space="preserve">
+    <value>Suggestion ({0} °C)</value>
+  </data>
+  <data name="Program.LimitSuggestedTooltip" xml:space="preserve">
+    <value>Back to the suggestion for your CPU.</value>
+  </data>
+  <data name="Onboarding.FailSafeChipSuggested" xml:space="preserve">
+    <value>Suggested</value>
+  </data>
+  <data name="Onboarding.FailSafeChipManual" xml:space="preserve">
+    <value>set by hand</value>
+  </data>
+  <data name="OnboardingCtrl.FailSafeSendFailed" xml:space="preserve">
+    <value>The setup is saved, the fail-safe limit is not. You change it under Settings › Program.</value>
+  </data>
+  <data name="Onboarding.FailSafeChange" xml:space="preserve">
+    <value>“Finish” sets the limit from {0} °C to {1} °C.</value>
+  </data>
+  <data name="Program.LimitLockedOffline" xml:space="preserve">
+    <value>The service cannot be reached.</value>
+  </data>
+  <data name="Program.LimitLockedDryRun" xml:space="preserve">
+    <value>In a dry run the service controls no fans.</value>
+  </data>
+  <data name="Program.LimitLockedOldService" xml:space="preserve">
+    <value>The service is older than this window and does not know this setting yet.</value>
+  </data>
+  <data name="Program.LimitHottest" xml:space="preserve">
+    <value>Hottest right now: “{0}” at {1} °C. {2} °C left until the fail-safe.</value>
+  </data>
+  <data name="Program.LimitHottestOver" xml:space="preserve">
+    <value>Hottest right now: “{0}” at {1} °C.</value>
+  </data>
+  <data name="Program.LimitWarnActive" xml:space="preserve">
+    <value>The fail-safe is active right now. The hardware controls your fans until it cools down.</value>
+  </data>
+  <data name="Program.LimitWarnNarrow" xml:space="preserve">
+    <value>Only {0} °C left to the limit. Even normal load can trigger the fail-safe.</value>
+  </data>
+  <data name="Program.LimitWarnBelowTemplates" xml:space="preserve">
+    <value>This early, the fail-safe steps in before the template curves reach 100 % (at {0} °C). It then takes over while your fans still have headroom.</value>
+  </data>
+  <data name="Program.UpdateDownload" xml:space="preserve">
+    <value>Download …</value>
+  </data>
+  <data name="Program.UpdateDownloadTooltip" xml:space="preserve">
+    <value>Opens the release page on GitHub.</value>
+  </data>
+  <data name="Settings.UpdateChecking" xml:space="preserve">
+    <value>LinFan is looking for updates on GitHub …</value>
+  </data>
+  <data name="Settings.UpdateNewer" xml:space="preserve">
+    <value>Version {0} is available. Your settings are kept when you update.</value>
+  </data>
+  <data name="Settings.UpdateUpToDate" xml:space="preserve">
+    <value>You are up to date. Last checked at {0}.</value>
+  </data>
+  <data name="Settings.UpdateFailed" xml:space="preserve">
+    <value>GitHub could not be reached at {0}. Try again later.</value>
+  </data>
+  <data name="Settings.UpdateNotChecked" xml:space="preserve">
+    <value>Haven't looked for updates yet.</value>
+  </data>
+  <data name="Settings.UpdateCheckingButton" xml:space="preserve">
+    <value>Checking …</value>
+  </data>
+  <data name="Settings.UpdateCheckNow" xml:space="preserve">
+    <value>Check now</value>
+  </data>
+  <data name="Settings.DevBuildTooltip" xml:space="preserve">
+    <value>A development build. Name the full version in a bug report.</value>
+  </data>
+  <data name="Program.PathsTitle" xml:space="preserve">
+    <value>Locations</value>
+  </data>
+  <data name="Program.PathsNote" xml:space="preserve">
+    <value>Where the program, its settings and its logs are.</value>
+  </data>
+  <data name="Program.PathsNoteLinux" xml:space="preserve">
+    <value>Where the program, its settings and its logs are. The service also writes to the system journal; copying gives you the command to read it.</value>
+  </data>
+  <data name="Program.PathProgram" xml:space="preserve">
+    <value>Program</value>
+  </data>
+  <data name="Program.PathSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Program.PathServiceConfig" xml:space="preserve">
+    <value>Service configuration</value>
+  </data>
+  <data name="Program.PathGuiLog" xml:space="preserve">
+    <value>Log (window)</value>
+  </data>
+  <data name="Program.PathServiceLog" xml:space="preserve">
+    <value>Log (service)</value>
+  </data>
+  <data name="Program.PathJournal" xml:space="preserve">
+    <value>System journal (service)</value>
+  </data>
+  <data name="Program.CopyPath" xml:space="preserve">
+    <value>Copy path</value>
+  </data>
+  <data name="Program.CopyCommand" xml:space="preserve">
+    <value>Copy command</value>
+  </data>
+  <data name="Program.Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Program.CopyName" xml:space="preserve">
+    <value>Copy {0}</value>
+  </data>
+  <data name="Program.OpenName" xml:space="preserve">
+    <value>Open {0} in the file manager</value>
+  </data>
+  <data name="Program.OpenTooltip" xml:space="preserve">
+    <value>Open in the file manager.</value>
+  </data>
+  <data name="Program.LimitWarnBelowNow" xml:space="preserve">
+    <value>The limit is below the current temperature. The fail-safe steps in right away and hands every fan to the hardware.</value>
+  </data>
+  <data name="Program.Log" xml:space="preserve">
+    <value>Log</value>
+  </data>
+  <data name="Program.LogLive" xml:space="preserve">
+    <value>live</value>
+  </data>
+  <data name="Program.LogDesc" xml:space="preserve">
+    <value>What the service and this window report right now. Copying and the diagnosis replace user and computer names.</value>
+  </data>
+  <data name="Program.LogFilterAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Program.LogFilterWarnings" xml:space="preserve">
+    <value>Warnings · {0}</value>
+  </data>
+  <data name="Program.LogFilterErrors" xml:space="preserve">
+    <value>Errors · {0}</value>
+  </data>
+  <data name="Program.LogFilter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Program.LogEmpty" xml:space="preserve">
+    <value>No entries yet.</value>
+  </data>
+  <data name="Program.LogEmptyWarnings" xml:space="preserve">
+    <value>No warnings.</value>
+  </data>
+  <data name="Program.LogEmptyErrors" xml:space="preserve">
+    <value>No errors.</value>
+  </data>
+  <data name="Program.LogFromService" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="Program.LogFromWindow" xml:space="preserve">
+    <value>Window</value>
+  </data>
+  <data name="Program.LogOffline" xml:space="preserve">
+    <value>The service is not reachable. Showing its last state.</value>
+  </data>
+  <data name="Program.LogOldService" xml:space="preserve">
+    <value>The service is older than this window and does not send its log yet. Only this window's entries are shown.</value>
+  </data>
+  <data name="Program.LogVerbose" xml:space="preserve">
+    <value>Verbose logging</value>
+  </data>
+  <data name="Program.LogVerboseDesc" xml:space="preserve">
+    <value>Records every control step as well, for {0} minutes. Shown only here, not in the log files.</value>
+  </data>
+  <data name="Program.LogTrace" xml:space="preserve">
+    <value>Plausibility trace (development build)</value>
+  </data>
+  <data name="Program.LogTraceDesc" xml:space="preserve">
+    <value>Writes each fan's speed against its calibration to plausibility.log next to the service log - for long-term tests. Stays on across restarts.</value>
+  </data>
+  <data name="Program.LogVerboseUntil" xml:space="preserve">
+    <value>On until {0}, then back to normal.</value>
+  </data>
+  <data name="Program.LogCopy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Program.LogCopied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Program.LogCopyTooltip" xml:space="preserve">
+    <value>Copies the filtered entries.</value>
+  </data>
+  <data name="Program.SaveDiagnosis" xml:space="preserve">
+    <value>Save diagnosis …</value>
+  </data>
+  <data name="Program.SaveDiagnosisTooltip" xml:space="preserve">
+    <value>Saves logs, versions, the current state and the configuration as a ZIP for a bug report.</value>
+  </data>
+  <data name="Program.DiagnosisSaved" xml:space="preserve">
+    <value>Diagnosis saved.</value>
+  </data>
+  <data name="Program.DiagnosisFailed" xml:space="preserve">
+    <value>The diagnosis could not be saved.</value>
+  </data>
+  <data name="Program.DiagnosisCollecting" xml:space="preserve">
+    <value>Collecting the diagnosis …</value>
+  </data>
+  <data name="Log.Connected" xml:space="preserve">
+    <value>Connected to the service.</value>
+  </data>
+  <data name="Log.Unreachable" xml:space="preserve">
+    <value>No connection to the service.</value>
+  </data>
+  <data name="Log.AccessDenied" xml:space="preserve">
+    <value>Access to the service denied (not in the “linfan” group).</value>
+  </data>
+  <data name="Log.CommandSent" xml:space="preserve">
+    <value>Sent: {0}</value>
+  </data>
+  <data name="Onboarding.WelcomeStepsLaptop" xml:space="preserve">
+    <value>Three steps: fans, profile, done.</value>
+  </data>
+  <data name="Onboarding.DeviceTitle" xml:space="preserve">
+    <value>What kind of computer?</value>
+  </data>
+  <data name="Onboarding.DeviceHint" xml:space="preserve">
+    <value>This decides which mounting positions exist. You can change it later under Settings › Airflow.</value>
+  </data>
+  <data name="Onboarding.CaseTypeChange" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="Onboarding.CaseTypeChangeTooltip" xml:space="preserve">
+    <value>Back to the welcome page, where you pick the kind of computer.</value>
+  </data>
+  <data name="Onboarding.CoolsLabel" xml:space="preserve">
+    <value>Cools</value>
+  </data>
+  <data name="Onboarding.CoolsCpu" xml:space="preserve">
+    <value>CPU</value>
+  </data>
+  <data name="Onboarding.CoolsGpu" xml:space="preserve">
+    <value>GPU</value>
+  </data>
+  <data name="Onboarding.CoolsBoth" xml:space="preserve">
+    <value>Both</value>
+  </data>
+  <data name="Onboarding.CoolsName" xml:space="preserve">
+    <value>What the fan cools</value>
+  </data>
+  <data name="Onboarding.ProfileStepTitle" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Onboarding.ProfileIntroLaptop" xml:space="preserve">
+    <value>Each fan gets a curve for what it cools; the profile decides how quiet or strong they run.</value>
+  </data>
+  <data name="OnboardingCtrl.StepProfile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleTextSingle" xml:space="preserve">
+    <value>Measures when the fan starts to turn and how fast it gets at most.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationIdleTextLaptop" xml:space="preserve">
+    <value>Measures the fans one after the other. That way you hear which one is which.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationMeasuring" xml:space="preserve">
+    <value>“{0}” is being measured: it stops briefly and then speeds up.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationMeasuringPump" xml:space="preserve">
+    <value>“{0}” is being measured: the pump starts at full power and then slows down step by step - it never stops.</value>
+  </data>
+  <data name="Onboarding.CalibrateFanButton" xml:space="preserve">
+    <value>Calibrate</value>
+  </data>
+  <data name="Onboarding.RecalibrateFanButton" xml:space="preserve">
+    <value>Recalibrate</value>
+  </data>
+  <data name="Onboarding.CalibrateFanTooltip" xml:space="preserve">
+    <value>Measures this fan only: when it starts to turn and how fast it gets at most.</value>
+  </data>
+  <data name="FanDiagram.LaptopBoth" xml:space="preserve">
+    <value>CPU &amp; GPU</value>
+  </data>
+  <data name="Airflow.RoleCpuLaptop" xml:space="preserve">
+    <value>CPU</value>
+  </data>
+  <data name="Airflow.RoleBothWhoLaptop" xml:space="preserve">
+    <value>Fans that cool CPU and GPU</value>
+  </data>
+  <data name="Onboarding.CalibrateFanLeftAlone" xml:space="preserve">
+    <value>LinFan does not control this fan. Switch on “Controlled by LinFan” to calibrate it.</value>
+  </data>
+  <data name="SensorDriver.Title" xml:space="preserve">
+    <value>The mainboard’s fans and temperatures are missing</value>
+  </data>
+  <data name="SensorDriver.NotLoadedText" xml:space="preserve">
+    <value>The driver for the mainboard’s sensor chip is not loaded, so LinFan sees neither its fan connectors nor its temperatures. Linux does not load this driver by itself. LinFan can find the right one and load it at every start - your system will ask for your password for that. It changes nothing about how the fans run. You can also skip this; LinFan then controls only the fans it already sees.</value>
+  </data>
+  <data name="SensorDriver.NotInstalledText" xml:space="preserve">
+    <value>To read the mainboard’s sensor chip and the processor, LinFan needs the free PawnIO driver - it is not installed or is out of date. Until then LinFan sees neither the mainboard’s fans nor the processor temperature; the fans keep following the BIOS settings. Install or update PawnIO from pawnio.eu, then restart your computer - LinFan only finds it after the restart. You can also skip this; LinFan then controls only the fans it already sees.</value>
+  </data>
+  <data name="SensorDriver.RestartAssistant" xml:space="preserve">
+    <value>After the restart, open LinFan and start the assistant again under Settings › Backup &amp; setup - it can then set up the mainboard fans too.</value>
+  </data>
+  <data name="SensorDriver.WithoutChipText" xml:space="preserve">
+    <value>A driver for the mainboard’s sensor chip is loaded, but the mainboard’s firmware keeps the chip for itself. LinFan therefore sees neither the mainboard’s fans nor its temperatures; they keep following the BIOS settings.</value>
+  </data>
+  <data name="SensorDriver.WithoutChipRisk" xml:space="preserve">
+    <value>There is a way around it for experts, but then the firmware and the driver both use the chip: readings can be wrong and fans can misbehave. LinFan deliberately does not use it.</value>
+  </data>
+  <data name="SensorDriver.UnknownText" xml:space="preserve">
+    <value>The service reports that the mainboard’s sensors are missing, for a reason this version of LinFan does not know. Updating LinFan may explain it.</value>
+  </data>
+  <data name="SensorDriver.Load" xml:space="preserve">
+    <value>Load driver</value>
+  </data>
+  <data name="SensorDriver.LoadTooltip" xml:space="preserve">
+    <value>Tries the sensor drivers that come with Linux and keeps the one that fits your mainboard.</value>
+  </data>
+  <data name="SensorDriver.OpenPawnIo" xml:space="preserve">
+    <value>Download PawnIO …</value>
+  </data>
+  <data name="SensorDriver.OpenPawnIoTooltip" xml:space="preserve">
+    <value>Opens the PawnIO website (pawnio.eu) in your browser.</value>
+  </data>
+  <data name="SensorDriver.ManualCommand" xml:space="preserve">
+    <value>Run this in a terminal:</value>
+  </data>
+  <data name="SensorDriver.Running" xml:space="preserve">
+    <value>Loading the driver … If asked, enter your password in the system dialog (it may open behind this window).</value>
+  </data>
+  <data name="SensorDriver.ResultLoaded" xml:space="preserve">
+    <value>Driver loaded; it loads at every start from now on. The mainboard’s fans and temperatures appear in a few seconds.</value>
+  </data>
+  <data name="SensorDriver.ResultNoChip" xml:space="preserve">
+    <value>LinFan could not find a matching driver for this mainboard. Some newer boards need a driver that has to be installed separately - the details name it for experts. Until then, LinFan controls only the fans it already sees (for example the graphics card); the mainboard fans keep following the BIOS settings.</value>
+  </data>
+  <data name="SensorDriver.ResultConflict" xml:space="preserve">
+    <value>The sensor chip was found, but the mainboard’s firmware keeps it for itself. LinFan leaves it that way: sharing the chip can give wrong readings and erratic fan speeds. The mainboard fans keep following the BIOS settings.</value>
+  </data>
+  <data name="SensorDriver.ResultDismissed" xml:space="preserve">
+    <value>Cancelled - nothing was changed.</value>
+  </data>
+  <data name="SensorDriver.ResultAuthFailed" xml:space="preserve">
+    <value>The password was not accepted, or this account may not make system changes. Try again, or ask whoever manages this computer.</value>
+  </data>
+  <data name="SensorDriver.ResultNotStarted" xml:space="preserve">
+    <value>LinFan could not ask for the password. Run the command below in a terminal instead.</value>
+  </data>
+  <data name="SensorDriver.ResultFailed" xml:space="preserve">
+    <value>Loading the driver did not work. The details help when you report the problem.</value>
+  </data>
+  <data name="SensorDriver.DriverTooltip" xml:space="preserve">
+    <value>Driver: {0}</value>
+  </data>
+  <data name="SensorDriver.WithoutChipRiskTooltip" xml:space="preserve">
+    <value>The kernel module option ignore_resource_conflict=1</value>
+  </data>
+  <data name="SensorDriver.ExitCode" xml:space="preserve">
+    <value>Exit code {0}</value>
+  </data>
+  <data name="SensorDriver.Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="SensorDriver.Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="SensorDriver.TerminalInstead" xml:space="preserve">
+    <value>Use a terminal instead</value>
+  </data>
+  <data name="SensorDriver.Found" xml:space="preserve">
+    <value>Mainboard fans found - they appear in the next step.</value>
+  </data>
+  <data name="SensorDriver.Dismiss" xml:space="preserve">
+    <value>Don’t show again</value>
+  </data>
+  <data name="SensorDriver.DismissTooltip" xml:space="preserve">
+    <value>Hides this notice. You can show it again under Settings › Diagnostics. If a different problem comes up, it appears again.</value>
+  </data>
+  <data name="SensorDriver.Hidden" xml:space="preserve">
+    <value>The notice “The mainboard’s fans and temperatures are missing” is hidden.</value>
+  </data>
+  <data name="SensorDriver.ShowAgain" xml:space="preserve">
+    <value>Show again</value>
+  </data>
+  <data name="SensorDriver.HiddenToast" xml:space="preserve">
+    <value>Notice hidden - you can show it again under Settings › Diagnostics.</value>
+  </data>
+  <data name="FanAssignRow.BelowStartMayStop" xml:space="preserve">
+    <value>Min is below the start point ({0} %). The fan may stall there.</value>
+  </data>
+  <data name="SilentStop.Label" xml:space="preserve">
+    <value>Stop at 0 %</value>
+  </data>
+  <data name="SilentStop.Tooltip" xml:space="preserve">
+    <value>When it is cool enough for the curve to ask for 0 %, the fan stops completely - as quiet as it gets. When the curve rises, it starts again with a short push.</value>
+  </data>
+  <data name="SilentStop.SwitchName" xml:space="preserve">
+    <value>{0}: stop at 0 %</value>
+  </data>
+  <data name="SilentStop.Inactive" xml:space="preserve">
+    <value>Not active right now: {0}</value>
+  </data>
+  <data name="SilentStop.ReasonPump" xml:space="preserve">
+    <value>A pump must always run.</value>
+  </data>
+  <data name="SilentStop.ReasonUncalibrated" xml:space="preserve">
+    <value>Calibrate the fan first - that is how LinFan checks that it can stop and start again safely.</value>
+  </data>
+  <data name="SilentStop.ReasonOutdated" xml:space="preserve">
+    <value>Calibrated by an older LinFan version. Recalibrate once - only then does LinFan know that the fan can stop and start again safely.</value>
+  </data>
+  <data name="SilentStop.ReasonNeverStood" xml:space="preserve">
+    <value>During its calibration this fan did not stop completely at 0 % - many fans always keep turning a little. It therefore keeps running at its minimum power.</value>
+  </data>
+  <data name="SilentStop.ReasonNoSpeed" xml:space="preserve">
+    <value>LinFan reads no speed for this fan - without it, it cannot check that the fan starts again. It therefore keeps running at its minimum power.</value>
+  </data>
+  <data name="SilentStop.ReasonOtherSensor" xml:space="preserve">
+    <value>The speed now comes from a different sensor than during the calibration. Recalibrate the fan.</value>
+  </data>
+  <data name="SilentStop.ReasonGeneric" xml:space="preserve">
+    <value>Not possible for this fan right now. A new calibration often helps.</value>
+  </data>
+  <data name="SilentStop.FloorNote" xml:space="preserve">
+    <value>At 0 % it stops; otherwise it runs at {0} % at least - what it needs to start safely.</value>
+  </data>
+  <data name="SilentStop.AllowAction" xml:space="preserve">
+    <value>Stop at 0 % instead</value>
+  </data>
+  <data name="SilentStop.OutdatedChip" xml:space="preserve">
+    <value>Recalibrate</value>
+  </data>
+  <data name="SilentStop.Section" xml:space="preserve">
+    <value>Stop at 0 %</value>
+  </data>
+  <data name="SilentStop.SectionSome" xml:space="preserve">
+    <value>Stop at 0 % · {0} of {1}</value>
+  </data>
+  <data name="SilentStop.SectionName" xml:space="preserve">
+    <value>{0}: stop the fans at 0 %</value>
+  </data>
+  <data name="SilentStop.SectionTooltip" xml:space="preserve">
+    <value>Turns “Stop at 0 %” on or off for every fan here that can stop and start again safely.</value>
+  </data>
+  <data name="SilentStop.ChangeChip" xml:space="preserve">
+    <value>may stop at 0 %</value>
+  </data>
+  <data name="SilentStop.ChangeChipTooltip" xml:space="preserve">
+    <value>Applying also turns on “Stop at 0 %” for this fan: where the curve is at 0 %, it stops.</value>
+  </data>
+  <data name="SilentStop.ReasonNoStart" xml:space="preserve">
+    <value>The fan never started reliably during its calibration, so LinFan cannot let it stop. Recalibrate it.</value>
+  </data>
+  <data name="SilentStop.FloorOnlyNote" xml:space="preserve">
+    <value>It runs at {0} % at least - what it needs to start safely.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneSilentStop" xml:space="preserve">
+    <value>In the “{0}” profile, case fans stop when it is cool - that is intended. You can change that under Settings › Fans.</value>
+  </data>
+  <data name="FanSections.CalibrateAll" xml:space="preserve">
+    <value>Calibrate all</value>
+  </data>
+  <data name="FanSections.CalibrateAllTooltip" xml:space="preserve">
+    <value>Measure every fan LinFan controls, one after the other, so LinFan knows each fan's speed range.</value>
+  </data>
+  <data name="FanSections.CalibrateNoFans" xml:space="preserve">
+    <value>No controlled fan with a speed sensor to calibrate.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitle" xml:space="preserve">
+    <value>Calibrate {0} fans?</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitleOne" xml:space="preserve">
+    <value>Calibrate this fan?</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmText" xml:space="preserve">
+    <value>The fans are tested one after another and briefly spin up and down. This takes a few minutes and is loud. You can cancel at any time; fans already calibrated keep their results.</value>
+  </data>
+  <data name="FanSections.CalibrateSkippedOne" xml:space="preserve">
+    <value>1 fan without a speed sensor is skipped.</value>
+  </data>
+  <data name="FanSections.CalibrateSkipped" xml:space="preserve">
+    <value>{0} fans without a speed sensor are skipped.</value>
+  </data>
+  <data name="FanSections.CalibrateStart" xml:space="preserve">
+    <value>Start calibration</value>
+  </data>
+  <data name="FanSections.CalibrateDismiss" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="FanSections.CalibrateStop" xml:space="preserve">
+    <value>Cancel calibration</value>
+  </data>
+  <data name="Overview.ActionRecalibrateOutdated" xml:space="preserve">
+    <value>Calibrate now …</value>
+  </data>
+  <data name="FanSections.CalibrateSelected" xml:space="preserve">
+    <value>Calibrate ticked</value>
+  </data>
+  <data name="FanSections.CalibrateSelectedTooltip" xml:space="preserve">
+    <value>Measure the ticked fans one after the other so LinFan knows their speed range.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextPump" xml:space="preserve">
+    <value>The fans and pumps are tested one after another and briefly spin up and down. This takes a few minutes and is loud. You can cancel at any time; fans and pumps already calibrated keep their results.</value>
+  </data>
+  <data name="FanSections.CalibrateResult" xml:space="preserve">
+    <value>Calibration finished: {0} of {1} fans measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStop" xml:space="preserve">
+    <value>{0} of them can stop at 0 % - switch on “Stop at 0 %” above their section. They only stop where their curve asks for 0 % (e.g. in the “{1}” profile).</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopNoProfile" xml:space="preserve">
+    <value>{0} of them can stop at 0 % - switch on “Stop at 0 %” above their section. They only stop where their curve asks for 0 %.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStop" xml:space="preserve">
+    <value>None of them stops completely at 0 % - many fans don't. They keep running at their minimum power.</value>
+  </data>
+  <data name="FanSections.CalibrateResultFailed" xml:space="preserve">
+    <value>Could not measure “{0}”: {1}</value>
+  </data>
+  <data name="FanSections.CalibrateResultClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="FanSections.CalibrateFailTimeout" xml:space="preserve">
+    <value>no answer in the expected time</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitlePump" xml:space="preserve">
+    <value>Calibrate {0} fans and pumps?</value>
+  </data>
+  <data name="FanSections.CalibrateResultPump" xml:space="preserve">
+    <value>Calibration finished: {0} of {1} fans and pumps measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopped" xml:space="preserve">
+    <value>Calibration cancelled: {0} of {1} fans measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStoppedPump" xml:space="preserve">
+    <value>Calibration cancelled: {0} of {1} fans and pumps measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopOne" xml:space="preserve">
+    <value>1 of them can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 % (e.g. in the “{0}” profile).</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopOneNoProfile" xml:space="preserve">
+    <value>1 of them can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 %.</value>
+  </data>
+  <data name="FanSections.CalibrateFailUnknown" xml:space="preserve">
+    <value>reason unknown - see the log</value>
+  </data>
+  <data name="SilentStop.OutdatedChipTooltip" xml:space="preserve">
+    <value>Calibrated by an older LinFan version. Click to recalibrate (takes a while and is briefly loud) - it checks whether the fan can stop at 0 %.</value>
+  </data>
+  <data name="OnboardingCtrl.DoneNotConnected" xml:space="preserve">
+    <value>Marked “Not connected”: {0}. If a fan is plugged in after all, choose its position under Settings › Fans.</value>
+  </data>
+  <data name="Overview.LoopToggleTooltipPump" xml:space="preserve">
+    <value>Curve on/off - “off” sets the assigned fans to hardware auto. A pump runs at full speed instead: LinFan never hands it to hardware auto.</value>
+  </data>
+  <data name="FanAssignRow.CalibrationPumpDesc" xml:space="preserve">
+    <value>When the pump starts turning and which sensor measures its speed.</value>
+  </data>
+  <data name="MainWindow.MinPumpTooltip" xml:space="preserve">
+    <value>Lower limit: the pump is never driven below this power (at least 30 %).</value>
+  </data>
+  <data name="Overview.HintStandstillPump" xml:space="preserve">
+    <value>{0} reports 0 RPM at {1} % - has the pump stopped?</value>
+  </data>
+  <data name="Overview.ControlPumpLatched" xml:space="preserve">
+    <value>Full speed (after standstill)</value>
+  </data>
+  <data name="Overview.ControlPumpLatchedDryRun" xml:space="preserve">
+    <value>Standstill (dry run)</value>
+  </data>
+  <data name="Overview.ControlPumpLatchedDryRunTooltip" xml:space="preserve">
+    <value>This pump stood still. In a dry run LinFan does not hold it at full speed, it only reports this. “Acknowledge” on the overview ends the notice.</value>
+  </data>
+  <data name="Overview.ChipPumpLatched" xml:space="preserve">
+    <value>held at full speed until you acknowledge it - the curve does not drive it meanwhile</value>
+  </data>
+  <data name="Overview.ControlPumpLatchedTooltip" xml:space="preserve">
+    <value>This pump stood still and has run at full speed since. Check its connection - “Acknowledge” on the overview returns it to its curve.</value>
   </data>
 </root>

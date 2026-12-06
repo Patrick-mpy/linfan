@@ -109,6 +109,42 @@ public sealed class FanControlResolverTests
         Assert.DoesNotContain("Hardware-Auto", control.Tooltip);
     }
 
+    /// <summary>
+    /// A silent stop: the curve stands the fan still on purpose - its name with „steht", no warning, and a click opens the
+    /// curve that will start it again.
+    /// </summary>
+    [Fact]
+    public void Stopped_NamesTheCurve_AndSaysTheFanStands_WithoutAWarning()
+    {
+        FanControl control = Resolve(FanControlState.Stopped, "c1");
+
+        Assert.Equal(FanControlState.Stopped, control.State);
+        Assert.Equal("Quiet (steht)", control.Label);
+        Assert.Equal(ControlTone.Normal, control.Tone);
+        Assert.True(control.OpensCurve);
+        Assert.Equal("„Quiet“ steht auf 0 %, der Lüfter steht still. Er läuft wieder an, sobald die Kurve steigt. Klick öffnet die Kurve.",
+            control.Tooltip);
+    }
+
+    /// <summary>
+    /// A kick starting the fan from a stop, and the full speed after a failed restart, are the curve's own doing: the
+    /// daemon reports them as <see cref="FanControlState.Curve"/>, so the chip names the curve as ever - the phase has no
+    /// text of its own here (the failed restart is a hint, see <c>OverviewHintsTests</c>).
+    /// </summary>
+    [Theory]
+    [InlineData(SilentStopPhase.Starting)]
+    [InlineData(SilentStopPhase.RestartFailed)]
+    public void ASilentStopPhase_KeepsTheCurvesChip(SilentStopPhase phase)
+    {
+        FanReading fan = Fan(FanControlState.Curve, "c1") with { Rpm = 0, Pwm = 255, SilentStop = phase };
+
+        FanControl control = FanControlResolver.Resolve(fan, Snapshot(), connected: true);
+
+        Assert.Equal("Quiet", control.Label);
+        Assert.Equal(ControlTone.Normal, control.Tone);
+        Assert.True(control.OpensCurve);
+    }
+
     [Theory]
     [InlineData(FanControlState.Curve)]
     [InlineData(FanControlState.CurveHolding)]
@@ -136,18 +172,89 @@ public sealed class FanControlResolverTests
         FanControl control = Resolve(FanControlState.HardwareAuto);
 
         Assert.Equal("Hardware-Auto", control.Label);
-        Assert.Equal("Keine aktive Kurve - das Mainboard regelt selbst.", control.Tooltip);
+        Assert.Equal("Keine aktive Kurve - die Hardware regelt selbst.", control.Tooltip);
         Assert.False(control.OpensCurve);
     }
+
+    private static FanControl ResolveHardwareAuto(bool curveOn) =>
+        FanControlResolver.Resolve(Fan(FanControlState.HardwareAuto, "c1"), new MonitorSnapshot(
+            "ok", Array.Empty<SensorReading>(), Array.Empty<FanReading>(),
+            new AppConfig { Curves = new[] { Quiet with { Enabled = curveOn } } }, Connected: true, DryRun: false), connected: true);
 
     [Fact]
     public void HardwareAuto_WithACurve_NamesTheSwitchedOffCurve()
     {
-        FanControl control = Resolve(FanControlState.HardwareAuto, "c1");
+        FanControl control = ResolveHardwareAuto(curveOn: false);
 
         Assert.Equal("Hardware-Auto", control.Label);
-        Assert.Equal("Kurve „Quiet“ ist aus - das Mainboard regelt selbst.", control.Tooltip);
+        Assert.Equal("Kurve „Quiet“ ist aus - die Hardware regelt selbst.", control.Tooltip);
+        Assert.Equal(ControlTone.Muted, control.Tone);
         Assert.False(control.OpensCurve); // the curve is off - it controls nothing
+    }
+
+    /// <summary>An enabled curve the daemon names with hardware auto cannot read its source - not "the curve is off".</summary>
+    [Fact]
+    public void HardwareAuto_UnderACurveWithoutAReadableSensor_IsAWarning()
+    {
+        FanControl control = ResolveHardwareAuto(curveOn: true);
+
+        Assert.Equal("Hardware-Auto", control.Label);
+        Assert.Equal("Kurve „Quiet“ hat keinen lesbaren Sensor - solange regelt die Hardware den Lüfter selbst. "
+            + "Prüf den Sensor der Kurve.", control.Tooltip);
+        Assert.Equal(ControlTone.Warning, control.Tone);
+        Assert.False(control.OpensCurve);
+    }
+
+    private static FanControl ResolveFullSpeed(string? curveId, bool curveOn = true, bool pump = false) =>
+        FanControlResolver.Resolve(Fan(FanControlState.FullSpeed, curveId), new MonitorSnapshot(
+            "ok", Array.Empty<SensorReading>(), Array.Empty<FanReading>(),
+            new AppConfig
+            {
+                Curves = new[] { Quiet with { Enabled = curveOn } },
+                Fans = new[] { new FanConfig { FanId = "pwm1", AssignedCurveId = curveId, IsPump = pump } },
+            },
+            Connected: true, DryRun: false), connected: true);
+
+    [Fact]
+    public void FullSpeed_WithoutACurve_SaysWhyAndWhatHelps()
+    {
+        FanControl control = ResolveFullSpeed(curveId: null);
+
+        Assert.Equal("Volle Drehzahl", control.Label);
+        Assert.Equal("Keine aktive Kurve - Hardware-Auto steht für diesen Lüfter gerade nicht zur Verfügung, deshalb hält "
+            + "LinFan ihn auf voller Drehzahl. Gib ihm eine Kurve, damit er leiser läuft.", control.Tooltip);
+        Assert.Equal(ControlTone.Muted, control.Tone);
+        Assert.False(control.OpensCurve);
+    }
+
+    [Fact]
+    public void FullSpeed_WithASwitchedOffCurve_OffersToSwitchItOn()
+    {
+        FanControl control = ResolveFullSpeed("c1", curveOn: false);
+
+        Assert.StartsWith("Kurve „Quiet“ ist aus - Hardware-Auto steht", control.Tooltip);
+        Assert.Equal(ControlTone.Muted, control.Tone);
+    }
+
+    [Fact]
+    public void FullSpeed_UnderACurveWithoutAReadableSensor_IsAWarning()
+    {
+        FanControl control = ResolveFullSpeed("c1", curveOn: true);
+
+        Assert.Equal("Kurve „Quiet“ kann ihren Sensor nicht lesen - zur Sicherheit läuft der Lüfter auf voller Drehzahl. "
+            + "Prüf den Sensor der Kurve.", control.Tooltip);
+        Assert.Equal(ControlTone.Warning, control.Tone);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("c1")]
+    public void FullSpeed_OfAPump_SaysHardwareAutoCouldStopIt(string? curveId)
+    {
+        FanControl control = ResolveFullSpeed(curveId, curveOn: false, pump: true);
+
+        Assert.StartsWith("Die Pumpe läuft auf voller Drehzahl", control.Tooltip);
+        Assert.Contains("Hardware-Auto könnte eine Pumpe anhalten", control.Tooltip);
     }
 
     [Theory]

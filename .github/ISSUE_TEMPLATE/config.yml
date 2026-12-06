@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/Patrick-mpy/linfan/blob/main/docs/TROUBLESHOOTING.md
+    about: Common problems, and how to save a diagnosis for your report.
   - name: Security vulnerability
     url: https://github.com/Patrick-mpy/linfan/security/advisories/new
     about: Please report security issues privately - not as a public issue.

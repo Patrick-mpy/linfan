@@ -43,14 +43,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <!-- Dienst-Lebenszyklus je OS (No-op außerhalb des jeweiligen Dienstmanagers). -->
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.15" />
+  </ItemGroup>
+
+  <!-- Curve/calibration mapping between Core and the IPC contract, shared with the GUI (LinFan.Ipc does not know Core). -->
+  <ItemGroup>
+    <Compile Include="..\Shared\CurveContractMapping.cs" Link="Shared\CurveContractMapping.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="LinFan.Daemon.Tests" />
+    <InternalsVisibleTo Include="LinFan.EndToEnd.Tests" />
   </ItemGroup>
 
   <!-- On Unix, .NET emulates FileShare with advisory flock(). In the root daemon that lets any local user
@@ -61,9 +67,16 @@
     <RuntimeHostConfigurationOption Include="System.IO.DisableFileLocking" Value="true" />
   </ItemGroup>
 
+  <!-- Without libicu (minimal and server installs) the runtime aborts at startup - the fail-safe would never run. The
+       daemon formats and compares nothing culture-dependent, so it does without ICU on Linux. Windows and macOS ship
+       ICU with the OS, and the Windows backend's LibreHardwareMonitor is not checked for culture use. -->
+  <PropertyGroup Condition="'$(BackendOS)' == 'Linux'">
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

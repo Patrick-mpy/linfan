@@ -36,7 +36,7 @@ public class ManualTestLifetimeTests
             Assert.Equal(2, fake.AutoCalls.Count);
 
             fan.Manual.IsActive = true;
-            ctrl.OnHiddenToTray();
+            ctrl.SetWindowHidden(true);
             Assert.False(fan.Manual.IsActive);
             Assert.Equal(3, fake.AutoCalls.Count);
         }

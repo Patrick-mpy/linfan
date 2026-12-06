@@ -37,6 +37,36 @@ public sealed class SettingsControllerTests
     }
 
     [Fact]
+    public void A_file_locked_at_the_start_keeps_the_choices_the_controller_could_not_read()
+    {
+        string path = TempPath();
+        try
+        {
+            var store = new UiSettingsStore(path);
+            store.Save(new UiSettings { Language = LanguageChoice.German, MinimizeToTray = true, UpdateChecksEnabled = false });
+
+            SettingsController controller;
+            // Held exclusively, as a virus scanner might: the controller starts with the defaults.
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                controller = new SettingsController(store);
+            Assert.False(controller.MinimizeToTray);
+
+            controller.Theme = ThemeChoice.Dark;
+
+            UiSettings saved = store.Load();
+            Assert.Equal(ThemeChoice.Dark, saved.Theme);
+            Assert.Equal(LanguageChoice.German, saved.Language);
+            Assert.True(saved.MinimizeToTray);
+            Assert.False(saved.UpdateChecksEnabled);
+            controller.Dispose();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Changing_theme_persists_and_keeps_window_geometry()
     {
         string path = TempPath();
@@ -70,7 +100,7 @@ public sealed class SettingsControllerTests
     {
         var controller = new SettingsController(new UiSettingsStore(TempPath()))
         {
-            SelectedThemeOption = ThemeOption.For(ThemeChoice.Dark),
+            SelectedThemeOption = new ThemeOption(ThemeChoice.Dark),
         };
 
         Assert.Equal(ThemeChoice.Dark, controller.Theme);
@@ -102,25 +132,28 @@ public sealed class SettingsControllerTests
     }
 
     /// <summary>
-    /// The theme labels live inside the option instances, not in the binding - without a rebuild the
-    /// dropdown would stay in the language the controller was created in. The selection has to survive that
-    /// rebuild (record value equality against the fresh list).
+    /// The theme labels live inside the tiles, not in the binding - without relabelling, the grid would stay in the
+    /// language the controller was created in. They are relabelled in place: replacing the list would make the grid
+    /// (it always has a selection) write its first tile back as the theme.
     /// </summary>
     [Fact]
-    public void ThemeOptions_AreRebuilt_OnLanguageChange_KeepingTheSelection()
+    public void ThemeOptions_AreRelabelledInPlace_OnLanguageChange_KeepingTheSelection()
     {
         string path = TempPath();
         try
         {
             new UiSettingsStore(path).Save(new UiSettings { Theme = ThemeChoice.Dark });
             using var controller = new SettingsController(new UiSettingsStore(path));
+            IReadOnlyList<ThemeOption> tiles = controller.ThemeOptions;
+            ThemeOption selected = controller.SelectedThemeOption;
 
             Localizer.Instance.SetLanguage(LanguageChoice.English);
-            Assert.Contains(controller.ThemeOptions, o => o.Display == "Dark");
-            Assert.Contains(controller.SelectedThemeOption, controller.ThemeOptions);
+            Assert.Same(tiles, controller.ThemeOptions);
+            Assert.Same(selected, controller.SelectedThemeOption);
+            Assert.Equal("Dark", selected.Display);
 
             Localizer.Instance.SetLanguage(LanguageChoice.German);
-            Assert.Contains(controller.ThemeOptions, o => o.Display == "Dunkel");
+            Assert.Equal("Dunkel", selected.Display);
             Assert.Contains(controller.SelectedThemeOption, controller.ThemeOptions);
             Assert.Equal(ThemeChoice.Dark, controller.SelectedThemeOption.Value);
         }
@@ -143,13 +176,14 @@ public sealed class SettingsControllerTests
                 new[]
                 {
                     SettingsSection.Sensors, SettingsSection.Fans, SettingsSection.Airflow,
-                    SettingsSection.Appearance, SettingsSection.Background, SettingsSection.Backup,
+                    SettingsSection.Appearance, SettingsSection.Program, SettingsSection.Diagnostics, SettingsSection.Backup,
                 },
                 controller.Sections.Select(s => s.Section));
             SettingsSectionItem appearance = controller.Sections.Single(s => s.Section == SettingsSection.Appearance);
             Assert.Equal("Darstellung", appearance.Label);
             Assert.True(appearance.IsFirstInGroup);
-            Assert.Equal("Start & Hintergrund", controller.Sections.Single(s => s.Section == SettingsSection.Background).Label);
+            Assert.Equal("Programm", controller.Sections.Single(s => s.Section == SettingsSection.Program).Label);
+            Assert.Equal("Diagnose", controller.Sections.Single(s => s.Section == SettingsSection.Diagnostics).Label);
 
             // Backup and the setup assistant share one page in the application group - no third group.
             SettingsSectionItem backup = controller.Sections.Single(s => s.Section == SettingsSection.Backup);
@@ -165,22 +199,24 @@ public sealed class SettingsControllerTests
     }
 
     [Fact]
-    public void ThemeTiles_CarryHint_AndWhichVariantsTheirPreviewShows()
+    public void ThemeTiles_CarryNameAndHint_InEnumOrder()
     {
         IReadOnlyList<ThemeOption> options = ThemeOption.Build();
 
-        Assert.Equal(new[] { ThemeChoice.System, ThemeChoice.Light, ThemeChoice.Dark, ThemeChoice.Terminal, ThemeChoice.HighContrast },
+        Assert.Equal(new[]
+            {
+                ThemeChoice.System, ThemeChoice.Light, ThemeChoice.Dark, ThemeChoice.Terminal, ThemeChoice.HighContrast,
+                ThemeChoice.Blueprint, ThemeChoice.Brutal, ThemeChoice.Cockpit,
+            },
             options.Select(o => o.Value));
+        Assert.Equal(new[] { "Bauplan", "Brutal", "Cockpit" }, options.Skip(5).Select(o => o.Display));
         Assert.Equal(new[]
             {
                 "Folgt dem Betriebssystem", "Helle Flächen, dunkle Schrift", "Dunkle Flächen, helle Schrift",
-                "Phosphor-Grün, Monospace, eckig", "Schwarz/Weiß, kräftige Ränder",
+                "Phosphor-Grün, Monospace, eckig", "Schwarz/Weiß, kräftige Ränder", "Helle Linien auf Blau, Eck-Marken",
+                "Dunkel, harte Kanten und Schatten", "Sci-Fi: Navy, angeschrägte Ecken",
             },
             options.Select(o => o.Hint));
-        Assert.Equal(new[] { true, true, false, false, false }, options.Select(o => o.ShowsLight));  // System shows both halves
-        Assert.Equal(new[] { true, false, true, false, false }, options.Select(o => o.ShowsDark));
-        Assert.Equal(new[] { false, false, false, true, false }, options.Select(o => o.ShowsTerminal));
-        Assert.Equal(new[] { false, false, false, false, true }, options.Select(o => o.ShowsHighContrast));
     }
 
     [Fact]

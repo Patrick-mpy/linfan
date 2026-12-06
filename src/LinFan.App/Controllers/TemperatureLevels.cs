@@ -3,8 +3,9 @@
 namespace LinFan.App.Controllers;
 
 /// <summary>
-/// The temperature marks of the presentation: "warm" and "hot" (the overview's hot icon, bold value and hint, the
-/// severity colour). Fixed on purpose - typical CPU/GPU ranges, independent of the daemon's fail-safe limit.
+/// The temperature marks of the presentation: "warm" and "hot" (the overview's hot icon, bold value and notice, the
+/// severity colour). Fixed on purpose - typical CPU/GPU ranges, independent of the daemon's fail-safe limit; only close
+/// to that limit does the hot hint turn critical (<see cref="NearLimitWatch"/>).
 /// </summary>
 public static class TemperatureLevels
 {

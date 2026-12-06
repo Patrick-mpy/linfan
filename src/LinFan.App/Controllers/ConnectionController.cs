@@ -38,8 +38,8 @@ public sealed partial class ConnectionController : ObservableObject, IDisposable
     private readonly TimeProvider _clock;
 
     // Each feedback run gets a number; a run's delayed reset only acts if no newer run started meanwhile.
-    private int _copiedRun;
-    private int _failedRun;
+    private readonly DelayedAction _copiedReset;
+    private readonly DelayedAction _failedReset;
     private string? _unreadableServiceVersion; // what the service reported with the data this GUI could not read
 
     /// <param name="reconnectable">Brings the next connection attempt forward; <c>null</c> disables "Reconnect".</param>
@@ -51,6 +51,8 @@ public sealed partial class ConnectionController : ObservableObject, IDisposable
         ErrorLogPath = errorLogPath;
         _clock = clock ?? TimeProvider.System;
         Status = new TransientStatus(clock: _clock);
+        _copiedReset = new DelayedAction(_clock);
+        _failedReset = new DelayedAction(_clock);
         Localizer.Instance.PropertyChanged += OnLanguageChanged;
     }
 
@@ -64,8 +66,15 @@ public sealed partial class ConnectionController : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowOfflineBanner), nameof(ShowDiagnosticCommand), nameof(ShowReconnect),
         nameof(ShowErrorLogPath), nameof(ShowDryRunBanner), nameof(OfflineTitle), nameof(OfflineText),
-        nameof(StatusText))]
+        nameof(StatusText), nameof(ActionsLockedText))]
     private ConnectionProblem _problem = ConnectionProblem.Connecting;
+
+    /// <summary>
+    /// Why the backup and setup actions are locked while there is no connection - unreadable data points elsewhere than an
+    /// unreachable service.
+    /// </summary>
+    public string ActionsLockedText => Localizer.Instance[
+        Problem == ConnectionProblem.UnreadableData ? "Settings.ActionsUnreadable" : "Settings.ActionsOffline"];
 
     /// <summary>The daemon's control loop computes curves but writes no PWM (it runs without the rights to).</summary>
     [ObservableProperty]
@@ -219,30 +228,14 @@ public sealed partial class ConnectionController : ObservableObject, IDisposable
     /// <summary>The view copied <see cref="DiagnosticCommand"/>: "Copied" for <see cref="CopiedFeedback"/>, restarted by each copy.</summary>
     public void MarkCopied()
     {
-        int run = ++_copiedRun;
         IsCopied = true;
-        _ = AfterAsync(CopiedFeedback, () =>
-        {
-            if (run == _copiedRun)
-                IsCopied = false;
-        });
+        _copiedReset.Schedule(CopiedFeedback, () => IsCopied = false);
     }
 
     private void ShowReconnectFailed()
     {
-        int run = ++_failedRun;
         ReconnectFailed = true;
-        _ = AfterAsync(FailedFeedback, () =>
-        {
-            if (run == _failedRun)
-                ReconnectFailed = false;
-        });
-    }
-
-    private async Task AfterAsync(TimeSpan delay, Action then)
-    {
-        await Task.Delay(delay, _clock);
-        then();
+        _failedReset.Schedule(FailedFeedback, () => ReconnectFailed = false);
     }
 
     private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
@@ -253,6 +246,7 @@ public sealed partial class ConnectionController : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ReconnectLabel));
         OnPropertyChanged(nameof(ReconnectFeedback));
         OnPropertyChanged(nameof(CopyLabel));
+        OnPropertyChanged(nameof(ActionsLockedText));
     }
 
     public void Dispose() => Localizer.Instance.PropertyChanged -= OnLanguageChanged;

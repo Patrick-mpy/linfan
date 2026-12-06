@@ -49,7 +49,7 @@ public class ToolTipTextUiTests
             Connected: true,
             DryRun: true);
         var ctrl = UiTestHelpers.NewController(new FakeLiveMonitor(snapshot), pollInterval: TimeSpan.FromMilliseconds(20));
-        var window = new MainWindow { DataContext = ctrl, Width = 1000, Height = 800 };
+        var window = new MainWindow(ctrl) { Width = 1000, Height = 800 };
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady && ctrl.HasLiveData && ctrl.NavHintCount == 1);
         return (ctrl, window);

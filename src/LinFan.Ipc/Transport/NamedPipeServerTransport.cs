@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Win32.SafeHandles;
 
 namespace LinFan.Ipc.Transport;
 
@@ -51,6 +55,8 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
 
     private static readonly TimeSpan RetryEvery = TimeSpan.FromMilliseconds(250);
 
+    private static readonly TimeSpan ForeignListenerHeldFor = TimeSpan.FromSeconds(30);
+
     private readonly object _gate = new();
     private readonly ILogger _log;
     private readonly string _allowedGroup;
@@ -67,6 +73,11 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
     // einmal pro Daemon-Lauf statt bei jedem Client-Connect.
     private PipeSecurity? _security;
     private bool _disposed;
+    // This transport created the name's first instance at some point. Only then is an existing pipe of a trusted owner
+    // one of ours to join - see CreateWithoutFollowUp.
+    private volatile bool _everOwned;
+    // Until when a listener of another process counts as still there without connecting to it again (accept loop only).
+    private DateTime _foreignListenerUntil;
 
     public NamedPipeServerTransport(ILogger? log = null)
         : this(DefaultAllowedGroup, log)
@@ -107,6 +118,7 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
             try
             {
                 _next = CreateInstance(endpoint, first: true);
+                _everOwned = true;
                 return;
             }
             catch (UnauthorizedAccessException) when (DateTime.UtcNow < giveUp)
@@ -117,27 +129,64 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
             }
             catch (UnauthorizedAccessException)
             {
-                if (Probe(endpoint, _silentAfter, ct) is { } serving)
-                    throw new IpcEndpointInUseException(endpoint, serving);
+                StandDownIfADaemonHolds(endpoint, ct);
                 return;
             }
         }
     }
 
     /// <summary>
-    /// Whether the daemon that owns the pipe serves (<c>true</c>: it sent a snapshot or dropped the probe itself, its
-    /// client cap) or sends nothing (<c>false</c>); <c>null</c> when nobody answers or the owner is not trusted.
+    /// After the name stayed taken: throws <see cref="IpcEndpointInUseException"/> if a daemon the owner vouches for holds
+    /// it; returns for a squatter or nobody answering (see <see cref="Listen(string)"/>).
     /// </summary>
     [SupportedOSPlatform("windows")]
-    private static bool? Probe(string name, TimeSpan silentAfter, CancellationToken ct)
+    private void StandDownIfADaemonHolds(string endpoint, CancellationToken ct)
+    {
+        EndpointHolder? holder;
+        try
+        {
+            holder = Probe(endpoint, _silentAfter, openProcess: false, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Unclear who holds the name: treated as a daemon that serves - nothing restored next to it, where
+            // a start that went on would restore and regulate beside it on every restart.
+            _log.LogWarning(ex, "IPC: probing the holder of '{Name}' failed.", endpoint);
+            throw new IpcEndpointInUseException(endpoint, serving: true);
+        }
+        using (holder)
+        {
+            if (holder is not null)
+                throw new IpcEndpointInUseException(endpoint, holder.Serving, holder.ProcessId);
+        }
+    }
+
+    /// <summary>
+    /// The daemon that holds the pipe now, probed like <see cref="Listen(string, CancellationToken)"/> does when the name
+    /// is taken - for the Windows service, which waits while a daemon started by hand holds it.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    internal static EndpointHolder? ProbeHolder(string name, CancellationToken ct) =>
+        Probe(name, DefaultSilentAfter, openProcess: true, ct);
+
+    /// <summary>
+    /// The daemon that owns the pipe: whether it serves (it sent a snapshot or dropped the probe itself, its client
+    /// cap) or sends nothing, and - with <paramref name="openProcess"/> - its process, opened while the probe's
+    /// connection proves it alive, so its id cannot have been reused; <c>null</c> when nobody answers or the owner is
+    /// not trusted.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static EndpointHolder? Probe(string name, TimeSpan silentAfter, bool openProcess, CancellationToken ct)
     {
         using var probe = new NamedPipeClientStream(
             ".", name, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+        Process? process;
         try
         {
             probe.ConnectAsync(ProbeConnectTimeoutMs, ct).GetAwaiter().GetResult();
             if (!PipeOwner.IsTrusted(PipeOwner.Of(probe)))
                 return null;
+            process = GetNamedPipeServerProcessId(probe.SafePipeHandle, out uint pid) ? OpenProcess((int)pid, openProcess) : null;
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
         {
@@ -151,17 +200,48 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
         try
         {
             _ = probe.ReadAsync(new byte[1], cts.Token).AsTask().GetAwaiter().GetResult();
-            return true;
+            return new EndpointHolder(serving: true, process);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return false;
+            return new EndpointHolder(serving: false, process);
         }
         catch (IOException)
         {
-            return true; // accepted the probe, then dropped it
+            return new EndpointHolder(serving: true, process); // accepted the probe, then dropped it
+        }
+        catch
+        {
+            process?.Dispose();
+            throw;
         }
     }
+
+    /// <summary>
+    /// The pipe server's process. With <paramref name="openHandle"/> its handle is opened right away - that keeps the
+    /// id from being reused until the handle is closed; without, the process only names the id. <c>null</c> if it
+    /// cannot be opened.
+    /// </summary>
+    private static Process? OpenProcess(int pid, bool openHandle)
+    {
+        Process? process = null;
+        try
+        {
+            process = Process.GetProcessById(pid);
+            if (openHandle)
+                _ = process.SafeHandle;
+            return process;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            process?.Dispose();
+            return null;
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint serverProcessId);
 
     /// <summary>
     /// Whether anything holds the name - unlike <see cref="Probe"/>, an owner that is not trusted counts too: a squatter
@@ -191,7 +271,7 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
     public async Task<Stream> AcceptAsync(CancellationToken ct)
     {
         if (_name is null)
-            throw new InvalidOperationException("Listen() wurde nicht aufgerufen.");
+            throw new InvalidOperationException("Listen() was not called.");
 
         NamedPipeServerStream? server;
         lock (_gate)
@@ -241,23 +321,50 @@ internal sealed class NamedPipeServerTransport : IIpcServerTransport
     /// <summary>
     /// Instance for an accept with no follow-up at hand: the first one of the transport, or a replacement after the
     /// follow-up could not be created. It is first tried as the first instance of the name. That also fails while
-    /// connections this daemon handed out are still open, so a pipe that exists is joined only if it is ours - the
-    /// owner shows who created it.
+    /// connections this daemon handed out are still open, so a pipe that exists is joined only if it is ours: this
+    /// transport held the name before, no listener answers on it, and the owner is trusted. The owner alone cannot
+    /// tell: a daemon started by hand as administrator has a trusted owner too, and joining its pipe would hand GUI
+    /// connections - and their commands - to the wrong daemon (after a probe that timed out, or a squatter followed by
+    /// such a daemon). Nor can <see cref="_everOwned"/> alone: once the last connection of ours closes, the name lapses
+    /// and another daemon may take it. Here this transport has no instance waiting, so a listener that answers is
+    /// another process's - a daemon always keeps one. Left open: another daemon whose only instance is busy.
     /// </summary>
-    private NamedPipeServerStream CreateWithoutFollowUp(string name)
+    internal NamedPipeServerStream CreateWithoutFollowUp(string name)
     {
         try
         {
-            return CreateInstance(name, first: true);
+            NamedPipeServerStream first = CreateInstance(name, first: true);
+            _everOwned = true;
+            return first;
         }
-        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+        catch (UnauthorizedAccessException ex) when (OperatingSystem.IsWindows())
         {
-            NamedPipeServerStream joined = CreateInstance(name, first: false);
-            if (PipeOwner.IsTrusted(PipeOwner.Of(joined)))
-                return joined;
-            joined.Dispose();
-            throw;
+            if (_everOwned && !ForeignListenerAnswers(name))
+            {
+                NamedPipeServerStream joined = CreateInstance(name, first: false);
+                if (PipeOwner.IsTrusted(PipeOwner.Of(joined)))
+                    return joined;
+                joined.Dispose();
+            }
+            throw new UnauthorizedAccessException(
+                $"Another process holds the pipe name '{name}'; this daemon takes it once it is free.", ex);
         }
+    }
+
+    /// <summary>
+    /// Whether a listener of another process answers on the name (see <see cref="CreateWithoutFollowUp"/>). Each check
+    /// connects and drops at once - which fails that daemon's pending accept - so once one answered, the next checks are
+    /// skipped for <see cref="ForeignListenerHeldFor"/> while the accept loop keeps retrying.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private bool ForeignListenerAnswers(string name)
+    {
+        if (DateTime.UtcNow < _foreignListenerUntil)
+            return true;
+        if (!IsHeld(name))
+            return false;
+        _foreignListenerUntil = DateTime.UtcNow + ForeignListenerHeldFor;
+        return true;
     }
 
     /// <summary>

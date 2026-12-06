@@ -19,5 +19,5 @@ public sealed class StringNotEmptyConverter : IValueConverter
         value is string s && !string.IsNullOrWhiteSpace(s);
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        throw new NotSupportedException("StringNotEmptyConverter ist nur für One-Way-Bindings gedacht.");
+        throw new NotSupportedException("StringNotEmptyConverter is one-way.");
 }

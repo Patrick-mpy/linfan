@@ -1,0 +1,163 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:LinFan.App.Controllers"
+             xmlns:ctrl="clr-namespace:LinFan.App.Controls"
+             xmlns:lconv="using:LinFan.App.Converters"
+             xmlns:l="clr-namespace:LinFan.App.Localization"
+             xmlns:svc="using:LinFan.App.Services"
+             x:Class="LinFan.App.Controls.ThemePicker"
+             x:DataType="c:SettingsController"
+             ClipToBounds="False">
+    <UserControl.Resources>
+        <!-- A miniature window for the theme tiles, drawn with the tokens of the ThemeVariantScope around it - colours,
+             corners, the card frame and the accent (a chosen accent colour included). -->
+        <DataTemplate x:Key="ThemePreviewPane" x:DataType="c:ThemeOption">
+            <Panel Background="{DynamicResource BgWindow}">
+                <Grid Margin="8" RowDefinitions="6,8,*">
+                    <Grid ColumnDefinitions="34*,66*">
+                        <Border Background="{DynamicResource TextPrimary}" Opacity="0.75" CornerRadius="{DynamicResource RadiusXs}" />
+                    </Grid>
+                    <Border Grid.Row="2" Background="{DynamicResource BgCard}" CornerRadius="{DynamicResource RadiusSm}" Padding="8,10"
+                            BorderThickness="1" BorderBrush="{DynamicResource CardOutline}">
+                        <StackPanel Spacing="7">
+                            <Grid ColumnDefinitions="30*,70*" Height="6">
+                                <Border Background="{DynamicResource Accent}" CornerRadius="{DynamicResource RadiusXs}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="52*,48*" Height="4">
+                                <Border Background="{DynamicResource Divider}" CornerRadius="{DynamicResource RadiusXxs}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="40*,60*" Height="4">
+                                <Border Background="{DynamicResource Divider}" CornerRadius="{DynamicResource RadiusXxs}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Panel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="ListBox.themeGrid">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        </Style>
+        <Style Selector="ListBox.themeGrid ListBoxItem" x:DataType="c:ThemeOption">
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Display}" />
+        </Style>
+        <Style Selector="ListBox.themeGrid ListBoxItem /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BgCard}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusXl}" />
+        </Style>
+        <Style Selector="ListBox.themeGrid ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BgCardAlt}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+        </Style>
+        <Style Selector="ListBox.themeGrid ListBoxItem:selected /template/ ContentPresenter, ListBox.themeGrid ListBoxItem:selected:pointerover /template/ ContentPresenter, ListBox.themeGrid ListBoxItem:selected:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BgCard}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+        </Style>
+        <Style Selector="Border.themePreview">
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="Panel.themeRadio">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+        </Style>
+        <Style Selector="Panel.themeRadio Ellipse.ring">
+            <Setter Property="Stroke" Value="{DynamicResource TextFaint}" />
+            <Setter Property="StrokeThickness" Value="2" />
+        </Style>
+        <Style Selector="Panel.themeRadio Ellipse.dot">
+            <Setter Property="Width" Value="6" />
+            <Setter Property="Height" Value="6" />
+            <Setter Property="Fill" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.themeGrid ListBoxItem:selected Panel.themeRadio Ellipse.ring">
+            <Setter Property="Stroke" Value="{DynamicResource Accent}" />
+        </Style>
+        <Style Selector="ListBox.themeGrid ListBoxItem:selected Panel.themeRadio Ellipse.dot">
+            <Setter Property="Fill" Value="{DynamicResource Accent}" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- One selection, so a list box: arrow keys, Home and End move it (the grid panel is navigable).
+         More themes would simply be more tiles. No width limit: the grid takes as many tiles
+         per row as the page has room for and leaves the rest of the row empty, so the
+         tiles start at the left edge like the sections below (a MaxWidth on a stretched
+         control centres it). Always one tile selected (ctrl:AlwaysSelected). -->
+    <ListBox Name="ThemeGrid" Classes="themeGrid"
+             ctrl:AlwaysSelected.IsEnabled="True" WrapSelection="True"
+             ItemsSource="{Binding ThemeOptions}"
+             SelectedItem="{Binding SelectedThemeOption}"
+             AutomationProperties.Name="{l:Tr Settings.ThemeGroupName}">
+        <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+                <ctrl:AutoFillGrid MinItemWidth="{Binding $parent[ctrl:ThemePicker].MinTileWidth}" Spacing="{StaticResource SpacingLg}" />
+            </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="c:ThemeOption">
+                <StackPanel Spacing="{StaticResource SpacingMd}" ToolTip.Tip="{Binding Hint}">
+                    <!-- The previews draw with the real tokens of each variant (no copied colours);
+                         "System" shows light and dark side by side. One fixed scope per
+                         theme, shown by the tile's value: a scope whose variant is bound and
+                         equals the one it inherits keeps its resources unresolved. -->
+                    <Border Classes="themePreview" Height="{Binding $parent[ctrl:ThemePicker].PreviewHeight}">
+                        <UniformGrid Rows="1">
+                            <ThemeVariantScope RequestedThemeVariant="Light"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter='System,Light'}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                            <ThemeVariantScope RequestedThemeVariant="Dark"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter='System,Dark'}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                            <ThemeVariantScope RequestedThemeVariant="{x:Static svc:ThemeVariantMap.Terminal}"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Terminal}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                            <ThemeVariantScope RequestedThemeVariant="{x:Static svc:ThemeVariantMap.HighContrast}"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=HighContrast}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                            <ThemeVariantScope RequestedThemeVariant="{x:Static svc:ThemeVariantMap.Blueprint}"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Blueprint}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                            <ThemeVariantScope RequestedThemeVariant="{x:Static svc:ThemeVariantMap.Brutal}"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Brutal}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                            <ThemeVariantScope RequestedThemeVariant="{x:Static svc:ThemeVariantMap.Cockpit}"
+                                               IsVisible="{Binding Value, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Cockpit}">
+                                <ContentControl ContentTemplate="{StaticResource ThemePreviewPane}" Content="{Binding}" />
+                            </ThemeVariantScope>
+                        </UniformGrid>
+                    </Border>
+                    <!-- A grid, not a horizontal stack: the texts get the tile's width, so a long
+                         hint ends in an ellipsis instead of being cut off. -->
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingSm}" Margin="4,0,4,2">
+                        <Panel Classes="themeRadio" VerticalAlignment="Center">
+                            <Ellipse Classes="ring" />
+                            <Ellipse Classes="dot" />
+                        </Panel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="{Binding Display}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Hint}" FontSize="11" Foreground="{DynamicResource TextFaint}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </DataTemplate>
+        </ListBox.ItemTemplate>
+    </ListBox>
+</UserControl>

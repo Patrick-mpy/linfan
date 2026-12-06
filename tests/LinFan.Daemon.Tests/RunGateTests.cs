@@ -7,8 +7,8 @@ namespace LinFan.Daemon.Tests;
 
 /// <summary>
 /// Deckt das aus <see cref="CalibrationCoordinator"/>/<see cref="IdentifyCoordinator"/> herausgezogene
-/// Lauf-Gate ab: genau ein Lauf gleichzeitig, Kopplung ans Host-Token, Abbruch-und-Warten, sowie die
-/// Unter-der-Sperre-Rückrufe (Cooldown-Prüfung / Cooldown-Anker).
+/// Lauf-Gate ab: genau ein Lauf gleichzeitig, Kopplung ans Host-Token, Abbruch-und-Warten, sowie den Cooldown
+/// nach einem Lauf (ablehnen oder melden, gegen Uhrensprünge gedeckelt).
 /// </summary>
 public class RunGateTests
 {
@@ -26,15 +26,70 @@ public class RunGateTests
         Assert.True(gate.TryBegin(out _)); // Gate wieder frei
     }
 
+    private sealed class Clock
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+    }
+
     [Fact]
-    public void TryBegin_CanStartFalse_Rejects_WithoutOpeningGate()
+    public void Cooldown_Ablehnen_OhneDasGateZuÖffnen_DanachFrei()
+    {
+        var clock = new Clock();
+        var gate = new RunGate(CancellationToken.None, TimeSpan.FromSeconds(3), () => clock.Now);
+        Assert.True(gate.TryBegin(out _, out TimeSpan first, refuseDuringCooldown: true));
+        Assert.Equal(TimeSpan.Zero, first); // no run before: no cooldown
+        gate.End();
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.False(gate.TryBegin(out _, out TimeSpan left, refuseDuringCooldown: true));
+        Assert.Equal(TimeSpan.FromSeconds(2), left);
+        Assert.False(gate.IsRunning); // refused → no run begun
+
+        clock.Now += TimeSpan.FromSeconds(2);
+        Assert.True(gate.TryBegin(out _, out TimeSpan none, refuseDuringCooldown: true));
+        Assert.Equal(TimeSpan.Zero, none);
+    }
+
+    [Fact]
+    public void Cooldown_Melden_BeginntTrotzdem()
+    {
+        var clock = new Clock();
+        var gate = new RunGate(CancellationToken.None, TimeSpan.FromSeconds(3), () => clock.Now);
+        Assert.True(gate.TryBegin(out _));
+        gate.End();
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.True(gate.TryBegin(out _, out TimeSpan left));
+        Assert.Equal(TimeSpan.FromSeconds(2), left);
+        Assert.True(gate.IsRunning);
+
+        // While a run goes on: refused, and no cooldown to report.
+        Assert.False(gate.TryBegin(out _, out TimeSpan whileRunning));
+        Assert.Equal(TimeSpan.Zero, whileRunning);
+    }
+
+    [Fact]
+    public void Cooldown_NachUhrSprungZurück_HöchstensDerCooldown()
+    {
+        var clock = new Clock();
+        var gate = new RunGate(CancellationToken.None, TimeSpan.FromSeconds(3), () => clock.Now);
+        Assert.True(gate.TryBegin(out _));
+        gate.End();
+
+        clock.Now -= TimeSpan.FromHours(1); // NTP, suspend/resume
+        Assert.True(gate.TryBegin(out _, out TimeSpan left));
+        Assert.Equal(TimeSpan.FromSeconds(3), left);
+    }
+
+    [Fact]
+    public void OhneCooldown_IstNieEtwasÜbrig()
     {
         var gate = new RunGate(CancellationToken.None);
+        Assert.True(gate.TryBegin(out _));
+        gate.End();
 
-        Assert.False(gate.TryBegin(out _, canStart: () => false));
-        Assert.False(gate.IsRunning); // Guard hat abgelehnt → kein Lauf begonnen
-
-        Assert.True(gate.TryBegin(out _, canStart: () => true));
+        Assert.True(gate.TryBegin(out _, out TimeSpan left, refuseDuringCooldown: true));
+        Assert.Equal(TimeSpan.Zero, left);
     }
 
     [Fact]
@@ -60,15 +115,13 @@ public class RunGateTests
     }
 
     [Fact]
-    public void End_FreesGate_AndRunsUnderLockAction()
+    public void End_FreesGate()
     {
         var gate = new RunGate(CancellationToken.None);
         Assert.True(gate.TryBegin(out _));
 
-        bool underLockRan = false;
-        gate.End(underLock: () => underLockRan = true);
+        gate.End();
 
-        Assert.True(underLockRan);
         Assert.False(gate.IsRunning);
         Assert.True(gate.TryBegin(out _)); // Gate freigegeben
     }

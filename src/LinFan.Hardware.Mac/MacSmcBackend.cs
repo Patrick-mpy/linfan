@@ -28,8 +28,17 @@ namespace LinFan.Hardware.Mac;
 /// (IOKit-Adapter + Rechte-Erkennung in <see cref="DetectControl"/>); der injizierende
 /// Ctor umgeht beides, sodass die Tests OS-unabhängig laufen.
 /// </para>
+/// <para>
+/// A <em>held</em> channel (<see cref="SetHeldChannels"/>, a water pump) is never handed back to firmware auto by
+/// <see cref="RestoreDefaults"/>, by the restore in <see cref="Dispose"/> or by the roll-back of a refused write
+/// (<see cref="HandBack"/> skips it): its mode stays manual and its target keeps the last value written. A held channel
+/// this instance never wrote is not touched. If a manual write to a held channel is refused part-way, the
+/// <see cref="IOException"/> is thrown as before; the roll-back does not set auto but tries manual at full speed (best
+/// effort). If that fails too the channel stays manual on its old target and the caller has to write it again. Whether the SMC itself falls back to auto when the process ends is not verified
+/// (live test on a Mac).
+/// </para>
 /// </summary>
-public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiagnostics
+public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiagnostics, IHeldChannels
 {
     /// <summary>Every channel belongs to the one SMC, which offers no fingerprint short of a serial number.</summary>
     private static readonly HardwareDevice Smc = new("SMC", null);
@@ -43,6 +52,9 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
 
     private volatile bool _disposed;
     private volatile bool _tookOver; // see Dispose
+
+    /// <summary>Fan ids that are never handed back to firmware auto (see <see cref="SetHeldChannels"/>); replaced as a whole.</summary>
+    private volatile IReadOnlySet<string> _held = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>Realer Einstieg (Daemon): öffnet den echten SMC und bestimmt die Steuerbarkeit aus Architektur + Rechten.</summary>
     public MacSmcBackend() : this(CreateRealSmc(), DetectControl()) { }
@@ -65,7 +77,7 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
     public double ReadValue(SensorId id)
     {
         if (!_sensors.TryGetValue(id, out var ch))
-            throw new KeyNotFoundException($"Unbekannter Sensor: {id}");
+            throw new KeyNotFoundException($"Unknown sensor: {id}");
 
         if (!_smc.TryReadKey(ch.Key, out var raw))
             return double.NaN; // Kanal momentan nicht lesbar - defensiv, kein Fehler
@@ -89,7 +101,7 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
         if (fan.ModeKey is null)
             return FanMode.Auto; // no mode key: no control mode
         if (!_smc.TryReadKey(fan.ModeKey, out var raw))
-            throw new IOException($"Steuermodus von {id} nicht lesbar (SMC-Key {fan.ModeKey}).");
+            throw new IOException($"Control mode of {id} not readable (SMC key {fan.ModeKey}).");
         return SmcCodec.Decode(raw) >= 1 ? FanMode.Manual : FanMode.Auto;
     }
 
@@ -97,7 +109,7 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
     {
         var fan = Fan(id);
         if (!fan.CanControl || fan.ModeKey is null)
-            throw new NotSupportedException($"Lüfter {id} ist nicht steuerbar.");
+            throw new NotSupportedException($"Fan {id} is not controllable.");
         if (mode == FanMode.Manual)
         {
             // Dispose has restored every channel already; a later manual write would run with nothing to undo it.
@@ -107,8 +119,8 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
         if (WriteMode(fan, mode))
             return;
         if (mode == FanMode.Manual)
-            Refuse(fan, $"den Modus-Write ({fan.ModeKey})");
-        throw new IOException($"SMC hat den Modus-Write ({fan.ModeKey}) für Lüfter {id} abgelehnt.");
+            Refuse(fan, $"the mode write ({fan.ModeKey})");
+        throw new IOException($"The SMC refused the mode write ({fan.ModeKey}) for fan {id}.");
     }
 
     public byte GetPwm(FanId id)
@@ -124,15 +136,15 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
         var fan = Fan(id);
         if (!fan.CanControl || fan.TargetKey is null || fan.TargetType is null)
             throw new NotSupportedException(
-                $"Lüfter {id} ist nicht steuerbar (ohne Root oder ohne Steuer-Keys - read-only).");
+                $"Fan {id} is not controllable (no root or no control keys - read-only).");
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         _tookOver = true;
-        // Vor dem Schreiben Manual erzwingen, sonst überschreibt die Firmware das Ziel sofort wieder.
+        // Force manual before the write, or the firmware overwrites the target right away.
         if (fan.ModeKey is not null && !WriteMode(fan, FanMode.Manual))
-            Refuse(fan, $"den Modus-Write ({fan.ModeKey})");
+            Refuse(fan, $"the mode write ({fan.ModeKey})");
         if (!TryWriteTarget(fan, PwmToRpm(value, fan.MinRpm, fan.MaxRpm)))
-            Refuse(fan, $"die Ziel-Drehzahl ({fan.TargetKey})");
+            Refuse(fan, $"the target speed ({fan.TargetKey})");
     }
 
     /// <summary>
@@ -143,8 +155,17 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
     [DoesNotReturn]
     private void Refuse(FanChannel fan, string what)
     {
-        HandBack(fan);
-        throw new IOException($"SMC hat {what} für Lüfter {fan.Id} abgelehnt.");
+        if (_held.Contains(fan.Id.Value))
+        {
+            // Held (a pump): manual at full speed, never auto. Best effort - the refusal may repeat.
+            WriteMode(fan, FanMode.Manual);
+            TryWriteTarget(fan, fan.MaxRpm);
+        }
+        else
+        {
+            HandBack(fan);
+        }
+        throw new IOException($"The SMC refused {what} for fan {fan.Id}.");
     }
 
     public void RestoreDefaults()
@@ -165,6 +186,9 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
     /// <summary>Puts one controllable channel into its safe state: firmware auto, else full speed. Never throws.</summary>
     private void HandBack(FanChannel fan)
     {
+        if (_held.Contains(fan.Id.Value))
+            return; // held (a pump): stays manual on its last target, or untouched if never written
+
         bool auto = fan.ModeKey is not null && WriteMode(fan, FanMode.Auto);
         if (!auto)
             TryWriteTarget(fan, fan.MaxRpm);
@@ -178,6 +202,13 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
         if (_tookOver)
             RestoreDefaults();
         _smc.Dispose();
+    }
+
+    /// <inheritdoc/>
+    public void SetHeldChannels(IReadOnlySet<string> fanIds)
+    {
+        ArgumentNullException.ThrowIfNull(fanIds);
+        _held = new HashSet<string>(fanIds, StringComparer.Ordinal); // private copy: the caller may mutate its set
     }
 
     /// <summary>Setzt den Modus-Key (Md). Liefert <c>true</c>, wenn der Write tatsächlich gelang.</summary>
@@ -218,8 +249,8 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
             .ToArray();
 
         StartupWarning = _fans.Count == 0
-            ? "Keine Lüfter über SMC gefunden."
-            : control.DisabledReason; // null, wenn Steuerung verfügbar (unauffällig)
+            ? "No fans found through the SMC."
+            : control.DisabledReason; // null while control is available
     }
 
     private void ScanFans(ControlCapability control)
@@ -326,14 +357,14 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
     }
 
     private FanChannel Fan(FanId id) =>
-        _fans.TryGetValue(id, out var f) ? f : throw new KeyNotFoundException($"Unbekannter Lüfter: {id}");
+        _fans.TryGetValue(id, out var f) ? f : throw new KeyNotFoundException($"Unknown fan: {id}");
 
     // --- Plattform-Erkennung (real) -------------------------------------------
 
     private static ISmc CreateRealSmc()
     {
         if (!OperatingSystem.IsMacOS())
-            throw new PlatformNotSupportedException("MacSmcBackend läuft nur unter macOS.");
+            throw new PlatformNotSupportedException("MacSmcBackend runs only on macOS.");
         return new AppleSmc();
     }
 
@@ -348,7 +379,7 @@ public sealed class MacSmcBackend : ISensorBackend, IFanController, IBackendDiag
     {
         if (Geteuid() != 0)
             return new ControlCapability(false,
-                "Lüftersteuerung braucht Root - den Daemon per sudo starten; sonst sind die Kanäle read-only.");
+                "Fan control needs root - start the daemon with sudo; otherwise the channels are read-only.");
         return new ControlCapability(true, null);
     }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using LinFan.Core.Abstractions;
 using LinFan.Core.Models;
@@ -406,6 +407,54 @@ public partial class ControlLoopServiceTests
         await service.StopAsync(cts.Token);
     }
 
+    [Fact]
+    public async Task ASchema3File_ShowsHiddenFansWithACurve_AndLeavesTheOthersToTheFirmware()
+    {
+        // Hiding used to be display only: a hidden fan with a curve kept running on it and must keep doing so after the
+        // update; one without a curve was on hardware auto and now counts as not controlled by LinFan.
+        var hw = new FakeHardware();
+        hw.AddTempSensor("t", 55);
+        hw.AddFan("a");
+        hw.AddFan("b");
+        var store = new FakeConfigStore
+        {
+            Exists = true,
+            Stored = AppConfig.Empty with
+            {
+                SchemaVersion = 3,
+                OnboardingCompleted = true,
+                Curves = new[]
+                {
+                    new CurveConfig
+                    {
+                        Id = "c", Name = "c", SourceSensorIds = new[] { "t" }, SmoothingSeconds = 0,
+                        Points = new[] { new CurvePoint(30, 0), new CurvePoint(80, 100) },
+                    },
+                },
+                Fans = new[]
+                {
+                    new FanConfig { FanId = "a", AssignedCurveId = "c", Hidden = true },
+                    new FanConfig { FanId = "b", Hidden = true },
+                },
+            },
+        };
+        var ipc = new FakeIpcServer();
+        using var cts = new CancellationTokenSource();
+        var service = NewService(hw, store, ipc);
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+        await WaitUntilAsync(() => ipc.Broadcasts.Count >= 3);
+
+        AppConfig saved = store.Saves[0];
+        Assert.Equal(AppConfig.CurrentSchemaVersion, saved.SchemaVersion);
+        Assert.False(saved.Fans.Single(f => f.FanId == "a").Hidden);
+        Assert.True(saved.Fans.Single(f => f.FanId == "b").Hidden);
+        Assert.Contains(hw.Writes, w => w.Fan == "a");      // still on its curve
+        Assert.DoesNotContain(hw.Writes, w => w.Fan == "b"); // with the firmware
+        Assert.Equal(FanMode.Auto, hw.ModeLog["b"]);
+
+        await service.StopAsync(cts.Token);
+    }
+
     // --- OnCommand: SaveConfig → ApplyPendingConfigChanges persistiert ----------------------------
 
     [Fact]
@@ -645,6 +694,182 @@ public partial class ControlLoopServiceTests
         await service.StopAsync(cts.Token);
     }
 
+    // --- Answers to imports and resets (IpcSnapshot.ConfigResults) ------------------------------
+
+    private static IpcConfigResult? ResultFor(FakeIpcServer ipc, string requestId) =>
+        LastSnapshot(ipc)?.ConfigResults?.LastOrDefault(r => r.RequestId == requestId);
+
+    [Fact]
+    public async Task ConfigResults_AreSentEvenEmpty_SoAGuiKnowsTheDaemonAnswers()
+    {
+        var ipc = new FakeIpcServer();
+        var service = NewService(FanRig(), new FakeConfigStore(), ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(new IpcFanAssignment("hwmon7/pwm1", "Neu", 30))));
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.Config?.Fans.Any(f => f.Name == "Neu") == true);
+
+        Assert.NotNull(LastSnapshot(ipc)!.ConfigResults); // a command without an id wants no answer - the list is still there
+        Assert.Empty(LastSnapshot(ipc)!.ConfigResults!);
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task AnImport_IsAnswered_InTheSnapshotThatCarriesTheNewConfig()
+    {
+        var ipc = new FakeIpcServer();
+        var answeredWith = new ConcurrentQueue<IpcConfig?>();
+        ipc.OnBroadcast = s =>
+        {
+            if (s.ConfigResults?.Any(r => r.RequestId == "r1") == true)
+                answeredWith.Enqueue(s.Config);
+        };
+        var service = NewService(FanRig(), new FakeConfigStore(), ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(new IpcFanAssignment("hwmon7/pwm1", "Neu", 30)),
+            RequestId: "r1"));
+
+        await WaitUntilAsync(() => ResultFor(ipc, "r1") is not null);
+        Assert.Equal(new IpcConfigResult("r1", "Applied", 0), ResultFor(ipc, "r1"));
+        Assert.True(answeredWith.TryPeek(out IpcConfig? first));
+        Assert.Equal("Neu", Assert.Single(first!.Fans).Name);
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task AnImport_TheSanitizerCorrected_IsAnswered_WithHowMany()
+    {
+        var ipc = new FakeIpcServer();
+        var service = NewService(FanRig(), new FakeConfigStore(), ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        // Two fans on one speed sensor: the first keeps it.
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(
+                new IpcFanAssignment("hwmon7/pwm1", "A", 30, RpmSource: "hwmon7/fan1"),
+                new IpcFanAssignment("hwmon7/pwm9", "B", 30, RpmSource: "hwmon7/fan1")),
+            RequestId: "r1"));
+
+        await WaitUntilAsync(() => ResultFor(ipc, "r1") is not null);
+        Assert.Equal(new IpcConfigResult("r1", "Corrected", 1), ResultFor(ipc, "r1"));
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task AnImport_PastTheLimits_IsAnsweredSo_AndChangesNothing()
+    {
+        var hw = FanRig();
+        var store = new FakeConfigStore();
+        var ipc = new FakeIpcServer();
+        var service = NewService(hw, store, ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+        store.ClearSaves();
+        int restoresBefore = hw.RestoreCount;
+
+        IpcFanAssignment[] tooMany = Enumerable.Range(0, ConfigLimits.MaxFans + 1)
+            .Select(i => new IpcFanAssignment($"hwmon9/pwm{i}", "F", 30)).ToArray();
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(tooMany), RequestId: "r1"));
+
+        await WaitUntilAsync(() => ResultFor(ipc, "r1") is not null);
+        Assert.Equal("OverLimits", ResultFor(ipc, "r1")!.Outcome);
+        Assert.Empty(store.Saves);
+        Assert.Equal(restoresBefore, hw.RestoreCount); // the fans stay as they were
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task AnImportOrReset_ThatCannotBeSaved_IsAnsweredFailed_AndLeavesTheFansAlone()
+    {
+        var hw = FanRig();
+        var store = new FakeConfigStore();
+        var ipc = new FakeIpcServer();
+        var service = NewService(hw, store, ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+        store.ThrowOnSave = true;
+        int restoresBefore = hw.RestoreCount;
+
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(new IpcFanAssignment("hwmon7/pwm1", "Neu", 30)),
+            RequestId: "r1"));
+        await WaitUntilAsync(() => ResultFor(ipc, "r1") is not null);
+        ipc.Emit(new IpcCommand(IpcCommand.ResetConfig, RequestId: "r2"));
+        await WaitUntilAsync(() => ResultFor(ipc, "r2") is not null);
+
+        Assert.Equal("Failed", ResultFor(ipc, "r1")!.Outcome);
+        Assert.Equal("Failed", ResultFor(ipc, "r2")!.Outcome);
+        Assert.Equal(restoresBefore, hw.RestoreCount); // released only once a change is on disk
+        Assert.DoesNotContain(LastSnapshot(ipc)!.Config!.Fans, f => f.Name == "Neu");
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task AReset_IsAnswered()
+    {
+        var ipc = new FakeIpcServer();
+        var service = NewService(FanRig(), new FakeConfigStore(), ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        ipc.Emit(new IpcCommand(IpcCommand.ResetConfig, RequestId: "r1"));
+
+        await WaitUntilAsync(() => ResultFor(ipc, "r1") is not null);
+        Assert.Equal("Applied", ResultFor(ipc, "r1")!.Outcome);
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task AnImport_ThatANewerOneReplacesBeforeItsTick_IsAnsweredSuperseded()
+    {
+        var ipc = new FakeIpcServer();
+        using var hold = new ManualResetEventSlim(true);
+        using var held = new ManualResetEventSlim(false);
+        ipc.OnBroadcast = _ =>
+        {
+            if (hold.IsSet)
+                return;
+            held.Set();
+            hold.Wait(TimeSpan.FromSeconds(5)); // the loop waits here: both imports land before its next tick
+        };
+        var service = NewService(FanRig(), new FakeConfigStore(), ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        hold.Reset();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(new IpcFanAssignment("hwmon7/pwm1", "Alt", 30)),
+            RequestId: "r1"));
+        ipc.Emit(new IpcCommand(IpcCommand.ReplaceConfig, Config: IpcWith(new IpcFanAssignment("hwmon7/pwm1", "Neu", 30)),
+            RequestId: "r2"));
+        hold.Set();
+
+        await WaitUntilAsync(() => ResultFor(ipc, "r2") is not null);
+        Assert.Equal("Superseded", ResultFor(ipc, "r1")!.Outcome);
+        Assert.Equal("Applied", ResultFor(ipc, "r2")!.Outcome);
+        Assert.Equal("Neu", Assert.Single(LastSnapshot(ipc)!.Config!.Fans).Name);
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task ARequestId_WithAControlCharacter_DropsTheCommand()
+    {
+        var ipc = new FakeIpcServer();
+        var service = NewService(FanRig(), new FakeConfigStore(), ipc);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        ipc.Emit(new IpcCommand(IpcCommand.ResetConfig, RequestId: "r1\nforged"));
+        ipc.Emit(new IpcCommand(IpcCommand.ResetConfig, RequestId: "r2"));
+
+        await WaitUntilAsync(() => ResultFor(ipc, "r2") is not null);
+        // Dropped before anything logs it: no answer, as for a command that never came.
+        Assert.DoesNotContain(LastSnapshot(ipc)!.ConfigResults!, r => r.RequestId.StartsWith("r1", StringComparison.Ordinal));
+        await service.StopAsync(cts.Token);
+    }
+
     [Fact]
     public async Task OnCommand_ResetConfig_MidCalibrationRamp_CancelsAndLeavesFanOnAuto()
     {
@@ -805,6 +1030,37 @@ public partial class ControlLoopServiceTests
         // Der manuelle Override greift im nächsten Tick → der Lüfter ist im Snapshot als manuell markiert
         // (im Dry-Run wird keine PWM auf die Hardware geschrieben, daher das Flag statt hw.Writes).
         await WaitUntilAsync(() => FanIsManual(ipc, "hwmon7/pwm1"));
+
+        await service.StopAsync(cts.Token);
+    }
+
+    [Fact]
+    public async Task ManuellerWert_JedenTickGeschrieben_LoggtInformationNurBeiÄnderung()
+    {
+        var hw = FanRig(canControl: true);
+        var ipc = new FakeIpcServer();
+        var log = new CapturingLogger<ControlLoopService>();
+        var service = NewService(hw, new FakeConfigStore(), ipc, log: log);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        int Infos(int pwm) => log.Snapshot().Count(e => e.Level == LogLevel.Information
+            && e.Message.Contains($"manual → pwm {pwm} ", StringComparison.Ordinal));
+        int Debugs(int pwm) => log.Snapshot().Count(e => e.Level == LogLevel.Debug
+            && e.Message.Contains($"manual → pwm {pwm} ", StringComparison.Ordinal));
+
+        ipc.Emit(new IpcCommand(IpcCommand.SetManualPwm, Target: "hwmon7/pwm1", Value: 128));
+        // Re-written every tick: one information record, the repeats at debug.
+        await WaitUntilAsync(() => Debugs(128) >= 3);
+        Assert.Equal(1, Infos(128));
+
+        ipc.Emit(new IpcCommand(IpcCommand.SetManualPwm, Target: "hwmon7/pwm1", Value: 200));
+        await WaitUntilAsync(() => Debugs(200) >= 1);
+        Assert.Equal(1, Infos(200));
+
+        // Back to the earlier value: a change again, so information again.
+        ipc.Emit(new IpcCommand(IpcCommand.SetManualPwm, Target: "hwmon7/pwm1", Value: 128));
+        await WaitUntilAsync(() => Infos(128) == 2);
 
         await service.StopAsync(cts.Token);
     }
@@ -1045,10 +1301,12 @@ public partial class ControlLoopServiceTests
         await WaitUntilAsync(() => ipc.Broadcasts.Any(b => b.Identify is { Running: true, FanId: "B" }));
 
         ipc.Emit(new IpcCommand(IpcCommand.StartCalibration, Target: "A")); // muss abgelehnt werden
-        int seen = ipc.Broadcasts.Count;
-        await WaitUntilAsync(() => ipc.Broadcasts.Count >= seen + 3);
+        await WaitUntilAsync(() => ipc.Broadcasts.Any(b => b.Calibration is { FailReasonName: nameof(CalibrationFailReason.Busy) }));
 
-        Assert.All(ipc.Broadcasts, b => Assert.Null(b.Calibration)); // nie gestartet
+        // Never started: the only calibration status is the refusal, and the identification keeps running.
+        Assert.All(ipc.Broadcasts.Where(b => b.Calibration is not null),
+            b => Assert.Equal(nameof(CalibrationFailReason.Busy), b.Calibration!.FailReasonName));
+        Assert.True(ipc.Broadcasts.Last().Identify is { Running: true });
 
         gate.SetResult();
         await service.StopAsync(cts.Token);
@@ -1347,8 +1605,8 @@ public partial class ControlLoopServiceTests
         await StartAndWaitReadyAsync(service, ipc, cts.Token);
         await WaitUntilAsync(() => ipc.Broadcasts.Count >= 1); // the first tick runs after the discovery dump
 
-        var lines = log.Snapshot().Where(e => e.Message.Contains("Geräte:", StringComparison.Ordinal)).ToList();
-        Assert.Equal("  Geräte: Nuvoton NCT6798D, amdgpu (pci:1002:1114:17aa:5129), thinkpad (kein Fingerabdruck)",
+        var lines = log.Snapshot().Where(e => e.Message.Contains("Devices:", StringComparison.Ordinal)).ToList();
+        Assert.Equal("  Devices: Nuvoton NCT6798D, amdgpu (pci:1002:1114:17aa:5129), thinkpad (no fingerprint)",
             Assert.Single(lines).Message);
 
         await service.StopAsync(cts.Token);

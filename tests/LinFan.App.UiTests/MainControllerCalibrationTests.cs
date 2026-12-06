@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using LinFan.App.Controllers;
 using LinFan.App.Controls;
 using LinFan.App.Services;
+using LinFan.App.Tests;
 using LinFan.App.Views;
 using LinFan.Ipc.Messages;
 using Xunit;
@@ -52,7 +53,7 @@ public class MainControllerCalibrationTests
     [AvaloniaFact]
     public void NoSpeedSensor_LocksCalibrate_InTheOverviewAndTheSettings()
     {
-        const string NoTach = "Gesperrt - dieser Lüfter hat keinen eigenen, erkannten Drehzahl-Sensor zum Messen. Zuerst einen Tacho koppeln.";
+        const string NoTach = "Gesperrt, weil dieser Lüfter keinen eigenen erkannten Drehzahl-Sensor zum Messen hat. Kopple zuerst einen Tacho.";
         MonitorSnapshot sample = UiTestHelpers.SampleSnapshot() with { DaemonVersion = "0.5.0+abc1234" };
         MonitorSnapshot ReadFrom(string? tachometer) =>
             sample with { Fans = sample.Fans.Select(f => f with { Tachometer = tachometer }).ToArray() };
@@ -79,7 +80,7 @@ public class MainControllerCalibrationTests
     {
         var fake = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { Calibration = Running("hwmon0/pwm1") });
         var ctrl = UiTestHelpers.NewController(fake, pollInterval: TimeSpan.FromMilliseconds(10));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         try
         {
@@ -90,6 +91,52 @@ public class MainControllerCalibrationTests
             Assert.Equal("Kalibriere CPU Fan", card.Headline); // Anzeigename aus der Config, nicht die Hardware-Id
             Assert.True(card.ShowProgress);
             Assert.InRange(card.Progress, 49, 51); // 128/255 ≈ 50 %
+        }
+        finally { ctrl.Dispose(); }
+    }
+    /// <summary>
+    /// A success's toast hides itself after a few seconds by sending <c>cancelCalibration</c>, which clears the
+    /// daemon's status. A calibration started before then must not be ended by it: until the next snapshot reports the
+    /// new run, the controller still holds the old success (seen live: a restart 1.4 s before the hide was cancelled).
+    /// </summary>
+    [AvaloniaFact]
+    public void ACalibrationStartedBeforeTheSuccessHides_IsNotCancelledByTheHide()
+    {
+        var done = new CalibrationStatus("hwmon0/pwm1", CalibrationPhase.Done, 0, 0, Running: false, Done: true,
+            StartPwm: 96, FailReason: null);
+        var fake = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { Calibration = done });
+        var clock = new ManualClock();
+        var ctrl = UiTestHelpers.NewController(fake, fake, pollInterval: TimeSpan.FromMilliseconds(10), clock: clock);
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Calibration is { Done: true } && ctrl.Fans.Count > 0);
+            FanRow fan = ctrl.Fans.Single(f => f.FanId == "hwmon0/pwm1");
+            Assert.True(fan.CanCalibrate);
+
+            fan.CalibrateCommand.Execute(null);
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(new[] { "hwmon0/pwm1" }, fake.CalibrateCalls);
+            Assert.Equal(0, fake.CancelCalls);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>Without a new start the success still hides itself - through the daemon, which clears its status.</summary>
+    [AvaloniaFact]
+    public void ASuccess_HidesItself_ByClearingTheDaemonsStatus()
+    {
+        var done = new CalibrationStatus("hwmon0/pwm1", CalibrationPhase.Done, 0, 0, Running: false, Done: true,
+            StartPwm: 96, FailReason: null);
+        var fake = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { Calibration = done });
+        var clock = new ManualClock();
+        var ctrl = UiTestHelpers.NewController(fake, fake, pollInterval: TimeSpan.FromMilliseconds(10), clock: clock);
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Calibration is { Done: true });
+            clock.Advance(TimeSpan.FromSeconds(10));
+            UiTestHelpers.PumpUntil(() => fake.CancelCalls == 1);
         }
         finally { ctrl.Dispose(); }
     }

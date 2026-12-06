@@ -2,6 +2,7 @@
 
 using System.Collections.ObjectModel;
 using LinFan.App.Controllers;
+using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
 using LinFan.Ipc.Messages;
@@ -232,7 +233,7 @@ public sealed class FanAssignRowTests
 
         Assert.True(row.IsCalibrated);
         Assert.Contains("50 %", row.CalibrationBadgeHint); // 128/255 ≈ 50 %
-        Assert.Contains("kalibriert", row.CalibrationBadgeHint);
+        Assert.Contains("Kalibriert", row.CalibrationBadgeHint);
     }
 
     [Fact]
@@ -257,6 +258,19 @@ public sealed class FanAssignRowTests
 
         Assert.True(row.IsCalibrated);
         Assert.Contains("20 %", row.CalibrationBadgeHint); // 51/255 ≈ 20 %
+    }
+
+    [Fact]
+    public void ApplyCalibration_DoneIrregular_IsCalibrated_ButAWarning()
+    {
+        FanAssignRow row = CalibRow(canControl: true, new List<string>());
+
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
+            Running: false, Done: true, StartPwm: 64, FailReason: null, Irregular: true));
+
+        Assert.True(row.IsCalibrated);
+        Assert.Equal(StatusTone.Warn, row.CalibrationResultTone);
+        Assert.Contains("Sensor und Anschluss prüfen", row.CalibrationProgress);
     }
 
     [Fact]
@@ -312,6 +326,19 @@ public sealed class FanAssignRowTests
     }
 
     [Fact]
+    public void ApplyCalibration_SearchingTheStart_NamesTheSearch_ProgressStaysOnTheStep()
+    {
+        FanAssignRow row = CalibRow(canControl: true, new List<string>());
+
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 96, 429,
+            Running: true, Done: false, StartPwm: null, FailReason: null, SearchingStart: true));
+
+        Assert.True(row.IsCalibrating);
+        Assert.Equal("Suche den Anlaufpunkt …", row.CalibrationProgress);
+        Assert.InRange(row.CalibrationFanProgress, 37, 38);
+    }
+
+    [Fact]
     public void ApplyCalibration_Done_ShowsStartPwm_AndStopsRunning()
     {
         FanAssignRow row = CalibRow(canControl: true, new List<string>());
@@ -320,7 +347,7 @@ public sealed class FanAssignRowTests
             Running: false, Done: true, StartPwm: 96, FailReason: null));
 
         Assert.False(row.IsCalibrating);
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
     }
 
     [Fact]
@@ -369,7 +396,7 @@ public sealed class FanAssignRowTests
 
         row.ApplyCalibration(DoneStatus());
         Assert.False(row.IsCalibrating);
-        Assert.Contains("96", row.CalibrationProgress); // sofort sichtbar (gehalten)
+        Assert.Contains("38 %", row.CalibrationProgress); // sofort sichtbar (gehalten)
 
         await WaitUntil(() => row.CalibrationProgress == "");
         Assert.Equal("", row.CalibrationProgress); // nach Ablauf der Haltedauer geleert
@@ -394,13 +421,13 @@ public sealed class FanAssignRowTests
         FanAssignRow row = LatchRow(TimeSpan.FromMilliseconds(150));
 
         row.ApplyCalibration(DoneStatus());
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
 
         // Zwischendurch Snapshots ohne Kalibrierung für diesen Lüfter - die finale Meldung bleibt.
         row.ApplyCalibration(null);
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
         row.ApplyCalibration(Running("other/pwm2"));
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
         Assert.False(row.IsCalibrating);
 
         await WaitUntil(() => row.CalibrationProgress == "");
@@ -413,7 +440,7 @@ public sealed class FanAssignRowTests
         FanAssignRow row = LatchRow(TimeSpan.FromMilliseconds(500));
 
         row.ApplyCalibration(DoneStatus());
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
 
         // Neuer laufender Lauf für DENSELBEN Lüfter bricht das Halten ab → Live-Fortschritt.
         row.ApplyCalibration(Running());
@@ -525,13 +552,13 @@ public sealed class FanAssignRowTests
 
         row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
             Running: false, Done: true, StartPwm: 96, FailReason: null));
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
 
         row.ApplyIdentify(new IdentifyStatus("hwmon7/pwm1", Running: true, FailReason: null));
         Assert.True(row.IsIdentifying);
         Assert.Contains("100 %", row.IdentifyProgress);
         // Das gehaltene Kalibrier-Ergebnis bleibt unangetastet.
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
     }
 
     [Fact]
@@ -568,6 +595,21 @@ public sealed class FanAssignRowTests
     }
 
     [Fact]
+    public void ApplyCalibration_Running_APumpsProgressRunsForward_AsItsRampWalksDown()
+    {
+        FanAssignRow row = CalibRow(canControl: true, new List<string>());
+        row.IsPump = true;
+
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 255, 3000,
+            Running: true, Done: false, StartPwm: null, FailReason: null, Pump: true));
+        Assert.Equal(0, row.CalibrationFanProgress);
+
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 166, 2200,
+            Running: true, Done: false, StartPwm: null, FailReason: null, Pump: true));
+        Assert.InRange(row.CalibrationFanProgress, 49, 51); // halfway from 255 down to the pump floor
+    }
+
+    [Fact]
     public void ApplyCalibration_Done_FanProgressFull_NotFailed()
     {
         FanAssignRow row = CalibRow(canControl: true, new List<string>());
@@ -592,6 +634,23 @@ public sealed class FanAssignRowTests
         row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 64, 900,
             Running: true, Done: false, StartPwm: null, FailReason: null));
         Assert.False(row.CalibrationFailed);
+    }
+
+    [Fact]
+    public void NeverTurned_AsksToCheckAPumpNow_AndAFanForItsSensor()
+    {
+        var neverTurned = new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Failed, 0, 0,
+            Running: false, Done: false, StartPwm: null, FailReason: CalibrationFailReason.NeverTurned);
+
+        FanAssignRow fan = CalibRow(canControl: true, new List<string>());
+        fan.ApplyCalibration(neverTurned);
+        Assert.Contains(Localizer.Instance["Ipc.Fail.NeverTurned"], fan.CalibrationProgress);
+
+        // The service's marking counts: it ran a pump's calibration, even with the draft's marking dropped unsaved.
+        FanAssignRow pump = CalibRow(canControl: true, new List<string>());
+        pump.ApplyCalibration(neverTurned with { Pump = true });
+        Assert.Contains(Localizer.Instance["Ipc.Fail.PumpNeverTurned"], pump.CalibrationProgress);
+        Assert.True(pump.CalibrationFailed);
     }
 
     [Fact]
@@ -676,7 +735,7 @@ public sealed class FanAssignRowTests
         row.ApplyTachMapping(TachRunning());
 
         Assert.True(row.IsTachMapping);
-        Assert.Contains("Koppeln", row.TachMappingProgress);
+        Assert.Contains("Drehzahl-Sensor", row.TachMappingProgress);
     }
 
     [Fact]
@@ -768,13 +827,13 @@ public sealed class FanAssignRowTests
 
         row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
             Running: false, Done: true, StartPwm: 96, FailReason: null));
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
 
         row.ApplyTachMapping(new TachMappingStatus("hwmon7/pwm1", TachMappingPhase.Matched, Running: false,
             MatchedTachId: "hwmon7/fan1"));
         Assert.Contains("zugeordnet", row.TachMappingProgress);
         // Das gehaltene Kalibrier-Ergebnis bleibt unangetastet.
-        Assert.Contains("96", row.CalibrationProgress);
+        Assert.Contains("38 %", row.CalibrationProgress);
     }
 
     [Fact]
@@ -873,6 +932,46 @@ public sealed class FanAssignRowTests
         Assert.Single(sets);
 
         row.ApplyRpmSource(null); // Snapshot noch mit altem (null) Wert → Auswahl nicht zurücksetzen
+        Assert.Same(tachs[1], row.SelectedTach);
+    }
+
+    /// <summary>
+    /// A pick the daemon does not take (a race: another fan took the sensor; or the send failed) would stay selected
+    /// for good - the daemon's value does not change. After a few new ticks the selection goes back to it, sending nothing.
+    /// </summary>
+    [Fact]
+    public void ARefusedTachPick_GoesBackToTheDaemonsValue_AfterAFewNewTicks()
+    {
+        var sets = new List<(string, string?)>();
+        ObservableCollection<TachSensorOption> tachs = TachOptions();
+        FanAssignRow row = TachRow(canControl: true, sets: sets, tachs: tachs, rpmSource: "hwmon7/fan2");
+        row.ApplyRpmSource("hwmon7/fan2");
+
+        row.SelectedTach = tachs[1];
+        for (int i = 0; i < 4; i++)
+            row.ApplyRpmSource("hwmon7/fan2", fresh: true);
+        row.ApplyRpmSource("hwmon7/fan2", fresh: false); // the last snapshot again counts nothing
+        Assert.Same(tachs[1], row.SelectedTach);
+
+        row.ApplyRpmSource("hwmon7/fan2", fresh: true);
+        Assert.Same(tachs[2], row.SelectedTach);
+        Assert.Equal("Fan 2", row.TachName);
+        Assert.Single(sets); // only the pick went out
+    }
+
+    [Fact]
+    public void ATachPick_TheDaemonTakes_StaysPut()
+    {
+        ObservableCollection<TachSensorOption> tachs = TachOptions();
+        FanAssignRow row = TachRow(canControl: true, sets: new(), tachs: tachs, rpmSource: "hwmon7/fan2");
+        row.ApplyRpmSource("hwmon7/fan2");
+
+        row.SelectedTach = tachs[1];
+        row.ApplyRpmSource("hwmon7/fan2", fresh: true);
+        row.ApplyRpmSource("hwmon7/fan1", fresh: true); // taken
+        for (int i = 0; i < 10; i++)
+            row.ApplyRpmSource("hwmon7/fan1", fresh: true);
+
         Assert.Same(tachs[1], row.SelectedTach);
     }
 

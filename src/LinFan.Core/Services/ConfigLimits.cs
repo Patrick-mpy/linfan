@@ -25,8 +25,8 @@ public static class ConfigLimits
     public const int MaxTextLength = 256;
 
     /// <summary>
-    /// A calibration ramp at its default step takes 8 samples - the run-out phase before it adds none. Every snapshot with
-    /// the config carries them.
+    /// A calibration at its default step takes 9 ramp samples (the quiet PWM or 0, 32 … 224, 255) and up to 3 probes of
+    /// the start search - the run-outs and the quiet probes add none. Every snapshot with the config carries them.
     /// </summary>
     public const int MaxCalibrationSamples = 64;
 
@@ -41,48 +41,48 @@ public static class ConfigLimits
         ArgumentNullException.ThrowIfNull(config);
 
         if (config.Fans.Count > MaxFans)
-            return $"{config.Fans.Count} Lüfter (max. {MaxFans})";
+            return $"{config.Fans.Count} fans (max. {MaxFans})";
         if (config.Sensors.Count > MaxSensors)
-            return $"{config.Sensors.Count} Sensoren (max. {MaxSensors})";
+            return $"{config.Sensors.Count} sensors (max. {MaxSensors})";
         // A hand-edited "sensorGroups": null reads as no groups (see ConfigSanitizer) - a display-only list must not
         // cost a file its curves.
         IReadOnlyList<string> sensorGroups = config.SensorGroups ?? [];
         if (sensorGroups.Count > MaxSensorGroups)
-            return $"{sensorGroups.Count} Sensorgruppen (max. {MaxSensorGroups})";
+            return $"{sensorGroups.Count} sensor groups (max. {MaxSensorGroups})";
         if (config.Profiles.Count > MaxProfiles)
-            return $"{config.Profiles.Count} Profile (max. {MaxProfiles})";
+            return $"{config.Profiles.Count} profiles (max. {MaxProfiles})";
         if (!TextOk(config.ActiveProfileId))
-            return "Text zu lang";
+            return "text too long";
 
         foreach (FanConfig f in config.Fans)
         {
             if (!TextOk(f.FanId) || !TextOk(f.Name) || !TextOk(f.AssignedCurveId) || !TextOk(f.RpmSource)
                 || !TextOk(f.Calibration?.Tachometer))
-                return "Text zu lang";
+                return "text too long";
             // A hand-edited "samples": null gets here before the sanitizer.
             int samples = f.Calibration?.Samples?.Count ?? 0;
             if (samples > MaxCalibrationSamples)
-                return $"{samples} Kalibrier-Messpunkte eines Lüfters (max. {MaxCalibrationSamples})";
+                return $"{samples} calibration samples of one fan (max. {MaxCalibrationSamples})";
         }
         foreach (SensorConfig s in config.Sensors)
             if (!TextOk(s.SensorId) || !TextOk(s.Name) || !TextOk(s.Group))
-                return "Text zu lang";
+                return "text too long";
         if (!sensorGroups.All(TextOk))
-            return "Text zu lang";
+            return "text too long";
 
         int totalCurves = 0, totalPoints = 0;
         string? Add(IReadOnlyList<CurveConfig> curves)
         {
             if (curves.Count > MaxCurvesPerSet)
-                return $"{curves.Count} Kurven in einem Set (max. {MaxCurvesPerSet})";
+                return $"{curves.Count} curves in one set (max. {MaxCurvesPerSet})";
             foreach (CurveConfig c in curves)
             {
                 if (c.Points.Count > MaxPointsPerCurve)
-                    return $"{c.Points.Count} Stützpunkte in einer Kurve (max. {MaxPointsPerCurve})";
+                    return $"{c.Points.Count} points in one curve (max. {MaxPointsPerCurve})";
                 if (c.SourceSensorIds.Count > MaxSourcesPerCurve)
-                    return $"{c.SourceSensorIds.Count} Quell-Sensoren in einer Kurve (max. {MaxSourcesPerCurve})";
+                    return $"{c.SourceSensorIds.Count} source sensors in one curve (max. {MaxSourcesPerCurve})";
                 if (!TextOk(c.Id) || !TextOk(c.Name) || !TextOk(c.SourceSensorId) || !c.SourceSensorIds.All(TextOk))
-                    return "Text zu lang";
+                    return "text too long";
                 totalPoints += c.Points.Count;
             }
             totalCurves += curves.Count;
@@ -94,20 +94,20 @@ public static class ConfigLimits
         foreach (Profile p in config.Profiles)
         {
             if (!TextOk(p.Id) || !TextOk(p.Name))
-                return "Text zu lang";
+                return "text too long";
             if (p.Assignments.Count > MaxFans)
-                return $"{p.Assignments.Count} Zuordnungen in einem Profil (max. {MaxFans})";
+                return $"{p.Assignments.Count} assignments in one profile (max. {MaxFans})";
             foreach (ProfileAssignment a in p.Assignments)
                 if (!TextOk(a.FanId) || !TextOk(a.CurveId))
-                    return "Text zu lang";
+                    return "text too long";
             if (Add(p.Curves.Count == 0 ? config.Curves : p.Curves) is { } profileViolation)
                 return profileViolation;
         }
 
         if (totalCurves > MaxTotalCurves)
-            return $"{totalCurves} Kurven insgesamt (max. {MaxTotalCurves})";
+            return $"{totalCurves} curves in total (max. {MaxTotalCurves})";
         if (totalPoints > MaxTotalPoints)
-            return $"{totalPoints} Stützpunkte insgesamt (max. {MaxTotalPoints})";
+            return $"{totalPoints} points in total (max. {MaxTotalPoints})";
         return null;
     }
 

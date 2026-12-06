@@ -15,26 +15,17 @@
             <StackPanel Grid.Column="0" Spacing="2">
                 <TextBlock Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" />
-                <TextBlock Text="{l:Tr FanLocationDialog.Hint}" Foreground="{DynamicResource TextFaint}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Classes="hint" Text="{l:Tr FanLocationDialog.Hint}" />
             </StackPanel>
             <!-- The case type: picked with the position, so cancelling takes both back. -->
-            <Button Grid.Column="1" Classes="chip" Name="CaseTypeChip" VerticalAlignment="Top"
-                    ToolTip.Tip="{l:Tr CaseType.ChipTooltip}" AutomationProperties.Name="{Binding CaseTypeChipName}">
-                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
-                    <TextBlock Text="{l:Tr CaseType.Chip}" FontSize="12" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding CaseTypeLabel}" FontSize="12" VerticalAlignment="Center" />
-                    <PathIcon Data="{StaticResource IconChevronDown}" Width="10" Height="10"
-                              Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
-                </StackPanel>
-                <Button.Flyout>
-                    <MenuFlyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="choiceMenu"
-                                ItemsSource="{Binding CaseTypeMenu}" ItemContainerTheme="{StaticResource DetailMenuItem}" />
-                </Button.Flyout>
-            </Button>
+            <ctrl:ChoiceChip Grid.Column="1" Name="CaseTypeChip" VerticalAlignment="Top"
+                             Label="{l:Tr CaseType.Chip}" Value="{Binding CaseTypeLabel}"
+                             Items="{Binding CaseTypeMenu}" ItemTheme="{StaticResource DetailMenuItem}" Placement="BottomEdgeAlignedRight"
+                             ToolTip.Tip="{l:Tr CaseType.ChipTooltip}" AutomationProperties.Name="{Binding CaseTypeChipName}" />
         </Grid>
 
         <!-- The case: the zones are the choice (arrow keys walk them); the other fans are shown for orientation. -->
-        <ctrl:CaseSchemaView IsPicker="True" CaseHeight="330" CaseType="{Binding CaseType}" Caption="{Binding CaseCaption}"
+        <ctrl:CaseSchemaView IsPicker="True" CaseHeight="380" CaseType="{Binding CaseType}" Caption="{Binding CaseCaption}"
                              Zones="{Binding Zones}" Tray="{Binding Tray}" WasHereText="{l:Tr FanLocationDialog.WasHere}"
                              AutomationProperties.Name="{l:Tr FanLocationDialog.ZonesName}" />
 
@@ -42,22 +33,13 @@
         <WrapPanel ItemSpacing="20" LineSpacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="{l:Tr FanLocationDialog.Position}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
-                <Button Classes="chip" Name="PositionChip" ToolTip.Tip="{l:Tr FanLocationDialog.PositionTooltip}"
-                        AutomationProperties.Name="{l:Tr FanLocationDialog.Position}">
-                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
-                        <TextBlock Text="{Binding SelectedLabel}" FontSize="12" VerticalAlignment="Center" />
-                        <PathIcon Data="{StaticResource IconChevronDown}" Width="10" Height="10"
-                                  Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <Button.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="choiceMenu"
-                                    ItemsSource="{Binding PositionMenu}" ItemContainerTheme="{StaticResource DetailMenuItem}" />
-                    </Button.Flyout>
-                </Button>
+                <ctrl:ChoiceChip Name="PositionChip" Value="{Binding SelectedLabel}"
+                                 Items="{Binding PositionMenu}" ItemTheme="{StaticResource DetailMenuItem}"
+                                 ToolTip.Tip="{l:Tr FanLocationDialog.PositionTooltip}" AutomationProperties.Name="{l:Tr FanLocationDialog.Position}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanFlip}">
                 <TextBlock Text="{l:Tr FanLocationDialog.Direction}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
-                <ListBox Name="DirectionSwitch" Classes="seg" SelectionMode="Single,AlwaysSelected" AutoScrollToSelectedItem="False"
+                <ListBox Name="DirectionSwitch" Classes="seg" ctrl:AlwaysSelected.IsEnabled="True" AutoScrollToSelectedItem="False"
                          SelectedIndex="{Binding DirectionIndex}" AutomationProperties.Name="{l:Tr FanLocationDialog.Direction}">
                     <ListBoxItem Content="{l:Tr FanLocation.Intake}" />
                     <ListBoxItem Content="{l:Tr FanLocation.Exhaust}" />
@@ -69,10 +51,7 @@
         <Border Classes="block" IsVisible="{Binding ShowNudge}">
             <StackPanel Spacing="{StaticResource SpacingSm}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Classes="blockTitle" Text="{l:Tr FanLocationDialog.NudgeTitle}" />
-                        <TextBlock Classes="blockSub" Text="{l:Tr FanLocationDialog.NudgeSub}" />
-                    </StackPanel>
+                    <ctrl:BlockHeader Grid.Column="0" Title="{l:Tr FanLocationDialog.NudgeTitle}" Sub="{l:Tr FanLocationDialog.NudgeSub}" />
                     <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center" ToolTip.Tip="{l:Tr FanLocationDialog.LiveTooltip}">
                         <TextBlock Text="{Binding Manual.LiveRpm}" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" />
                         <ProgressBar Classes="pwmBar" Width="90" Minimum="0" Maximum="100" Value="{Binding Manual.ShownPercent}" />
@@ -90,7 +69,7 @@
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SpacingSm}" IsVisible="{Binding Manual.IsActive}">
                     <TextBlock Grid.Column="0" Text="{l:Tr FanLocationDialog.Pwm}" Foreground="{DynamicResource TextMuted}"
                                VerticalAlignment="Center" Width="34" />
-                    <Slider Grid.Column="1" Value="{Binding Manual.Percent}" Minimum="0" Maximum="100"
+                    <Slider Grid.Column="1" Value="{Binding Manual.Percent}" Minimum="{Binding ManualMinimum}" Maximum="100"
                             TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
                             AutomationProperties.Name="{l:Tr FanLocationDialog.NudgePower}" />
                     <TextBlock Grid.Column="2" Text="{Binding Manual.ShownPercentText}" Foreground="{DynamicResource TextSecondary}"

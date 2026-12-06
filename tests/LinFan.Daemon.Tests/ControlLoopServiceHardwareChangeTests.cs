@@ -132,8 +132,8 @@ public partial class ControlLoopServiceTests
 
         Assert.Null(store.SetAsideConfig);
         Assert.Empty(store.Saves);
-        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("Geräte der Einträge nicht erfassbar", StringComparison.Ordinal));
-        Assert.DoesNotContain(log.Snapshot(), e => e.Message.Contains("unbrauchbar", StringComparison.Ordinal));
+        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("Devices of the entries not determinable", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Snapshot(), e => e.Message.Contains("unusable", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -189,8 +189,8 @@ public partial class ControlLoopServiceTests
                 Assert.Equal(["nvme/temp1"], missing.SensorIds);
             });
         // Each change is logged once, not every tick.
-        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Gerät ersetzt: amdgpu", StringComparison.Ordinal));
-        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Gerät nicht gefunden: nvme", StringComparison.Ordinal));
+        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Device replaced: amdgpu", StringComparison.Ordinal));
+        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Device not found: nvme", StringComparison.Ordinal));
 
         await service.StopAsync(cts.Token);
     }
@@ -214,8 +214,8 @@ public partial class ControlLoopServiceTests
 
         Assert.All(ipc.Broadcasts, b => Assert.Null(b.HardwareChanges));
         Assert.Equal("Server", LastSnapshot(ipc)!.Config!.CaseType);
-        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Hardware-Änderungen nicht bestimmbar", StringComparison.Ordinal));
-        Assert.DoesNotContain(log.Snapshot(), e => e.Message.StartsWith("Snapshot-Broadcast fehlgeschlagen", StringComparison.Ordinal));
+        Assert.Single(log.Snapshot(), e => e.Message.StartsWith("Hardware changes not determinable", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Snapshot(), e => e.Message.StartsWith("Snapshot broadcast failed", StringComparison.Ordinal));
 
         await service.StopAsync(cts.Token);
     }
@@ -359,7 +359,7 @@ public partial class ControlLoopServiceTests
 
         Volatile.Write(ref detected[0], []);
         ipc.Emit(new IpcCommand(IpcCommand.ForgetHardware, Target: "missing-k"));
-        await WaitUntilAsync(() => log.Snapshot().Any(e => e.Message.Contains("besteht nicht mehr", StringComparison.Ordinal)));
+        await WaitUntilAsync(() => log.Snapshot().Any(e => e.Message.Contains("no longer exists", StringComparison.Ordinal)));
         await TwoMoreTicksAsync(ipc);
 
         Assert.Empty(store.Saves);
@@ -556,7 +556,7 @@ public partial class ControlLoopServiceTests
             await WaitUntilAsync(() =>
             {
                 ipc.Emit(new IpcCommand(IpcCommand.ForgetHardware, Target: change.Key));
-                return log.Snapshot().Any(e => e.Message.Contains("Kalibrierung wird gespeichert", StringComparison.Ordinal));
+                return log.Snapshot().Any(e => e.Message.Contains("calibration being saved", StringComparison.Ordinal));
             }, timeoutMs: 5000);
         }
         finally

@@ -1,0 +1,9 @@
+# Source-derived (drivers/hwmon/cros_ec_hwmon.c, master 2026-11-22): pwmN/pwmN_enable 0644 where the EC supports fan
+# control; enable reads 2 (EC auto) or 1 (manual), writing 0 is refused. Fans and temperatures 0444.
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=cros_ec
+644 pwm1=60
+644 pwm1_enable=2
+444 fan1_input=3100
+444 temp1_input=41000
+444 temp1_label=TCPU

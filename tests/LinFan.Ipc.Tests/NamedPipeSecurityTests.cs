@@ -63,6 +63,43 @@ public class NamedPipeSecurityTests
         var ex = Assert.Throws<IpcEndpointInUseException>(() => transport.Listen(name));
         await serve;
         Assert.True(ex.Serving);
+        Assert.Equal(Environment.ProcessId, ex.HolderProcessId); // the Windows service waits on that process
+    }
+
+    [Fact]
+    public async Task ProbeEndpointHolder_NamesTheServingDaemonsProcess_ToWaitOn()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        string name = PipeName();
+        using var other = new NamedPipeServerStream(
+            name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance);
+        Task serve = Task.Run(async () =>
+        {
+            await other.WaitForConnectionAsync();
+            await other.WriteAsync(new byte[] { (byte)'{' });
+            await other.FlushAsync();
+        });
+
+        using EndpointHolder? holder = IpcTransportFactory.ProbeEndpointHolder(name, CancellationToken.None);
+        await serve;
+
+        Assert.NotNull(holder);
+        Assert.True(holder.Serving);
+        Assert.True(holder.HasProcess);
+        Assert.Equal(Environment.ProcessId, holder.ProcessId);
+        Assert.False(holder.HasExited);
+    }
+
+    [Fact]
+    public void ProbeEndpointHolder_OnAFreeName_FindsNobody()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        Assert.Null(IpcTransportFactory.ProbeEndpointHolder(PipeName(), CancellationToken.None));
     }
 
     [Fact]
@@ -166,6 +203,75 @@ public class NamedPipeSecurityTests
         Task<Stream> accept = transport.AcceptAsync(cts.Token);
         await using Stream client = await new NamedPipeClientTransport().ConnectAsync(name, cts.Token);
         await using Stream server = await accept;
+    }
+
+    [Fact]
+    public async Task Accept_NeverJoinsAnotherDaemonsPipe_EvenWithATrustedOwner()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        // Another daemon of this account (a trusted owner, like one started by hand as administrator) holds the name,
+        // its only instance busy: the probe times out and Listen returns without an instance of ours. Joining that
+        // pipe would hand the next GUI - and its commands - to the other daemon.
+        string name = PipeName();
+        using var other = new NamedPipeServerStream(
+            name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance);
+        using var cts = new CancellationTokenSource(Timeout);
+        Task busy = other.WaitForConnectionAsync(cts.Token);
+        await using Stream occupant = await new NamedPipeClientTransport().ConnectAsync(name, cts.Token);
+        await busy;
+        using var transport = new NamedPipeServerTransport(
+            NamedPipeServerTransport.DefaultAllowedGroup, retryFor: TimeSpan.Zero);
+        transport.Listen(name);
+
+        using var accepting = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => transport.AcceptAsync(accepting.Token));
+    }
+
+    [Fact]
+    public void Join_AfterHoldingTheName_NeverJoinsAPipeWhereAnotherDaemonListens()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        // The name lapsed (the last connection of ours closed with no follow-up) and another daemon with a trusted
+        // owner took it: its listening instance answers, so the pipe is not ours to join.
+        using var transport = new NamedPipeServerTransport(
+            NamedPipeServerTransport.DefaultAllowedGroup, retryFor: TimeSpan.Zero);
+        transport.Listen(PipeName()); // held a name once
+        string name = PipeName();
+        using var other = new NamedPipeServerStream(
+            name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance);
+
+        var refused = Assert.Throws<UnauthorizedAccessException>(() => transport.CreateWithoutFollowUp(name));
+        Assert.Contains("Another process holds", refused.Message);
+    }
+
+    [Fact]
+    public async Task Join_AfterHoldingTheName_JoinsWhenNoListenerAnswers()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        // Only busy instances on the name: what this transport leaves while its follow-up is missing and connections of
+        // its own are still open - joining keeps the GUI reachable.
+        using var transport = new NamedPipeServerTransport(
+            NamedPipeServerTransport.DefaultAllowedGroup, retryFor: TimeSpan.Zero);
+        transport.Listen(PipeName());
+        string name = PipeName();
+        using var busy = new NamedPipeServerStream(
+            name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance);
+        using var cts = new CancellationTokenSource(Timeout);
+        Task accepted = busy.WaitForConnectionAsync(cts.Token);
+        await using Stream client = await new NamedPipeClientTransport().ConnectAsync(name, cts.Token);
+        await accepted;
+
+        using NamedPipeServerStream joined = transport.CreateWithoutFollowUp(name);
+        Assert.False(joined.IsConnected);
     }
 
     [Fact]

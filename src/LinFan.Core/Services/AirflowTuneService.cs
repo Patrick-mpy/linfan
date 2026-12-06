@@ -12,9 +12,10 @@ namespace LinFan.Core.Services;
 /// einen Vorschlag je Profil, zeigt ihn an und schreibt ihn bei „Übernehmen" über den normalen Speicherpfad zurück.
 /// </summary>
 /// <remarks>
-/// <para><b>Ausgeblendete Kanäle bleiben außen vor.</b> Lüfter/Sensoren mit <c>Hidden</c> sind für den
-/// Nutzer „nicht vorhanden" (typisch: ein totes PWM-/Temp-Interface ohne Werte) - sie bekommen keinen
-/// Vorschlag, zählen nicht in die Druckbilanz und taugen nicht als Kurvenquelle.</para>
+/// <para><b>Hidden channels get no proposal.</b> A fan with <c>Hidden</c> is one LinFan does not control: it gets no
+/// role curve and no suggestion. If it is controllable the firmware still runs it, so it counts in the pressure balance
+/// and the layout notices when the caller names it controllable; a hidden read-only fan (typically a dead PWM
+/// interface) stays out entirely. Hidden sensors are no curve source.</para>
 /// <para><b>Sensor-Zuordnung ist eine Namens-/Gruppen-Heuristik.</b> <see cref="SensorConfig"/> trägt
 /// keine Art (CPU/GPU/Temp): diese Information stammt aus der Hardware-Discovery, nicht aus der
 /// persistierten Config. Source sensors are therefore guessed from keywords, name before group: a sensor's
@@ -22,13 +23,16 @@ namespace LinFan.Core.Services;
 /// If nothing matches, the proposal falls back to the first available sensor and adds a hint. Komponenten-Kurven
 /// (CPU/GPU) nehmen <i>alle</i> Treffer ihrer Komponente und mitteln sie (<see cref="SensorAggregation.Avg"/>):
 /// Offset-Sensoren wie AMDs Tctl oder ein GPU-Hot-Spot liegen konstant deutlich über den übrigen Werten,
-/// mit Max würde die Kurve nur diesen Offset abbilden.</para>
+/// mit Max würde die Kurve nur diesen Offset abbilden. The user can choose <see cref="AirflowAggregation.Maximum"/> instead:
+/// every role curve then follows its hottest sensor (<see cref="AggregationFor"/>).</para>
 /// <para>Die Druckbilanz ist bewusst grob: ohne echte CFM-Werte dient die kalibrierte Max-RPM als Proxy,
 /// und ohne Kalibrierung wird nur nach Anzahl gezählt.</para>
 /// <para>The case type (<see cref="AppConfig.CaseType"/>) decides which case positions exist (<see cref="IsInCase"/>).
 /// A fan at a position the type lacks keeps its role curve but stays out of the balance (a hint asks for a position);
 /// an open bench and a laptop have no balance at all. Each fan counts by its own direction, so intake and exhaust may
 /// share a side.</para>
+/// <para><b>An output marked <see cref="FanLocation.NotConnected"/> is no fan:</b> it has no part in the analysis at all - no
+/// balance, no notice, no suggestion, no proposed change (<see cref="IsNotConnected"/>).</para>
 /// <para>Jede <see cref="FanLocation"/> ist in <c>Spec(...)</c> <b>an einer Stelle</b> auf Richtung und
 /// Rolle abgebildet; die Kurvenvorlage hängt an der <see cref="AirflowRole"/> (compiler-geprüfter
 /// <c>switch</c>). Neue Positionen brauchen daher nur einen Eintrag, nicht fünf verstreute Zweige.</para>
@@ -66,17 +70,41 @@ public static class AirflowTuneService
     public static CaseSide? SideOf(FanLocation location) => Spec(location).Side;
 
     /// <summary>
+    /// The output is marked as having nothing plugged in (<see cref="FanLocation.NotConnected"/>): it has no part in the
+    /// airflow - neither here nor in the views built on it.
+    /// </summary>
+    public static bool IsNotConnected(FanLocation location) => location == FanLocation.NotConnected;
+
+    /// <summary>
+    /// Whether the silent stop (<see cref="FanConfig.StopAtZero"/>) is the suggested setting for <paramref name="fan"/> -
+    /// the assistant's preset and the airflow proposal's: a case fan (an intake or exhaust at a case edge the type has) in
+    /// a desktop case, which could stop now (<see cref="SilentStop.IsEligible"/> with the switch on). Everything else is
+    /// off: coolers, radiators and GPUs (they react to load at once), pumps, the board, the PSU, „Sonstige", no position,
+    /// not connected, a laptop or a server (their airflow is planned around fans that keep turning), an open bench (no
+    /// case positions) - in doubt off. Only a suggestion: the user's switch decides.
+    /// </summary>
+    /// <param name="currentTachometer">The sensor the fan is read from now (<c>IpcFan.Tachometer</c>).</param>
+    /// <param name="runsAsPump">The service runs the channel as a pump (see <see cref="SilentStop.IsEligible"/>).</param>
+    public static bool SuggestsSilentStop(FanConfig? fan, CaseType caseType, string? currentTachometer, bool runsAsPump = false) =>
+        fan is not null
+        && caseType is not (CaseType.Laptop or CaseType.Server)
+        && SideOf(fan.Location) is not null
+        && IsInCase(fan.Location, caseType)
+        && SilentStop.IsEligible(fan with { StopAtZero = true }, currentTachometer, runsAsPump);
+
+    /// <summary>
     /// Whether <paramref name="location"/> exists in a case of <paramref name="caseType"/>. „Other" and „no position" exist
-    /// everywhere, the components and the PSU everywhere but in a laptop (its CPU and GPU fans only). A tower has every
-    /// case mount but no fan wall, a server only front, rear and its fan wall, a laptop every edge but the front (rear and
-    /// side vents, the keyboard on top, the underside), an open bench no case mount at all.
+    /// everywhere, the components (the motherboard among them) and the PSU everywhere but in a laptop (its CPU and GPU
+    /// fans only). A tower has every case mount but no fan wall, a server only front, rear and its fan wall, a laptop
+    /// every edge but the front (rear and side vents, the keyboard on top, the underside), an open bench no case mount
+    /// at all.
     /// </summary>
     public static bool IsInCase(FanLocation location, CaseType caseType)
     {
         if (location == FanLocation.FanWall)
             return caseType == CaseType.Server;
         if (SideOf(location) is not { } side)
-            return caseType != CaseType.Laptop || location is not (FanLocation.Radiator or FanLocation.Psu);
+            return caseType != CaseType.Laptop || location is not (FanLocation.Radiator or FanLocation.Psu or FanLocation.Motherboard);
         return caseType switch
         {
             CaseType.Tower => true,
@@ -107,14 +135,17 @@ public static class AirflowTuneService
     /// Kurven-Id (<c>airflow-cpu</c> …) - die GUI reicht hier die lokalisierte Fassung durch, da die
     /// Namen persistiert werden. Ohne Eintrag gilt der neutrale englische Default.</param>
     /// <param name="sensorLabels">The hardware label per sensor id (see <see cref="WithSensorLabels"/>).</param>
+    /// <param name="controllableFanIds">The fans the backend can control. A hidden one among them still blows air - the
+    /// firmware runs it - and counts in the balance and the layout. <c>null</c>: every hidden fan stays out.</param>
     public static AirflowTuneResult Analyze(
         AppConfig config, IReadOnlyDictionary<string, string>? curveNames = null,
-        IReadOnlyDictionary<string, string>? sensorLabels = null)
-        => Analyze(config, AirflowAggressiveness.Balanced, curveNames, sensorLabels);
+        IReadOnlyDictionary<string, string>? sensorLabels = null, IReadOnlySet<string>? controllableFanIds = null)
+        => Analyze(config, AirflowAggressiveness.Balanced, curveNames, sensorLabels, controllableFanIds);
 
     /// <summary>
-    /// Variant of <see cref="Analyze(AppConfig, IReadOnlyDictionary{string, string}?, IReadOnlyDictionary{string, string}?)"/> with an explicit
-    /// aggressiveness: same roles, ids, and sensor sources - only the point tables differ. The default
+    /// Variant of <see cref="Analyze(AppConfig, IReadOnlyDictionary{string, string}?, IReadOnlyDictionary{string, string}?, IReadOnlySet{string}?)"/> with an explicit
+    /// aggressiveness: same roles, ids, and sensor sources - only the point tables differ. <paramref name="aggregation"/>
+    /// decides how the suggested curves count several sensors (<see cref="AggregationFor"/>). The default
     /// overload forwards with <see cref="AirflowAggressiveness.Balanced"/>; the setup assistant builds one profile per
     /// variant, the settings page picks the variant per target profile (<see cref="VariantFor"/>).
     /// </summary>
@@ -122,21 +153,27 @@ public static class AirflowTuneService
         AppConfig config,
         AirflowAggressiveness aggressiveness,
         IReadOnlyDictionary<string, string>? curveNames = null,
-        IReadOnlyDictionary<string, string>? sensorLabels = null)
+        IReadOnlyDictionary<string, string>? sensorLabels = null,
+        IReadOnlySet<string>? controllableFanIds = null,
+        AirflowAggregation aggregation = AirflowAggregation.Automatic)
     {
         ArgumentNullException.ThrowIfNull(config);
         config = WithSensorLabels(config, sensorLabels);
 
-        // Ausgeblendete Kanäle sind für den Nutzer „nicht vorhanden" - komplett aus der Analyse halten.
-        var visibleFans = config.Fans.Where(f => !f.Hidden).ToList();
+        // A hidden fan gets no role and no suggestion; a controllable one still moves air (the firmware runs it). An output
+        // marked as not connected is no fan at all.
+        var fans = config.Fans.Where(f => !IsNotConnected(f.Location)).ToList();
+        var visibleFans = fans.Where(f => !FanControlScope.IsLeftAlone(f)).ToList();
+        var blowingFans = fans
+            .Where(f => !FanControlScope.IsLeftAlone(f) || controllableFanIds?.Contains(f.FanId) == true).ToList();
         var visibleSensors = config.Sensors.Where(s => !s.Hidden).ToList();
 
         var hints = new List<AirflowHint>();
         SensorSources sensors = ResolveSensors(visibleSensors, hints);
 
-        (PressureParts pressure, IReadOnlyList<AirflowHint> pressureHints) = ComputePressure(visibleFans, config.CaseType);
+        (PressureParts pressure, IReadOnlyList<AirflowHint> pressureHints) = ComputePressure(blowingFans, config.CaseType);
         hints.AddRange(pressureHints);
-        CaseLayout layout = AnalyzeLayout(visibleFans, config.CaseType);
+        CaseLayout layout = AnalyzeLayout(blowingFans, config.CaseType);
         if (layout.OutOfCase.Count > 0)
             hints.Add(AirflowHint.PositionNotInCase);
         if (layout.MixedSides.Count > 0)
@@ -155,7 +192,7 @@ public static class AirflowTuneService
 
         var curves = usedRoles
             .OrderBy(r => r)
-            .Select(r => BuildCurve(r, aggressiveness, sensors, curveNames))
+            .Select(r => BuildCurve(r, aggressiveness, aggregation, sensors, curveNames))
             .ToList();
 
         if (visibleSensors.Count == 0 && curves.Count > 0)
@@ -214,11 +251,17 @@ public static class AirflowTuneService
 
     /// <summary>
     /// The airflow proposal for <paramref name="target"/>: for each of <paramref name="fanIds"/> (the caller passes the
-    /// fans it may assign - controllable ones; hidden or unknown ones are skipped) the curve it follows in the profile
+    /// fans it may assign - controllable ones; hidden, not connected or unknown ones are skipped) the curve it follows in the profile
     /// and the one its position suggests, plus the five role curves. A role curve the profile already has (same stable
     /// id) is taken as it is - the user may have tuned it -, a missing one comes from the template in the profile's
     /// variant (<see cref="VariantFor"/>). Reads only.
     /// </summary>
+    /// <remarks>
+    /// The aggregation is not stored: without <paramref name="aggregation"/> it is the one the profile's role curves show
+    /// (<see cref="DeriveAggregation"/>). Templates get the proposal's aggregation. A role curve the profile has keeps its
+    /// own - only when <paramref name="aggregation"/> differs from the derived one does each multi-source role curve that
+    /// counts otherwise become an <see cref="AirflowAggregationChange"/>, taken over only when picked.
+    /// </remarks>
     /// <param name="config">Fans (positions, visibility) and sensors (template sources).</param>
     /// <param name="curveNames">Localized names for template curves, key = stable curve id (persisted).</param>
     /// <param name="sensorLabels">The hardware label per sensor id (see <see cref="WithSensorLabels"/>).</param>
@@ -227,7 +270,8 @@ public static class AirflowTuneService
         Profile target,
         IEnumerable<string> fanIds,
         IReadOnlyDictionary<string, string>? curveNames = null,
-        IReadOnlyDictionary<string, string>? sensorLabels = null)
+        IReadOnlyDictionary<string, string>? sensorLabels = null,
+        AirflowAggregation? aggregation = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         config = WithSensorLabels(config, sensorLabels);
@@ -244,7 +288,7 @@ public static class AirflowTuneService
         var changes = new List<AirflowChange>();
         foreach (string fanId in fanIds)
         {
-            if (!fans.TryGetValue(fanId, out FanConfig? fan) || fan.Hidden)
+            if (!fans.TryGetValue(fanId, out FanConfig? fan) || FanControlScope.IsLeftAlone(fan) || IsNotConnected(fan.Location))
                 continue;
             AirflowRole role = Spec(fan.Location).Role;
             string? proposed = role == AirflowRole.None ? null : CurveFor(role, AirflowAggressiveness.Balanced).Id;
@@ -253,25 +297,45 @@ public static class AirflowTuneService
 
         SensorSources sensors = ResolveSensors(config.Sensors.Where(s => !s.Hidden).ToList(), []);
         AirflowAggressiveness variant = VariantFor(target.Id);
+        AirflowAggregation derived = DeriveAggregation(target);
+        AirflowAggregation chosen = aggregation ?? derived;
         var roleCurves = CurveRoles
             .Select(role =>
             {
                 string id = CurveFor(role, variant).Id;
                 return target.Curves.FirstOrDefault(c => c.Id == id) is { } own
                     ? new AirflowRoleCurve(own, InProfile: true)
-                    : new AirflowRoleCurve(BuildCurve(role, variant, sensors, curveNames), InProfile: false);
+                    : new AirflowRoleCurve(BuildCurve(role, variant, chosen, sensors, curveNames), InProfile: false);
             })
             .ToList();
 
-        return new AirflowProposal { Changes = changes, RoleCurves = roleCurves };
+        var aggregationChanges = chosen == derived
+            ? []
+            : roleCurves
+                .Where(r => r.InProfile && r.Curve.SourceSensorIds.Count > 1
+                            && r.Curve.Aggregation != AggregationFor(r.Curve.Id, chosen))
+                .Select(r => new AirflowAggregationChange(
+                    r.Curve.Id, r.Curve.SourceSensorIds.Count, r.Curve.Aggregation, AggregationFor(r.Curve.Id, chosen)))
+                .ToList();
+
+        return new AirflowProposal
+        {
+            Changes = changes,
+            RoleCurves = roleCurves,
+            Aggregation = chosen,
+            AggregationChanges = aggregationChanges,
+        };
     }
 
     /// <summary>
     /// Takes <paramref name="picked"/> changes of <paramref name="proposal"/> into <paramref name="target"/>: each fan
     /// gets its proposed curve (or none), and a role curve the profile lacks is added from the template - only if a
-    /// picked fan needs it. Curves the profile already has stay untouched, and so do fans that were not picked.
+    /// picked fan needs it. Curves the profile already has stay untouched - apart from the
+    /// <paramref name="pickedAggregations"/>, which set their curve's aggregation -, and so do fans that were not picked.
     /// </summary>
-    public static Profile ApplyTo(Profile target, AirflowProposal proposal, IEnumerable<AirflowChange> picked)
+    public static Profile ApplyTo(
+        Profile target, AirflowProposal proposal, IEnumerable<AirflowChange> picked,
+        IEnumerable<AirflowAggregationChange>? pickedAggregations = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(proposal);
@@ -279,7 +343,12 @@ public static class AirflowTuneService
 
         var changes = picked.ToList();
         var needed = changes.Select(c => c.ProposedCurveId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var curves = target.Curves.ToList();
+        var aggregations = new Dictionary<string, SensorAggregation>(StringComparer.Ordinal);
+        foreach (AirflowAggregationChange change in pickedAggregations ?? [])
+            aggregations[change.CurveId] = change.Proposed;
+        var curves = target.Curves
+            .Select(c => aggregations.TryGetValue(c.Id, out SensorAggregation aggregation) ? c with { Aggregation = aggregation } : c)
+            .ToList();
         var present = curves.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         curves.AddRange(proposal.RoleCurves
             .Where(r => needed.Contains(r.Curve.Id) && !present.Contains(r.Curve.Id))
@@ -298,13 +367,14 @@ public static class AirflowTuneService
     /// none afterwards is left out - a curve that was already empty stays.
     /// </summary>
     public static Profile AsNewProfile(
-        Profile source, AirflowProposal proposal, IEnumerable<AirflowChange> picked, string id, string name)
+        Profile source, AirflowProposal proposal, IEnumerable<AirflowChange> picked, string id, string name,
+        IEnumerable<AirflowAggregationChange>? pickedAggregations = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        Profile changed = ApplyTo(source, proposal, picked);
+        Profile changed = ApplyTo(source, proposal, picked, pickedAggregations);
         var usedBefore = UsedCurveIds(source.Assignments);
         var usedAfter = UsedCurveIds(changed.Assignments);
         return changed with
@@ -330,8 +400,9 @@ public static class AirflowTuneService
     /// role has no curve (PSU) get a <c>null</c> assignment - hardware auto, a regular state.
     /// </summary>
     /// <param name="curveNames">Localized curve names, key = stable curve id (persisted; see
-    /// <see cref="Analyze(AppConfig, IReadOnlyDictionary{string, string}?, IReadOnlyDictionary{string, string}?)"/>).</param>
+    /// <see cref="Analyze(AppConfig, IReadOnlyDictionary{string, string}?, IReadOnlyDictionary{string, string}?, IReadOnlySet{string}?)"/>).</param>
     /// <param name="sensorLabels">The hardware label per sensor id (see <see cref="WithSensorLabels"/>).</param>
+    /// <param name="aggregation">How the role curves count several sensors (<see cref="AggregationFor"/>).</param>
     public static IReadOnlyList<Profile> BuildProfiles(
         AppConfig config,
         IEnumerable<string> assignableFanIds,
@@ -339,7 +410,8 @@ public static class AirflowTuneService
         string silentName = "Silent",
         string balancedName = "Balanced",
         string performanceName = "Performance",
-        IReadOnlyDictionary<string, string>? sensorLabels = null)
+        IReadOnlyDictionary<string, string>? sensorLabels = null,
+        AirflowAggregation aggregation = AirflowAggregation.Automatic)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(assignableFanIds);
@@ -348,9 +420,9 @@ public static class AirflowTuneService
         var assignable = assignableFanIds.ToList();
         return new[]
         {
-            BuildProfile(SilentProfileId, silentName, AirflowAggressiveness.Silent, config, assignable, curveNames),
-            BuildProfile(BalancedProfileId, balancedName, AirflowAggressiveness.Balanced, config, assignable, curveNames),
-            BuildProfile(PerformanceProfileId, performanceName, AirflowAggressiveness.Performance, config, assignable, curveNames),
+            BuildProfile(SilentProfileId, silentName, AirflowAggressiveness.Silent, aggregation, config, assignable, curveNames),
+            BuildProfile(BalancedProfileId, balancedName, AirflowAggressiveness.Balanced, aggregation, config, assignable, curveNames),
+            BuildProfile(PerformanceProfileId, performanceName, AirflowAggressiveness.Performance, aggregation, config, assignable, curveNames),
         };
     }
 
@@ -358,11 +430,13 @@ public static class AirflowTuneService
         string id,
         string name,
         AirflowAggressiveness aggressiveness,
+        AirflowAggregation aggregation,
         AppConfig config,
         IReadOnlyList<string> assignableFanIds,
         IReadOnlyDictionary<string, string>? curveNames)
     {
-        AirflowTuneResult result = FilterToFans(Analyze(config, aggressiveness, curveNames), assignableFanIds);
+        AirflowTuneResult result = FilterToFans(
+            Analyze(config, aggressiveness, curveNames, aggregation: aggregation), assignableFanIds);
         return new Profile
         {
             Id = id,
@@ -370,6 +444,34 @@ public static class AirflowTuneService
             Curves = result.SuggestedCurves,
             Assignments = result.Fans.Select(f => new ProfileAssignment(f.FanId, f.SuggestedCurveId)).ToList(),
         };
+    }
+
+    /// <summary>
+    /// How the role curve <paramref name="curveId"/> counts several sensors under <paramref name="aggregation"/>:
+    /// automatically the component curves (CPU, GPU) average theirs - offset sensors like AMD's Tctl or a GPU hot spot sit
+    /// constantly above the rest, so Max would only follow that offset - and the case curves follow the hottest; with
+    /// <see cref="AirflowAggregation.Maximum"/> every curve follows the hottest.
+    /// </summary>
+    public static SensorAggregation AggregationFor(string curveId, AirflowAggregation aggregation) =>
+        aggregation == AirflowAggregation.Automatic && curveId is CpuCurveId or GpuCurveId
+            ? SensorAggregation.Avg
+            : SensorAggregation.Max;
+
+    /// <summary>
+    /// The aggregation <paramref name="profile"/>'s role curves show: <see cref="AirflowAggregation.Maximum"/> when it has
+    /// at least one CPU or GPU role curve with more than one sensor and all of those take the maximum, otherwise
+    /// <see cref="AirflowAggregation.Automatic"/>. Only the component curves tell the two apart - the case curves take the
+    /// maximum either way, and a single sensor counts the same under both.
+    /// </summary>
+    public static AirflowAggregation DeriveAggregation(Profile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var components = profile.Curves
+            .Where(c => c.Id is CpuCurveId or GpuCurveId && c.SourceSensorIds.Count > 1)
+            .ToList();
+        return components.Count > 0 && components.All(c => c.Aggregation == SensorAggregation.Max)
+            ? AirflowAggregation.Maximum
+            : AirflowAggregation.Automatic;
     }
 
     // ── Position → (Richtung, Rolle, Klartext): die einzige Stelle pro Position ───
@@ -414,8 +516,11 @@ public static class AirflowTuneService
         // Moves the air on inside the case: cools like an intake, but brings no air in - no part of the balance.
         FanLocation.FanWall => new(AirflowDirection.Internal, AirflowRole.Intake),
         FanLocation.Psu => new(AirflowDirection.Internal, AirflowRole.None),
+        FanLocation.Motherboard => new(AirflowDirection.Internal, AirflowRole.Default),
         FanLocation.Unspecified => new(AirflowDirection.Unknown, AirflowRole.Default),
         FanLocation.Other => new(AirflowDirection.Unknown, AirflowRole.Default),
+        // Analyze and Propose leave it out; Role None so a caller that misses that still assigns no curve.
+        FanLocation.NotConnected => new(AirflowDirection.Unknown, AirflowRole.None),
         _ => new(AirflowDirection.Unknown, AirflowRole.Default),
     };
 
@@ -556,8 +661,8 @@ public static class AirflowTuneService
     private sealed record RoleCurve(string Id, string Name, CurvePoint[] Points);
 
     /// <summary>
-    /// Kurvenvorlage je Rolle - Namen neutral englisch (Default; die GUI kann lokalisierte Namen über
-    /// <c>curveNames</c> hereinreichen). <see cref="AirflowRole.None"/> hat bewusst keine (wird nie erzeugt).
+    /// Curve template per role - names in neutral English (default; the GUI can pass localized names in through
+    /// <c>curveNames</c>). <see cref="AirflowRole.None"/> deliberately has none (it is never created).
     /// Id and name are identical across aggressiveness variants; only the point table differs.
     /// </summary>
     private static RoleCurve CurveFor(AirflowRole role, AirflowAggressiveness aggressiveness) => role switch
@@ -567,7 +672,7 @@ public static class AirflowTuneService
         AirflowRole.Intake => new(IntakeCurveId, "Airflow · Intake", IntakePoints.For(aggressiveness)),
         AirflowRole.Exhaust => new(ExhaustCurveId, "Airflow · Exhaust", ExhaustPoints.For(aggressiveness)),
         AirflowRole.Default => new(DefaultCurveId, "Airflow · Default", DefaultPoints.For(aggressiveness)),
-        _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Rolle hat keine Kurvenvorlage (None bekommt keine Kurve)."),
+        _ => throw new ArgumentOutOfRangeException(nameof(role), role, "The role has no curve template (None gets no curve)."),
     };
 
     /// <summary>Point tables of one role in the three aggressiveness variants.</summary>
@@ -588,6 +693,7 @@ public static class AirflowTuneService
     // This holds for EVERY aggressiveness variant: silent starts later/lower (0 % like the
     // DefaultProfiles silent curve) but must reach 100 % at the same point; performance gets there
     // much earlier. At every temperature silent ≤ balanced ≤ performance (test-enforced).
+    // AirflowAggregation.Maximum keeps these tables: following the hottest sensor, the component curves only get louder.
     private static readonly RolePoints CpuPoints = new(
         Silent: [new(40, 0), new(55, 15), new(68, 35), new(76, 60), new(82, 100)],
         Balanced: [new(30, 20), new(50, 40), new(65, 65), new(78, 90), new(82, 100)],
@@ -617,6 +723,7 @@ public static class AirflowTuneService
     private static CurveConfig BuildCurve(
         AirflowRole role,
         AirflowAggressiveness aggressiveness,
+        AirflowAggregation aggregation,
         SensorSources sensors,
         IReadOnlyDictionary<string, string>? curveNames)
     {
@@ -626,9 +733,7 @@ public static class AirflowTuneService
             Id = curve.Id,
             Name = curveNames is not null && curveNames.TryGetValue(curve.Id, out string? name) ? name : curve.Name,
             SourceSensorIds = sensors.For(role),
-            // Komponenten-Kurven mitteln ihre eigenen Sensoren (Offset-Sensoren wie Tctl/Hot-Spot
-            // überzeichnen sonst); Gehäuse-Kurven folgen der heißesten relevanten Quelle.
-            Aggregation = role is AirflowRole.Cpu or AirflowRole.Gpu ? SensorAggregation.Avg : SensorAggregation.Max,
+            Aggregation = AggregationFor(curve.Id, aggregation),
             InterpolationMode = InterpolationMode.Linear,
             HysteresisC = 2.0,
             Points = curve.Points,

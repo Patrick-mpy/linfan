@@ -14,7 +14,8 @@ public enum FanControlState
 
     /// <summary>
     /// The assigned curve is on and has driven the fan, but none of its sources is readable now. The loop leaves the
-    /// fan alone, so it keeps the curve's last value. A curve that has not driven the fan since it was last reset
+    /// fan alone, so it keeps the curve's last value - never one below the fan's calibrated start point (a stop
+    /// included): such a fan is written its start point instead. A curve that has not driven the fan since it was last reset
     /// (manual release, profile switch, config change, coordinator release, fail-safe) hands it back instead:
     /// <see cref="HardwareAuto"/>.
     /// </summary>
@@ -24,11 +25,12 @@ public enum FanControlState
     Manual,
 
     /// <summary>
-    /// No curve, an unknown one, one switched off, or one without a readable source that has not driven the fan yet
-    /// (see <see cref="CurveHolding"/>): the fan is set to firmware auto. A channel without an auto mode
-    /// runs at full speed instead: the loop writes it once when it hands back a fan it drove, and every
+    /// No curve, an unknown one, one switched off, one without a readable source that has not driven the fan yet
+    /// (see <see cref="CurveHolding"/>), or a fan the user does not let LinFan control
+    /// (<see cref="FanControlScope.IsLeftAlone"/>): the fan is set to firmware auto. Also a channel without an auto
+    /// mode the loop has not driven since its last hand-back: every
     /// <see cref="LinFan.Core.Abstractions.IFanController.RestoreDefaults"/> (daemon start, fail-safe, coordinators)
-    /// sets it as well.
+    /// sets such a channel to full speed, but nothing confirms it still runs there - see <see cref="FullSpeed"/>.
     /// </summary>
     HardwareAuto,
 
@@ -58,4 +60,20 @@ public enum FanControlState
 
     /// <summary>The channel cannot be controlled (read-only); the loop never drives it.</summary>
     NotControllable,
+
+    /// <summary>
+    /// A fan the loop would hand to firmware auto runs at full speed instead, set by the loop or the backend: a pump
+    /// (never on firmware auto), a fan the loop drove on a channel without an auto mode, or one whose auto is out of
+    /// reach right now (<see cref="LinFan.Core.Abstractions.KeptAtFullSpeedException"/>: a mode-group member another
+    /// member keeps manual, a firmware auto not trusted until a restart). Also after a transient failure to set auto,
+    /// which is retried next tick.
+    /// </summary>
+    FullSpeed,
+
+    /// <summary>
+    /// The curve is at 0 % and the fan is stopped at the PWM its calibration saw it stand at (silent stop,
+    /// <see cref="SilentStop"/>): written this tick or, within the hysteresis, kept. It starts again with a kick as soon
+    /// as the curve leaves its 0 % zone. A speed of 0 is expected here, not a stall.
+    /// </summary>
+    Stopped,
 }

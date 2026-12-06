@@ -12,7 +12,7 @@ namespace LinFan.App.Controls;
 /// library would be a dependency for a single image, so the mark is drawn here (theme brushes like
 /// <see cref="CurveChart"/>). Purely decorative: no state, no interaction; size it via Width/Height.
 /// </summary>
-public sealed class BrandMark : Control
+public sealed class BrandMark : ThemedControl
 {
     // One blade, drawn in the 200×200 design space of the SVG and repeated at 120°/240° around the hub.
     private static readonly Geometry Blade =
@@ -42,31 +42,7 @@ public sealed class BrandMark : Control
 
     public BrandMark() => RebuildBrushes();
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        ResolveColors();
-        ActualThemeVariantChanged += OnThemeChanged;
-        ResourcesChanged += OnResourcesChanged;
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        ActualThemeVariantChanged -= OnThemeChanged;
-        ResourcesChanged -= OnResourcesChanged;
-        base.OnDetachedFromVisualTree(e);
-    }
-
-    // A chosen accent colour arrives as a resource change, not as a change of the theme variant.
-    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnThemeChanged(sender, EventArgs.Empty);
-
-    private void OnThemeChanged(object? sender, EventArgs e)
-    {
-        ResolveColors();
-        InvalidateVisual();
-    }
-
-    private void ResolveColors()
+    protected override void ResolveBrushes()
     {
         _accent = ResolveColor("AccentColor", _accent);
         _shade = ResolveColor("AccentShadeColor", _shade);
@@ -79,9 +55,6 @@ public sealed class BrandMark : Control
         _shadeBrush = new SolidColorBrush(_shade);
         _spinePen = new Pen(_shadeBrush, 4) { LineCap = PenLineCap.Round };
     }
-
-    private Color ResolveColor(string key, Color fallback) =>
-        this.TryFindResource(key, ActualThemeVariant, out object? value) && value is Color c ? c : fallback;
 
     /// <summary>Keeps the mark's aspect ratio, so setting only Height (as in the header lockup) is enough.</summary>
     protected override Size MeasureOverride(Size availableSize)

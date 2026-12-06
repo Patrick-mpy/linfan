@@ -265,7 +265,7 @@ public sealed class CurveTabControllerTests
         Assert.Empty(activated);
 
         ctrl.Curves.Single().Name = "Loud";
-        ctrl.UpdateLive(Snapshot()); // the tick settles the edit back to the baseline
+        ctrl.UpdateLive(Snapshot(), fresh: true); // the tick settles the edit back to the baseline
         Assert.True(ctrl.ActivateSelectedProfileCommand.CanExecute(null));
 
         ctrl.ActivateSelectedProfileCommand.Execute(null);

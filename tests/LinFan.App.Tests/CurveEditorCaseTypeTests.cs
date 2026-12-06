@@ -98,10 +98,10 @@ public sealed class CurveEditorCaseTypeTests
 
         ctrl.SetCaseType(CaseType.Open);
 
-        Assert.Equal("Offener Aufbau - ohne Gehäuse gibt es keine Druckbilanz.", ctrl.AirflowBalance.VerdictText);
+        Assert.Equal("Offener Aufbau: Ohne Gehäuse gibt es keine Druckbilanz.", ctrl.AirflowBalance.VerdictText);
         Assert.False(ctrl.AirflowBalance.HasCaseFans);
-        Assert.DoesNotContain(ctrl.AirflowHints, h => h.Text.StartsWith("Noch kein Gehäuselüfter", StringComparison.Ordinal));
-        Assert.Contains(ctrl.AirflowHints, h => h.Text.Contains("im offenen Aufbau zählen nur Bauteil-Lüfter"));
+        Assert.DoesNotContain(ctrl.AirflowHints, h => h.Text.StartsWith("Noch hat kein Gehäuselüfter", StringComparison.Ordinal));
+        Assert.Contains(ctrl.AirflowHints, h => h.Text.Contains("Im offenen Aufbau zählen nur Bauteil-Lüfter"));
     }
 
     [Fact]
@@ -113,10 +113,10 @@ public sealed class CurveEditorCaseTypeTests
         ctrl.CaseTypeMenu.Single(m => m.Header == "Laptop").Command!.Execute(null);
 
         Assert.Equal(CaseType.Laptop, ctrl.CaseType);
-        Assert.Equal("Laptop - die Lüfter saugen direkt an und blasen direkt aus; eine Druckbilanz gibt es hier nicht.",
+        Assert.Equal("Laptop: Die Lüfter saugen direkt an und blasen direkt aus. Eine Druckbilanz gibt es hier nicht.",
             ctrl.AirflowBalance.VerdictText);
         Assert.False(ctrl.AirflowBalance.HasCaseFans);
-        Assert.DoesNotContain(ctrl.AirflowHints, h => h.Text.StartsWith("Noch kein Gehäuselüfter", StringComparison.Ordinal));
+        Assert.DoesNotContain(ctrl.AirflowHints, h => h.Text.StartsWith("Noch hat kein Gehäuselüfter", StringComparison.Ordinal));
         Assert.Contains(ctrl.AirflowHints, h => h.Text.EndsWith("die es bei „Laptop“ nicht gibt.", StringComparison.Ordinal));
         Assert.Equal("Draufsicht · Scharnier oben · ⊙ von unten, ⊗ durch die Tastatur, ↑ ← hinaus", ctrl.CaseCaption);
     }
@@ -201,7 +201,7 @@ public sealed class CurveEditorCaseTypeTests
         });
 
         Assert.StartsWith("Nur die Lüfterwand", ctrl.AirflowBalance.VerdictText, StringComparison.Ordinal);
-        Assert.DoesNotContain(ctrl.AirflowHints, h => h.Text.StartsWith("Noch kein Gehäuselüfter", StringComparison.Ordinal));
+        Assert.DoesNotContain(ctrl.AirflowHints, h => h.Text.StartsWith("Noch hat kein Gehäuselüfter", StringComparison.Ordinal));
     }
 
     [Fact]

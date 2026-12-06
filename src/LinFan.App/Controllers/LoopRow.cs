@@ -25,7 +25,7 @@ public sealed partial class LoopRow : ObservableObject
         Enumerable.Range(0, SampleCount).Select(t => CurveEngine.Evaluate(curve, t)).ToArray();
 
     /// <summary>
-    /// How many ticks the switch keeps a toggle the daemon has not confirmed yet - its config may still be the old one for
+    /// How many fresh ticks the switch keeps a toggle the daemon has not confirmed yet - its config may still be the old one for
     /// a tick or two. Without a confirmation by then the daemon's state wins: a lost command shows instead of hiding.
     /// </summary>
     private const int MaxPendingTicks = 3;
@@ -38,7 +38,7 @@ public sealed partial class LoopRow : ObservableObject
     private int _pendingTicks;
 
     /// <param name="curve">The curve as the daemon runs it (a row of <c>Editor.LiveCurves</c>).</param>
-    /// <param name="fans">Every fan the curve drives - hidden ones included: they follow the curve all the same.</param>
+    /// <param name="fans">Every fan the curve drives - not one LinFan leaves to hardware auto: the curve skips it.</param>
     /// <param name="history">The input's rolling history, kept by the controller per curve id so it survives rebuilds.</param>
     public LoopRow(CurveEditRow curve, IReadOnlyList<FanRow> fans, ObservableCollection<double> history,
                    Action<bool> onToggle, Action onEdit)
@@ -67,6 +67,13 @@ public sealed partial class LoopRow : ObservableObject
 
     /// <summary>Accessible name of the switch.</summary>
     public string SwitchName => Localizer.Instance.Format("Overview.LoopSwitchName", Name);
+
+    /// <summary>
+    /// Tooltip of the switch: "off" hands the curve's fans to hardware auto - but never a pump, which runs at full speed
+    /// instead, so with one among the fans the tooltip says so.
+    /// </summary>
+    public string SwitchTooltip => Localizer.Instance[
+        Fans.Any(f => f.IsPump) ? "Overview.LoopToggleTooltipPump" : "MainWindow.CurveToggleTooltip"];
 
     /// <summary>The sensor, or "n sensors · Maximum/Average".</summary>
     public string Summary
@@ -128,7 +135,7 @@ public sealed partial class LoopRow : ObservableObject
         Fans = fans;
         _coreCurve = new Curve(curve.Name, curve.ToConfig().Points, curve.InterpolationMode);
         CurveSamples = Sample(_coreCurve);
-        Refresh(CanToggle, curve.Enabled);
+        Refresh(CanToggle, curve.Enabled, fresh: false);
     }
 
     /// <summary>
@@ -136,24 +143,29 @@ public sealed partial class LoopRow : ObservableObject
     /// </summary>
     /// <param name="canToggle">The daemon is reachable.</param>
     /// <param name="daemonEnabled">Whether the curve is on in the daemon's config.</param>
-    public void Refresh(bool canToggle, bool daemonEnabled)
+    /// <param name="fresh">
+    /// A new daemon tick, not the last snapshot again: only those count toward the grace of an unconfirmed toggle, so a
+    /// slow tick cannot flip the switch back before the confirmation could arrive.
+    /// </param>
+    public void Refresh(bool canToggle, bool daemonEnabled, bool fresh)
     {
         CanToggle = canToggle;
         Temperature = Curve.LiveTemperature;
         OutputPercent = double.IsNaN(Temperature) ? double.NaN : CurveEngine.Evaluate(_coreCurve, Temperature);
-        SyncEnabled(daemonEnabled);
+        SyncEnabled(daemonEnabled, fresh);
         // Built from the live values and the UI language - re-read every tick.
         OnPropertyChanged(nameof(InputTooltip));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(SwitchName));
+        OnPropertyChanged(nameof(SwitchTooltip)); // a pump marking changes without a rebuild of the loops
         OnPropertyChanged(nameof(OutputText));
     }
 
-    private void SyncEnabled(bool daemonEnabled)
+    private void SyncEnabled(bool daemonEnabled, bool fresh)
     {
         if (_pendingEnabled is { } expected)
         {
-            if (daemonEnabled != expected && ++_pendingTicks <= MaxPendingTicks)
+            if (daemonEnabled != expected && (!fresh || ++_pendingTicks <= MaxPendingTicks))
                 return; // not confirmed yet - keep the user's toggle for now
             _pendingEnabled = null;
             _pendingTicks = 0;

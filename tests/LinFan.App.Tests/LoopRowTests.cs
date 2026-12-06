@@ -69,7 +69,7 @@ public sealed class LoopRowTests
         LoopRow row = Row(curve);
         curve.LiveTemperature = 50; // halfway between 30 → 20 % and 70 → 100 %
 
-        row.Refresh(canToggle: true, daemonEnabled: true);
+        row.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
 
         Assert.Equal(50, row.Temperature);
         Assert.Equal(60, row.OutputPercent, 3);
@@ -85,7 +85,7 @@ public sealed class LoopRowTests
         LoopRow row = Row(curve);
         curve.LiveTemperature = double.NaN;
 
-        row.Refresh(canToggle: false, daemonEnabled: true);
+        row.Refresh(canToggle: false, daemonEnabled: true, fresh: true);
 
         Assert.Equal("-", row.TemperatureText);
         Assert.Equal("-", row.OutputText);
@@ -100,7 +100,7 @@ public sealed class LoopRowTests
         LoopRow row = Row(curve);
         curve.LiveTemperature = 50;
 
-        row.Refresh(canToggle: true, daemonEnabled: false);
+        row.Refresh(canToggle: true, daemonEnabled: false, fresh: true);
 
         Assert.Equal("aus", row.OutputText);
     }
@@ -124,8 +124,8 @@ public sealed class LoopRowTests
         try
         {
             Localizer.Instance.SetLanguage(LanguageChoice.English);
-            onRow.Refresh(canToggle: true, daemonEnabled: true);
-            offRow.Refresh(canToggle: true, daemonEnabled: false);
+            onRow.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
+            offRow.Refresh(canToggle: true, daemonEnabled: false, fresh: true);
 
             Assert.Equal("2 sensors · Average", onRow.Summary);
             Assert.Equal("Curve “Quiet” on/off", onRow.SwitchName);
@@ -141,7 +141,7 @@ public sealed class LoopRowTests
             Localizer.Instance.SetLanguage(LanguageChoice.German); // restore the pinned test culture
         }
 
-        onRow.Refresh(canToggle: true, daemonEnabled: true);
+        onRow.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
         Assert.Equal("2 Sensoren · Mittelwert", onRow.Summary);
         Assert.Equal("Kurve „Quiet“ an/aus", onRow.SwitchName);
     }
@@ -153,11 +153,11 @@ public sealed class LoopRowTests
         LoopRow row = Row(curve);
 
         curve.LiveTemperature = 79.9;
-        row.Refresh(canToggle: true, daemonEnabled: true);
+        row.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
         Assert.False(row.IsHot);
 
         curve.LiveTemperature = 80;
-        row.Refresh(canToggle: true, daemonEnabled: true);
+        row.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
         Assert.True(row.IsHot);
     }
 
@@ -168,7 +168,7 @@ public sealed class LoopRowTests
         LoopRow row = Row(curve);
         curve.LiveTemperature = 120;
 
-        row.Refresh(canToggle: true, daemonEnabled: true);
+        row.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
 
         Assert.Equal(100, row.DotTemperature);
         Assert.Equal(100, row.OutputPercent, 3); // above the last point: its value
@@ -191,7 +191,7 @@ public sealed class LoopRowTests
         var toggles = new List<bool>();
         LoopRow row = Row(Curve(sourceIds: "t1"), toggles.Add);
 
-        row.Refresh(canToggle: true, daemonEnabled: false); // switched off elsewhere (another window, the daemon)
+        row.Refresh(canToggle: true, daemonEnabled: false, fresh: true); // switched off elsewhere (another window, the daemon)
 
         Assert.False(row.Enabled);
         Assert.Empty(toggles);
@@ -207,14 +207,29 @@ public sealed class LoopRowTests
         Assert.Equal(new[] { false }, toggles);
         for (int tick = 0; tick < 3; tick++)
         {
-            row.Refresh(canToggle: true, daemonEnabled: true); // the daemon's config may lag a tick or two
+            row.Refresh(canToggle: true, daemonEnabled: true, fresh: true); // the daemon's config may lag a tick or two
             Assert.False(row.Enabled);
         }
 
-        row.Refresh(canToggle: true, daemonEnabled: true);
+        row.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
 
         Assert.True(row.Enabled);            // the lost command shows instead of hiding
         Assert.Equal(new[] { false }, toggles); // and correcting the switch sends nothing
+    }
+
+    [Fact]
+    public void RepeatedSnapshots_DoNotUseUpTheGrace_OfAToggle()
+    {
+        LoopRow row = Row(Curve(sourceIds: "t1"));
+
+        row.Enabled = false;
+        for (int poll = 0; poll < 10; poll++)
+            row.Refresh(canToggle: true, daemonEnabled: true, fresh: false); // a slow daemon tick: the same snapshot again
+        Assert.False(row.Enabled);
+
+        row.Refresh(canToggle: true, daemonEnabled: false, fresh: true); // the next tick confirms it
+
+        Assert.False(row.Enabled);
     }
 
     [Fact]
@@ -223,8 +238,8 @@ public sealed class LoopRowTests
         LoopRow row = Row(Curve(sourceIds: "t1"));
 
         row.Enabled = false;
-        row.Refresh(canToggle: true, daemonEnabled: false);
-        row.Refresh(canToggle: true, daemonEnabled: false);
+        row.Refresh(canToggle: true, daemonEnabled: false, fresh: true);
+        row.Refresh(canToggle: true, daemonEnabled: false, fresh: true);
 
         Assert.False(row.Enabled);
     }
@@ -244,5 +259,26 @@ public sealed class LoopRowTests
         Assert.Same(history, row.History);
         Assert.Equal(20, row.CurveSamples[69], 3); // the new curve's shape
         Assert.Equal(69, row.Temperature);
+    }
+
+    [Fact]
+    public void SwitchTooltip_SaysAPumpRunsAtFullSpeed_WhenTheCurveDrivesOne()
+    {
+        var fan = new FanRow("f1", "Case Fan");
+        var pump = new FanRow("p1", "Pump");
+        CurveEditRow curve = Curve(sourceIds: "t1");
+        var row = new LoopRow(curve, new[] { fan, pump }, new ObservableCollection<double>(), _ => { }, () => { });
+
+        Assert.Equal("Kurve an/aus - „aus“ stellt die zugeordneten Lüfter auf Hardware-Auto.", row.SwitchTooltip);
+
+        // The marking comes with the config, without a rebuild of the loops: the next refresh carries it.
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        pump.IsPump = true;
+        row.Refresh(canToggle: true, daemonEnabled: true, fresh: true);
+
+        Assert.Contains(nameof(LoopRow.SwitchTooltip), changed);
+        Assert.Equal("Kurve an/aus - „aus“ stellt die zugeordneten Lüfter auf Hardware-Auto. Eine Pumpe läuft dann "
+                     + "stattdessen auf voller Drehzahl: LinFan gibt sie nie an Hardware-Auto.", row.SwitchTooltip);
     }
 }

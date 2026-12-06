@@ -7,7 +7,7 @@ Thanks for wanting to help - issues and pull requests are welcome!
 This GitHub repository is a **snapshot mirror** of the primary development repository (a private GitLab instance); CI syncs it on every push to `main` and on release tags. Issues and pull requests
 still live **here on GitHub** and are actively watched:
 
-- **Issues** are the public tracker - please use the issue templates.
+- **Issues** are the public tracker - please use the issue templates; [docs/TROUBLESHOOTING.md](../docs/TROUBLESHOOTING.md) shows how to attach a diagnosis.
 - **Pull requests** are reviewed here. An accepted change is applied to the upstream repository (crediting you) and shows up on GitHub with the next sync commit; the PR is then closed with a reference to that commit.
 
 ## Before you start
@@ -17,7 +17,7 @@ that keeps you from investing work into something that conflicts with the archit
 
 ## Development setup
 
-You need the **.NET 8 SDK**. Then:
+You need the **.NET 10 SDK**. Then:
 
 ```bash
 dotnet build                                     # build everything
@@ -27,8 +27,7 @@ dotnet run --project src/LinFan.Daemon -- run    # daemon: control loop + IPC (d
 dotnet run --project src/LinFan.App              # GUI, connects to the daemon
 ```
 
-The [README](../README.md#quick-start) covers the platform specifics (root requirements, macOS);
-[docs/INSTALL.md](../docs/INSTALL.md) covers real installations.
+[docs/INSTALL.md](../docs/INSTALL.md) covers the platform specifics (root requirements, macOS) and real installations.
 
 ## Quality gates
 

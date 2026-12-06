@@ -1,0 +1,16 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Every radius at 0, our own steps and FluentTheme's: merged into the dictionary of each square theme in
+         Tokens.axaml (terminal, blueprint, brutal, cockpit). -->
+    <CornerRadius x:Key="RadiusXxs">0</CornerRadius>
+    <CornerRadius x:Key="RadiusXs">0</CornerRadius>
+    <CornerRadius x:Key="RadiusSm">0</CornerRadius>
+    <CornerRadius x:Key="RadiusMd">0</CornerRadius>
+    <CornerRadius x:Key="RadiusLg">0</CornerRadius>
+    <CornerRadius x:Key="RadiusXl">0</CornerRadius>
+    <CornerRadius x:Key="RadiusXxl">0</CornerRadius>
+    <CornerRadius x:Key="RadiusPill">0</CornerRadius>
+    <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="SliderThumbCornerRadius">0</CornerRadius>
+</ResourceDictionary>

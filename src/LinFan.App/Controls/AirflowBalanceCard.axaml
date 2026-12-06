@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:LinFan.App.Controllers"
+             xmlns:ctrl="clr-namespace:LinFan.App.Controls"
+             xmlns:lconv="using:LinFan.App.Converters"
+             xmlns:l="clr-namespace:LinFan.App.Localization"
+             x:Class="LinFan.App.Controls.AirflowBalanceCard"
+             x:DataType="c:AirflowBalance"
+             ClipToBounds="False">
+    <StackPanel Spacing="{StaticResource SpacingMd}">
+        <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="blockTitle" Text="{l:Tr Airflow.BalanceTitle}" />
+            <ctrl:StatusChip Grid.Column="1" IsVisible="{Binding HasCaseFans}"
+                             Text="{Binding BasisText}" Tone="{Binding BasisTone}"
+                             ToolTip.Tip="{Binding BasisTooltip}" />
+        </Grid>
+        <StackPanel Spacing="4" IsVisible="{Binding HasCaseFans}">
+            <Grid ColumnDefinitions="*,*">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5">
+                    <Border Width="10" Height="10" CornerRadius="{DynamicResource RadiusXxs}" Background="{DynamicResource IntakeBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding IntakeHead}" FontSize="12" Foreground="{DynamicResource TextMuted}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding ExhaustHead}" FontSize="12" Foreground="{DynamicResource TextMuted}" />
+                    <Border Width="10" Height="10" CornerRadius="{DynamicResource RadiusXxs}" Background="{DynamicResource ExhaustBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+            <ctrl:PressureBar IntakePercent="{Binding IntakePercent}"
+                              AutomationProperties.Name="{Binding AutomationName}" />
+            <Grid ColumnDefinitions="*,*,*">
+                <TextBlock Grid.Column="0" Text="{l:Tr Airflow.ScaleNegative}" FontSize="10.5" Foreground="{DynamicResource TextFaint}" />
+                <TextBlock Grid.Column="1" Text="{l:Tr Airflow.ScaleBalanced}" FontSize="10.5" Foreground="{DynamicResource TextFaint}" HorizontalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{l:Tr Airflow.ScalePositive}" FontSize="10.5" Foreground="{DynamicResource TextFaint}" HorizontalAlignment="Right" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*">
+                <TextBlock Grid.Column="0" Text="{Binding IntakeValue}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="1" Text="{Binding ExhaustValue}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+            </Grid>
+        </StackPanel>
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <Ellipse Grid.Column="0" Classes="verdictDot" VerticalAlignment="Top" Margin="0,5,0,0"
+                     Classes.ok="{Binding VerdictTone, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Ok}"
+                     Classes.warn="{Binding VerdictTone, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Warn}" />
+            <TextBlock Grid.Column="1" Classes="verdict" Text="{Binding VerdictText}"
+                       Classes.warn="{Binding VerdictTone, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Warn}" />
+        </Grid>
+    </StackPanel>
+</UserControl>

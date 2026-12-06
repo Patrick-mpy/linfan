@@ -13,7 +13,9 @@ namespace LinFan.App.Controllers;
 // Settings › Airflow: the case schema with the fans, the pressure balance, notices with actions, the proposal for a
 // target profile (only what changes, ticked rows taken over into that profile or into a new one) and the role curves.
 // Everything is recomputed with the dirty check after every edit (curves and profiles included), right away when a fan's
-// position, visibility, assignment or calibration changes, and after every rebuild - there is no "analyse" step any more.
+// position, control, assignment or calibration changes, and after every rebuild - there is no "analyse" step any more.
+// A fan on hardware auto still moves air: it stands in the schema and counts in the balance and the notices, but gets
+// no proposal. Only a hidden read-only fan stays out.
 public partial class CurveEditorController
 {
     /// <summary>A link on the airflow page leads to another settings section („Zu den Lüftern").</summary>
@@ -45,6 +47,33 @@ public partial class CurveEditorController
     /// <summary>The fans whose curve the proposal changes in the target profile.</summary>
     public ObservableCollection<AirflowChangeRow> AirflowChanges { get; } = new();
 
+    /// <summary>The target's role curves that would count their sensors otherwise under the picked aggregation.</summary>
+    public ObservableCollection<AirflowAggregationRow> AirflowAggregationChanges { get; } = new();
+
+    /// <summary>The options of „Bei mehreren Sensoren zählt".</summary>
+    public IReadOnlyList<AirflowAggregationOption> AirflowAggregationOptions => AirflowAggregationOption.All;
+
+    // The aggregation the user picked per target profile in this session. Without a pick the proposal derives it from the
+    // target's role curves again on every refresh (AirflowTuneService.DeriveAggregation) - it is no config field.
+    private readonly Dictionary<string, AirflowAggregation> _airflowAggregationPicks = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// „Bei mehreren Sensoren zählt" for the target profile: the user's pick, else what its role curves show. A write of
+    /// the value already shown is ignored - the switch writes its selection back when it is built, and that is no pick.
+    /// </summary>
+    public AirflowAggregationOption SelectedAirflowAggregation
+    {
+        get => AirflowAggregationOption.For(_airflowProposal?.Aggregation ?? AirflowAggregation.Automatic);
+        set
+        {
+            if (value is null || AirflowTarget is not { } target || _airflowProposal is not { } proposal
+                || value.Value == proposal.Aggregation)
+                return;
+            _airflowAggregationPicks[target.Id] = value.Value;
+            RefreshAirflowProposal();
+        }
+    }
+
     /// <summary>„Name · Kurve" of the fans that stay as they are.</summary>
     [ObservableProperty] private IReadOnlyList<string> _airflowUnchanged = [];
 
@@ -64,7 +93,11 @@ public partial class CurveEditorController
 
     public bool AirflowTargetIsRunning => AirflowTarget is not null && ReferenceEquals(AirflowTarget, ActiveProfile);
 
-    public bool HasAirflowChanges => AirflowChanges.Count > 0;
+    public bool HasAirflowChanges => AirflowChanges.Count + AirflowAggregationChanges.Count > 0;
+
+    public bool HasAirflowFanChanges => AirflowChanges.Count > 0;
+
+    public bool HasAirflowAggregationChanges => AirflowAggregationChanges.Count > 0;
 
     public bool HasAirflowHints => AirflowHints.Count > 0;
 
@@ -72,14 +105,14 @@ public partial class CurveEditorController
 
     public bool HasAirflowEmptied => AirflowEmptiedText.Length > 0;
 
-    private int PickedAirflowChanges => AirflowChanges.Count(r => r.Apply);
+    private int PickedAirflowChanges => AirflowChanges.Count(r => r.Apply) + AirflowAggregationChanges.Count(r => r.Apply);
 
     /// <summary>„1 Änderung" / „3 Änderungen · 2 gewählt".</summary>
     public string AirflowChangesText
     {
         get
         {
-            int total = AirflowChanges.Count;
+            int total = AirflowChanges.Count + AirflowAggregationChanges.Count;
             string count = total == 1
                 ? Localizer.Instance["Airflow.OneChange"]
                 : Localizer.Instance.Format("Airflow.Changes", total);
@@ -124,6 +157,19 @@ public partial class CurveEditorController
 
     private IReadOnlyList<AirflowChange> PickedChanges() => AirflowChanges.Where(r => r.Apply).Select(r => r.Change).ToList();
 
+    // The fans whose ticked row also switches the silent stop on - set in the same history step as the assignments, checked
+    // once more in case the switch moved since the rows were built.
+    private List<FanAssignRow> PickedSilentStops() => AirflowChanges
+        .Where(r => r.Apply && r.SetsSilentStop)
+        .Select(r => Fans.FirstOrDefault(f => f.FanId == r.Change.FanId))
+        .OfType<FanAssignRow>()
+        .Where(f => f.OffersSilentStop(CaseType))
+        .ToList();
+
+
+    private IReadOnlyList<AirflowAggregationChange> PickedAggregationChanges() =>
+        AirflowAggregationChanges.Where(r => r.Apply).Select(r => r.Change).ToList();
+
     partial void OnAirflowTargetChanged(ProfileRow? value)
     {
         ShowAirflowUnchanged = false;
@@ -152,10 +198,11 @@ public partial class CurveEditorController
         }
 
         config ??= BuildConfig();
-        AirflowTuneResult result = AirflowTuneService.Analyze(config, AirflowText.CurveNames(), SensorOption.Labels(Sensors));
+        AirflowTuneResult result = AirflowTuneService.Analyze(config, AirflowText.CurveNames(), SensorOption.Labels(Sensors),
+            ControllableFanIds());
         _airflowResult = result;
 
-        var fans = Fans.Where(f => f.Visible).Select(SchemaFan).ToList();
+        var fans = Fans.Where(f => f.InAirflow).Select(SchemaFan).ToList();
         IReadOnlyList<CaseZone> zones = CaseSchema.Build(fans, CaseType);
         AirflowZones = zones.Where(z => !z.IsTray).ToList();
         AirflowTray = zones.Where(z => z.IsTray).ToList();
@@ -189,16 +236,24 @@ public partial class CurveEditorController
         AirflowEmptiedText = "";
         _airflowCurveLimitReached = false;
         SetAirflowChanges([]);
+        SetAirflowAggregationChanges([]);
         _airflowProposal = null;
         _airflowSkipped.Clear();
+        _airflowAggregationPicks.Clear();
         AirflowTarget = null;
     }
+
+    /// <summary>The fans the backend can control - a hidden one among them still moves air (<see cref="AirflowTuneService.Analyze(AppConfig, IReadOnlyDictionary{string, string}?, IReadOnlyDictionary{string, string}?, IReadOnlySet{string}?)"/>).</summary>
+    private HashSet<string> ControllableFanIds() =>
+        Fans.Where(f => f.CanControl).Select(f => f.FanId).ToHashSet(StringComparer.Ordinal);
 
     private CaseFan SchemaFan(FanAssignRow fan) => new(
         fan.FanId, fan.DisplayName, fan.Location.Value, fan.Manual,
         open: new RelayCommand(() => LocationDialogRequested?.Invoke(this, fan)),
-        tooltip: Localizer.Instance.Format(fan.CanControl ? "Airflow.FanTooltip" : "Airflow.FanTooltipReadOnly",
-            fan.DisplayName, fan.Location.Display));
+        tooltip: Localizer.Instance.Format(
+            !fan.CanControl ? "Airflow.FanTooltipReadOnly" : fan.IsUnmanaged ? "Airflow.FanTooltipHardwareAuto" : "Airflow.FanTooltip",
+            fan.DisplayName, fan.Location.Display),
+        isHardwareAuto: fan.IsUnmanaged);
 
     private IReadOnlyList<MenuChoice> BuildAirflowTargetMenu() => Profiles
         .Select(p => MenuChoice.Value(p.Name, new RelayCommand(() => AirflowTarget = p), ReferenceEquals(p, AirflowTarget),
@@ -212,17 +267,21 @@ public partial class CurveEditorController
             _airflowProposal = null;
             _airflowCurveLimitReached = false;
             SetAirflowChanges([]);
+            SetAirflowAggregationChanges([]);
             AirflowUnchanged = [];
             AirflowRoles = [];
             AirflowEmptiedText = "";
+            OnPropertyChanged(nameof(SelectedAirflowAggregation));
             return;
         }
 
         Profile state = CurrentStateOf(target);
-        var fanIds = Fans.Where(f => f.Visible && f.CanControl).Select(f => f.FanId);
+        var fanIds = Fans.Where(f => f.IsControlled).Select(f => f.FanId);
+        AirflowAggregation? picked = _airflowAggregationPicks.TryGetValue(target.Id, out AirflowAggregation pick) ? pick : null;
         AirflowProposal proposal = AirflowTuneService.Propose(
-            config ?? BuildConfig(), state, fanIds, AirflowText.CurveNames(), SensorOption.Labels(Sensors));
+            config ?? BuildConfig(), state, fanIds, AirflowText.CurveNames(), SensorOption.Labels(Sensors), picked);
         _airflowProposal = proposal;
+        OnPropertyChanged(nameof(SelectedAirflowAggregation));
 
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (CurveConfig curve in state.Curves)
@@ -247,44 +306,91 @@ public partial class CurveEditorController
             rows.Add(new AirflowChangeRow(change, fan.DisplayName, CaseSchema.Label(fan.Location.Value, CaseType),
                 FanLocationOption.DirectionOf(fan.Location.Value), NameOf(change.CurrentCurveId), NameOf(change.ProposedCurveId),
                 isNewCurve: change.ProposedCurveId is not null && existing is null, isCurveOff: existing is { Enabled: false },
-                apply: !_airflowSkipped.Contains(SkipKey(target, change.FanId))));
+                apply: !_airflowSkipped.Contains(SkipKey(target, change.FanId)),
+                setsSilentStop: ReferenceEquals(target, ActiveProfile) && fan.OffersSilentStop(CaseType)
+                    && proposal.RoleCurves.FirstOrDefault(r => r.Curve.Id == change.ProposedCurveId) is { } role
+                    // The flag is a fan's, not a profile's: only for the running profile, and only where the proposed curve
+                    // has a leading 0 % zone (the silent tables) - with any other the fan would never stop.
+                    && SilentStop.HasStopZone(role.Curve.Points)));
         }
         SetAirflowChanges(rows);
         AirflowUnchanged = unchanged;
 
-        AirflowRoles = proposal.RoleCurves.Select(r => RoleTile(target, r, proposal)).ToList();
+        SetAirflowAggregationChanges(proposal.AggregationChanges
+            .Select(change => new AirflowAggregationRow(change,
+                Localizer.Instance.Format("Airflow.AggregationChangeTitle", AirflowText.RoleTitle(change.CurveId, CaseType), change.SourceCount),
+                NameOf(change.CurveId), apply: !_airflowSkipped.Contains(AggregationSkipKey(target, change.CurveId))))
+            .ToList());
+
+        RefreshAirflowRoles();
         RefreshAirflowAfter();
         NotifyAirflowCounts();
     }
 
-    private AirflowRoleTile RoleTile(ProfileRow target, AirflowRoleCurve role, AirflowProposal proposal)
+    // The role tiles name each curve's sources by the aggregation it would have: a ticked aggregation row counts.
+    private void RefreshAirflowRoles()
     {
-        CurveConfig curve = role.Curve;
-        var core = new Curve(curve.Name, curve.Points, curve.InterpolationMode);
+        if (AirflowTarget is not { } target || _airflowProposal is not { } proposal)
+        {
+            AirflowRoles = [];
+            return;
+        }
+        var aggregations = PickedAggregationChanges().ToDictionary(c => c.CurveId, c => c.Proposed, StringComparer.Ordinal);
+        AirflowRoles = proposal.RoleCurves.Select(r => RoleTile(target, r, proposal,
+            aggregations.TryGetValue(r.Curve.Id, out SensorAggregation aggregation) ? aggregation : r.Curve.Aggregation)).ToList();
+    }
+
+    private AirflowRoleTile RoleTile(ProfileRow target, AirflowRoleCurve role, AirflowProposal proposal, SensorAggregation aggregation)
+    {
+        CurveConfig curve = role.Curve with { Aggregation = aggregation };
         var fanNames = proposal.Changes
             .Where(c => c.ProposedCurveId == curve.Id)
             .Select(c => Fans.First(f => f.FanId == c.FanId).DisplayName)
             .ToList();
         // The proposal takes a role curve the profile has as it is - switched off too, which leaves its fans on hardware auto.
         bool off = role.InProfile && !curve.Enabled;
-        return new AirflowRoleTile
+        return AirflowText.RoleTile(curve, CaseType, id => Sensors.FirstOrDefault(s => s.Id == id)?.Name ?? id, fanNames) with
         {
-            Title = AirflowText.RoleTitle(curve.Id),
-            Who = AirflowText.RoleWho(curve.Id),
-            CurveName = curve.Name,
             InProfile = role.InProfile,
             StateText = Localizer.Instance[off ? "Airflow.CurveOff" : role.InProfile ? "Airflow.CurveExists" : "Airflow.CurveFromTemplate"],
             StateTone = off ? StatusTone.Warn : role.InProfile ? StatusTone.Ok : StatusTone.Muted,
             StateTooltip = off ? Localizer.Instance["Airflow.CurveOffTooltip"] : null,
-            Samples = LoopRow.Sample(core),
-            Detail = AirflowText.Sources(curve, id => Sensors.FirstOrDefault(s => s.Id == id)?.Name ?? id),
-            FansText = fanNames.Count > 0 ? string.Join(", ", fanNames) : Localizer.Instance["Airflow.NoFan"],
-            IsUnused = fanNames.Count == 0,
             Open = role.InProfile ? new RelayCommand(() => EditorJumpRequested?.Invoke(this, new EditorJump(target.Id, curve.Id))) : null,
         };
     }
 
     private static string SkipKey(ProfileRow target, string fanId) => target.Id + "\n" + fanId;
+
+    // Its own part after the target id, so a curve id never meets a fan id; ForgetAirflowTicks clears both.
+    private static string AggregationSkipKey(ProfileRow target, string curveId) => target.Id + "\n\naggregation\n" + curveId;
+
+    private void SetAirflowAggregationChanges(IReadOnlyList<AirflowAggregationRow> rows)
+    {
+        foreach (AirflowAggregationRow row in AirflowAggregationChanges)
+            row.PropertyChanged -= OnAirflowAggregationTicked;
+        AirflowAggregationChanges.Clear();
+        foreach (AirflowAggregationRow row in rows)
+        {
+            row.PropertyChanged += OnAirflowAggregationTicked;
+            AirflowAggregationChanges.Add(row);
+        }
+        NotifyAirflowCounts();
+    }
+
+    private void OnAirflowAggregationTicked(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(AirflowAggregationRow.Apply) || sender is not AirflowAggregationRow row
+            || AirflowTarget is not { } target)
+            return;
+        string key = AggregationSkipKey(target, row.Change.CurveId);
+        if (row.Apply)
+            _airflowSkipped.Remove(key);
+        else
+            _airflowSkipped.Add(key);
+        RefreshAirflowRoles();
+        RefreshAirflowAfter();
+        NotifyAirflowCounts();
+    }
 
     private void SetAirflowChanges(IReadOnlyList<AirflowChangeRow> rows)
     {
@@ -323,7 +429,7 @@ public partial class CurveEditorController
             return;
         }
         Profile state = CurrentStateOf(target);
-        Profile after = AirflowTuneService.ApplyTo(state, proposal, PickedChanges());
+        Profile after = AirflowTuneService.ApplyTo(state, proposal, PickedChanges(), PickedAggregationChanges());
         _airflowCurveLimitReached = after.Curves.Count > ConfigLimits.MaxCurvesPerSet;
         var usedAfter = after.Assignments.Select(a => a.CurveId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var usedBefore = state.Assignments.Select(a => a.CurveId).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -346,6 +452,8 @@ public partial class CurveEditorController
     private void NotifyAirflowCounts()
     {
         OnPropertyChanged(nameof(HasAirflowChanges));
+        OnPropertyChanged(nameof(HasAirflowFanChanges));
+        OnPropertyChanged(nameof(HasAirflowAggregationChanges));
         OnPropertyChanged(nameof(AirflowChangesText));
         OnPropertyChanged(nameof(AirflowApplyLabel));
         OnPropertyChanged(nameof(AirflowApplyTooltip));
@@ -368,10 +476,13 @@ public partial class CurveEditorController
     {
         if (AirflowTarget is not { } target || _airflowProposal is not { } proposal)
             return;
-        Profile updated = AirflowTuneService.ApplyTo(CurrentStateOf(target), proposal, PickedChanges());
+        Profile updated = AirflowTuneService.ApplyTo(CurrentStateOf(target), proposal, PickedChanges(), PickedAggregationChanges());
+        List<FanAssignRow> silent = PickedSilentStops();
         ForgetAirflowTicks(target);
         RecordStep(() => // its dirty check recomputes the page
         {
+            foreach (FanAssignRow fan in silent)
+                fan.StopAtZero = true;
             if (ReferenceEquals(target, SelectedProfile))
             {
                 ReloadEditor(updated.Curves, updated.Assignments);
@@ -395,7 +506,7 @@ public partial class CurveEditorController
         if (AirflowTarget is not { } source || _airflowProposal is not { } proposal)
             return;
         Profile created = AirflowTuneService.AsNewProfile(CurrentStateOf(source), proposal, PickedChanges(),
-            NewProfileId(), UniqueAirflowProfileName(source.Name));
+            NewProfileId(), UniqueAirflowProfileName(source.Name), PickedAggregationChanges());
         ProfileRow row = RowOf(created);
         ForgetAirflowTicks(source);
         RecordStep(() =>
@@ -426,106 +537,23 @@ public partial class CurveEditorController
     // The analysis the airflow page shows - kept to rebuild its notices alone when only their actions change.
     private AirflowTuneResult? _airflowResult;
 
-    // Notices with the action that resolves each - built from the analysis and the rows.
+    // Notices with the action that resolves each - built from the analysis and the rows; the actions open „Position
+    // wählen", calibrate the fan or lead to Settings › Lüfter.
     private IReadOnlyList<AirflowHintRow> BuildAirflowHints(AirflowTuneResult result)
     {
-        var hints = new List<AirflowHintRow>();
-        var visible = Fans.Where(f => f.Visible).ToList();
-
-        foreach (FanAssignRow fan in visible.Where(f => f.Location.Value == FanLocation.Unspecified))
-        {
-            hints.Add(new AirflowHintRow(
-                Localizer.Instance.Format(fan.CanControl ? "Airflow.HintNoPosition" : "Airflow.HintNoPositionReadOnly", fan.DisplayName),
-                IsWarn: true, Localizer.Instance["Airflow.SetPosition"],
-                new RelayCommand(() => LocationDialogRequested?.Invoke(this, fan)), Localizer.Instance["Airflow.SetPositionTooltip"]));
-        }
-
-        var uncalibrated = result.UncalibratedCaseFanIds
-            .Select(id => visible.FirstOrDefault(f => f.FanId == id && f.CanControl))
-            .OfType<FanAssignRow>()
+        // The fans on the page, and one turning on an output marked as not connected (its notice offers „Position wählen").
+        var rows = Fans.Where(f => f.InAirflow || f.TurnsOnEmptyMark)
+            .ToDictionary(f => f.FanId, StringComparer.Ordinal);
+        var fans = rows.Values
+            .Select(f => new AirflowHintFan(f.FanId, f.DisplayName, f.Location.Value, f.IsControlled, f.CalibrateCommand, f.TurnsOnEmptyMark))
             .ToList();
-        if (uncalibrated.Count > 0)
-        {
-            FanAssignRow first = uncalibrated[0];
-            string text = uncalibrated.Count == 1
-                ? Localizer.Instance.Format("Airflow.HintUncalibratedOne", first.DisplayName)
-                : Localizer.Instance.Format("Airflow.HintUncalibrated", uncalibrated.Count);
-            // While calibrating cannot start (offline, dry run, another device action) the notice offers no action.
-            hints.Add(_deviceActionsBlocked
-                ? new AirflowHintRow(text, IsWarn: false)
-                : new AirflowHintRow(text, IsWarn: false,
-                    uncalibrated.Count == 1 ? Localizer.Instance["MainWindow.Calibrate"] : Localizer.Instance.Format("Airflow.CalibrateFan", first.DisplayName),
-                    first.CalibrateCommand, Localizer.Instance["Airflow.CalibrateTooltip"]));
-        }
-
-        if (result.IntakeFans == 0 && result.ExhaustFans > 0 && visible.FirstOrDefault(IsExhaust) is { } exhaust)
-            hints.Add(DirectionHint("Airflow.HintNoIntake", exhaust));
-        if (result.ExhaustFans == 0 && result.IntakeFans > 0 && visible.FirstOrDefault(IsIntake) is { } intake)
-            hints.Add(DirectionHint("Airflow.HintNoExhaust", intake));
-
-        if (result.Hints.Contains(AirflowHint.NoCaseFans))
-        {
-            hints.Add(new AirflowHintRow(Localizer.Instance["Airflow.HintNoCaseFans"], IsWarn: false,
-                Localizer.Instance["Airflow.ToFans"], new RelayCommand(() => SettingsSectionRequested?.Invoke(this, SettingsSection.Fans))));
-        }
-
-        // The case type: positions it lacks, sides with both directions, a server fan against the flow.
-        string caseName = CaseTypeText.Name(CaseType);
-        List<FanAssignRow> outside = RowsOf(result.OutOfCaseFanIds);
-        if (outside.Count > 0)
-        {
-            // What it costs differs: a tower or a server leaves the fan out of the balance, an open bench counts component
-            // fans only, a laptop has no balance to leave.
-            string suffix = CaseType switch
-            {
-                CaseType.Open => "Open",
-                CaseType.Laptop => "Laptop",
-                _ => "",
-            };
-            string text = outside.Count == 1
-                ? Localizer.Instance.Format("Airflow.HintNotInCaseOne" + suffix, outside[0].DisplayName, caseName)
-                : Localizer.Instance.Format("Airflow.HintNotInCase" + suffix, outside.Count, caseName);
-            hints.Add(new AirflowHintRow(text, IsWarn: true, Localizer.Instance["Airflow.SetPosition"],
-                new RelayCommand(() => LocationDialogRequested?.Invoke(this, outside[0])),
-                Localizer.Instance.Format("Airflow.SetPositionInCaseTooltip", caseName)));
-        }
-        foreach (AirflowMixedSide side in result.MixedSides)
-        {
-            // The fewer ones are the likelier mistake - that is the fan the action opens.
-            List<FanAssignRow> minority = RowsOf(side.IntakeFanIds.Count <= side.ExhaustFanIds.Count ? side.IntakeFanIds : side.ExhaustFanIds);
-            if (minority.Count == 0)
-                continue;
-            hints.Add(DirectionHintFor(Localizer.Instance.Format("Airflow.HintMixedSide",
-                CaseSchema.SideName(side.Side, CaseType), side.IntakeFanIds.Count, side.ExhaustFanIds.Count), isWarn: false, minority[0]));
-        }
-        List<FanAssignRow> against = RowsOf(result.AgainstFlowFanIds);
-        if (against.Count > 0)
-        {
-            hints.Add(DirectionHintFor(against.Count == 1
-                ? Localizer.Instance.Format("Airflow.HintAgainstFlowOne", against[0].DisplayName)
-                : Localizer.Instance.Format("Airflow.HintAgainstFlow", against.Count), isWarn: true, against[0]));
-        }
-
-        // The role curves' sources are guessed from sensor names - say so when none looks like the CPU.
-        if (result.Hints.Contains(AirflowHint.NoCpuSensorDetected))
-            hints.Add(new AirflowHintRow(AirflowText.DescribeHint(AirflowHint.NoCpuSensorDetected), IsWarn: false));
-        if (result.Hints.Contains(AirflowHint.NoSensorsConfigured))
-            hints.Add(new AirflowHintRow(AirflowText.DescribeHint(AirflowHint.NoSensorsConfigured), IsWarn: true));
-        return hints;
-
-        AirflowHintRow DirectionHint(string key, FanAssignRow fan) => DirectionHintFor(Localizer.Instance[key], isWarn: true, fan);
-
-        AirflowHintRow DirectionHintFor(string text, bool isWarn, FanAssignRow fan) => new(
-            text, isWarn, Localizer.Instance["Airflow.CheckDirection"],
-            new RelayCommand(() => LocationDialogRequested?.Invoke(this, fan)), Localizer.Instance["Airflow.CheckDirectionTooltip"]);
-
-        List<FanAssignRow> RowsOf(IEnumerable<string> ids) =>
-            ids.Select(id => visible.FirstOrDefault(f => f.FanId == id)).OfType<FanAssignRow>().ToList();
-
-        // Only fans the balance counts - one at a position the type lacks is not what the notice is about.
-        bool IsIntake(FanAssignRow f) => IsCaseFan(f, AirflowDirection.Intake);
-        bool IsExhaust(FanAssignRow f) => IsCaseFan(f, AirflowDirection.Exhaust);
-        bool IsCaseFan(FanAssignRow f, AirflowDirection direction) =>
-            FanLocationOption.DirectionOf(f.Location.Value) == direction && CaseSchema.IsInSchema(f.Location.Value, CaseType);
+        var actions = new AirflowHintActions(
+            Open: fan => new RelayCommand(() => LocationDialogRequested?.Invoke(this, rows[fan.FanId])),
+            ToFans: new RelayCommand(() => SettingsSectionRequested?.Invoke(this, SettingsSection.Fans)),
+            PositionTooltip: Localizer.Instance["Airflow.SetPositionTooltip"],
+            DirectionTooltip: Localizer.Instance["Airflow.CheckDirectionTooltip"],
+            InCaseTooltip: caseName => Localizer.Instance.Format("Airflow.SetPositionInCaseTooltip", caseName),
+            CalibrateTooltip: Localizer.Instance["Airflow.CalibrateTooltip"]);
+        return AirflowHintBuilder.Build(result, fans, CaseType, _deviceActionsBlocked, actions);
     }
 }

@@ -18,23 +18,23 @@ public sealed class EnumMatchConverterTests
 
     [Fact]
     public void Convert_SingleToken_MatchesExactStep() =>
-        Assert.Equal(true, Convert(OnboardingStep.Calibration, "Calibration"));
+        Assert.Equal(true, Convert(OnboardingStep.Fans, "Fans"));
 
     [Fact]
     public void Convert_SingleToken_NonMatchingStep_IsFalse() =>
-        Assert.Equal(false, Convert(OnboardingStep.Welcome, "Calibration"));
+        Assert.Equal(false, Convert(OnboardingStep.Welcome, "Fans"));
 
     [Theory]
-    [InlineData(OnboardingStep.Calibration, true)]
-    [InlineData(OnboardingStep.ChooseProfile, true)]
+    [InlineData(OnboardingStep.Fans, true)]
+    [InlineData(OnboardingStep.Airflow, true)]
     [InlineData(OnboardingStep.Done, true)]
     [InlineData(OnboardingStep.Welcome, false)]
     public void Convert_MultiTokenSet_MatchesAnyListedStep(OnboardingStep step, bool expected) =>
-        Assert.Equal(expected, Convert(step, "Calibration,ChooseProfile,Done"));
+        Assert.Equal(expected, Convert(step, "Fans,Airflow,Done"));
 
     [Fact]
     public void Convert_TokensWithWhitespace_AreTrimmed() =>
-        Assert.Equal(true, Convert(OnboardingStep.ChooseProfile, " Welcome , ChooseProfile "));
+        Assert.Equal(true, Convert(OnboardingStep.Airflow, " Welcome , Airflow "));
 
     [Fact]
     public void Convert_NullValue_IsFalse() =>

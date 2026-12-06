@@ -25,12 +25,12 @@ public partial class MainController
         HardwareChangeController changes = new(
             _sink.SendAcceptHardwareAsync,
             _sink.SendForgetHardwareAsync,
-            ArmConfigResync,
+            until => ArmConfigResync(until),
             CancelConfigResync,
             () => Editor.HasUnsavedChanges,
             id => _fanRows.GetValueOrDefault(id),
             onClosed: () => _hardwareChanges = null);
-        changes.Apply(live);
+        changes.Apply(live, fresh: true); // a new dialog has no grace to count down yet
         if (changes.Cards.Count == 0)
             return;
         _hardwareChanges = changes;

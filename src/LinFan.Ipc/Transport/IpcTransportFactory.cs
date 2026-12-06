@@ -47,8 +47,16 @@ public static class IpcTransportFactory
         return false;
     }
 
+    /// <summary>
+    /// The daemon holding the endpoint, probed with its owner checked (see <see cref="EndpointHolder"/>); <c>null</c> when
+    /// the endpoint is free, held by an owner that is not trusted, or nobody answers. Always <c>null</c> off Windows: only
+    /// the Windows service waits for a holder.
+    /// </summary>
+    public static EndpointHolder? ProbeEndpointHolder(string endpoint, CancellationToken ct) =>
+        OperatingSystem.IsWindows() ? NamedPipeServerTransport.ProbeHolder(endpoint, ct) : null;
+
     private static bool IsUnix => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
     private static PlatformNotSupportedException Unsupported() => new(
-        "Kein Transport für dieses Betriebssystem: Unix-Domain-Socket (Linux/macOS) bzw. Named Pipe (Windows).");
+        "No transport for this operating system: Unix domain socket (Linux/macOS) or named pipe (Windows).");
 }

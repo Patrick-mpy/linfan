@@ -42,7 +42,8 @@ public interface IFanController : IDisposable
 
     /// <summary>
     /// Ob aktuell Schreibzugriff auf den Kanal besteht. Über die Instanzlebensdauer <b>stabil</b> und
-    /// deckungsgleich mit <see cref="FanDescriptor.CanControl"/> derselben <paramref name="id"/>.
+    /// deckungsgleich mit <see cref="FanDescriptor.CanControl"/> derselben <paramref name="id"/> (a channel that comes
+    /// back after an <see cref="IHardwareRescan.Rescan"/> is checked again, its descriptor along with it).
     /// <c>true</c> impliziert, dass <see cref="SetPwm"/>/<see cref="SetMode"/> für diesen Kanal nicht
     /// wegen fehlender Rechte werfen. Für eine bekannte (per <see cref="DiscoverFans"/> gemeldete) id wirft
     /// dieser Aufruf nicht; für eine unbekannte id darf geworfen werden.
@@ -51,11 +52,19 @@ public interface IFanController : IDisposable
 
     /// <summary>
     /// The current control mode - for display only, nothing decides on it. A channel without a control mode reports
-    /// <see cref="FanMode.Auto"/>; one whose mode cannot be read right now throws <see cref="IOException"/> rather than
+    /// <see cref="FanMode.Auto"/> (<see cref="FanMode.Manual"/> while this instance drives it, until its hand-back); one whose mode cannot be read right now throws <see cref="IOException"/> rather than
     /// guess (an unreadable manual channel must not show as Auto). An unknown id may throw anything.
     /// </summary>
     FanMode GetMode(FanId id);
 
+    /// <summary>
+    /// Switches the channel between firmware control and manual. A channel without an auto mode - or whose auto is out of
+    /// reach right now (a mode-group member another driven or held member keeps manual) - throws
+    /// <see cref="NotSupportedException"/> for <see cref="FanMode.Auto"/>; its callers hand it back at full speed instead,
+    /// as <see cref="RestoreDefaults"/> does on a channel it wrote. A backend that set the full speed itself throws
+    /// <see cref="KeptAtFullSpeedException"/> - only then is the fan known to run at it. A channel that is not
+    /// controllable refuses <see cref="FanMode.Manual"/> the same way, before any write.
+    /// </summary>
     void SetMode(FanId id, FanMode mode);
 
     /// <summary>
@@ -76,6 +85,9 @@ public interface IFanController : IDisposable
     /// <summary>
     /// Fail-Safe: bringt <b>jeden</b> steuerbaren Kanal in einen kühlungs-sicheren Zustand - Hardware-Auto
     /// (Firmware regelt selbst), ersatzweise Volllast (255), wenn der Kanal keinen Auto-Modus kennt.
+    /// Exception: a channel without an automatic mode whose only hand-back is a fixed value (Windows USB fan controllers)
+    /// is left as it is if this instance never wrote it, unless a crashed predecessor makes the saved state untrusted.
+    /// Other backends write full speed there.
     /// <para>
     /// Bewusst <b>unabhängig</b> vom bei Discovery gelesenen Zustand: der kann Manual/niedrig gewesen sein
     /// (z. B. weil ein früherer Lauf abgestürzt ist) und würde den Lüfter ohne aktiven Watchdog dort

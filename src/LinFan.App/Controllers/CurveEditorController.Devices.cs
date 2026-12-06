@@ -7,7 +7,7 @@ using LinFan.App.Services;
 
 namespace LinFan.App.Controllers;
 
-// Geräte-Tab: Sensor-/Lüfter-Zeilen-Filter (Suche, „Versteckte ausblenden“).
+// Geräte-Tab: Sensor-/Lüfter-Zeilen-Filter (Suche, bei Sensoren „Ausgeblendete anzeigen“).
 public partial class CurveEditorController
 {
     // --- Sensoren-Zeile: Sichtbarkeit (Quell-Filter) + Gruppe ------------------
@@ -61,16 +61,13 @@ public partial class CurveEditorController
         NotifyHiddenSensors();
     }
 
-    partial void OnFanSearchChanged(string value)
+    partial void OnFanSearchChanged(string? oldValue, string newValue)
     {
+        // A search looks into the block „Nicht gesteuert" too - it opens when one starts (and can be folded again).
+        if (string.IsNullOrWhiteSpace(oldValue) && !string.IsNullOrWhiteSpace(newValue))
+            OpenUnmanagedSection();
         RebuildFilteredFans();
         ClearFanSearchCommand.NotifyCanExecuteChanged();
-    }
-
-    partial void OnShowHiddenFansChanged(bool value)
-    {
-        RebuildFilteredFans();
-        NotifyHiddenFans();
     }
 
     public bool IsSearchingSensors => !string.IsNullOrWhiteSpace(SensorSearch);
@@ -87,17 +84,11 @@ public partial class CurveEditorController
 
     private int HiddenSensorCount => Sensors.Count(s => !s.Visible);
 
-    private int HiddenFanCount => Fans.Count(f => !f.Visible);
-
     /// <summary>„Ausgeblendete anzeigen (2)".</summary>
     public string ShowHiddenSensorsLabel => Localizer.Instance.Format("MainWindow.ShowHidden", HiddenSensorCount);
 
-    public string ShowHiddenFansLabel => Localizer.Instance.Format("MainWindow.ShowHidden", HiddenFanCount);
-
     // Nothing hidden: nothing to show or leave out - unless the hidden ones are left out right now, so it can go back on.
     public bool CanToggleHiddenSensors => HiddenSensorCount > 0 || !ShowHiddenSensors;
-
-    public bool CanToggleHiddenFans => HiddenFanCount > 0 || !ShowHiddenFans;
 
     /// <summary>Esc or the × in the search field; only while there is something to clear (else Esc goes on).</summary>
     [RelayCommand(CanExecute = nameof(IsSearchingSensors))]
@@ -110,12 +101,6 @@ public partial class CurveEditorController
     {
         OnPropertyChanged(nameof(ShowHiddenSensorsLabel));
         OnPropertyChanged(nameof(CanToggleHiddenSensors));
-    }
-
-    private void NotifyHiddenFans()
-    {
-        OnPropertyChanged(nameof(ShowHiddenFansLabel));
-        OnPropertyChanged(nameof(CanToggleHiddenFans));
     }
 
     private void RebuildFilteredSensors()
@@ -134,8 +119,6 @@ public partial class CurveEditorController
     private void RebuildFilteredFans()
     {
         IEnumerable<FanAssignRow> view = Fans;
-        if (!ShowHiddenFans)
-            view = view.Where(f => f.Visible);
         if (!string.IsNullOrWhiteSpace(FanSearch))
             view = view.Where(f => FilteredListView.Matches(FanSearch, f.DisplayName, f.HardwareName));
         FilteredListView.Sync(FilteredFans, view);

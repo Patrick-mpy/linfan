@@ -2,6 +2,7 @@
 
 using Avalonia;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Styling;
 using LinFan.App.Services;
 
@@ -28,7 +29,10 @@ public class LayoutTokenTests
         Assert.Equal(expected, Assert.IsType<double>(value));
     }
 
-    /// <summary>The radii differ per theme: rounded everywhere, square in the terminal theme.</summary>
+    /// <summary>
+    /// The radii differ per theme: rounded in light, dark and high contrast, square in terminal, blueprint, brutal and
+    /// cockpit (whose corners are cut by Controls/Chamfer instead).
+    /// </summary>
     [AvaloniaTheory]
     [InlineData("RadiusXxs", 2.0)]
     [InlineData("RadiusXs", 4.0)]
@@ -45,8 +49,11 @@ public class LayoutTokenTests
             Assert.True(Application.Current!.TryGetResource(key, variant, out object? value), $"Radius-Token '{key}' fehlt in {variant}.");
             Assert.Equal(new CornerRadius(expected), Assert.IsType<CornerRadius>(value));
         }
-        Assert.True(Application.Current!.TryGetResource(key, ThemeVariantMap.Terminal, out object? square));
-        Assert.Equal(new CornerRadius(0), Assert.IsType<CornerRadius>(square));
+        foreach (ThemeVariant variant in new[] { ThemeVariantMap.Terminal, ThemeVariantMap.Blueprint, ThemeVariantMap.Brutal, ThemeVariantMap.Cockpit })
+        {
+            Assert.True(Application.Current!.TryGetResource(key, variant, out object? square), $"Radius-Token '{key}' fehlt in {variant}.");
+            Assert.Equal(new CornerRadius(0), Assert.IsType<CornerRadius>(square));
+        }
     }
 
     /// <summary>
@@ -69,6 +76,40 @@ public class LayoutTokenTests
         Assert.NotSame(Get("MonoFontFamily", ThemeVariant.Dark), Get("ContentControlThemeFontFamily", ThemeVariant.Dark));
         Assert.Equal(13.0, Get("ControlContentThemeFontSize", ThemeVariantMap.Terminal));
         Assert.Equal(14.0, Get("ControlContentThemeFontSize", ThemeVariant.Dark));
+    }
+
+    /// <summary>The square themes square FluentTheme's own controls too - the slider thumb included.</summary>
+    [AvaloniaFact]
+    public void Square_themes_square_fluent()
+    {
+        foreach (ThemeVariant variant in new[] { ThemeVariantMap.Blueprint, ThemeVariantMap.Brutal, ThemeVariantMap.Cockpit })
+            foreach (string key in new[] { "ControlCornerRadius", "OverlayCornerRadius", "SliderThumbCornerRadius" })
+            {
+                Assert.True(Application.Current!.TryGetResource(key, variant, out object? value), $"{key} missing in {variant}.");
+                Assert.Equal(new CornerRadius(0), value);
+            }
+    }
+
+    /// <summary>
+    /// Blueprint and brutal set the interface in a face of their own; cockpit keeps Inter for body text and has its
+    /// condensed face for headings. Nothing is bundled: each chain ends in Inter, the app's own face.
+    /// </summary>
+    [AvaloniaFact]
+    public void New_themes_name_their_faces_with_inter_last()
+    {
+        object? Get(string key, ThemeVariant variant) =>
+            Application.Current!.TryGetResource(key, variant, out object? value) ? value : null;
+
+        Assert.Same(Get("BlueprintFontFamily", ThemeVariant.Dark), Get("ContentControlThemeFontFamily", ThemeVariantMap.Blueprint));
+        Assert.Same(Get("BrutalFontFamily", ThemeVariant.Dark), Get("ContentControlThemeFontFamily", ThemeVariantMap.Brutal));
+        Assert.Same(Get("ContentControlThemeFontFamily", ThemeVariant.Dark), Get("ContentControlThemeFontFamily", ThemeVariantMap.Cockpit));
+
+        foreach (string key in new[] { "BlueprintFontFamily", "BrutalFontFamily", "CockpitHeadingFontFamily" })
+        {
+            FontFamily family = Assert.IsType<FontFamily>(Get(key, ThemeVariant.Dark));
+            Assert.True(family.FamilyNames.Count > 2, key);
+            Assert.Equal("Inter", family.FamilyNames[family.FamilyNames.Count - 1]);
+        }
     }
 
     /// <summary>The header's area tabs: 15 px text, 52 px tall beside the wordmark, 44 px in their own row (narrow window).</summary>

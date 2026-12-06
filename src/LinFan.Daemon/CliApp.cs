@@ -13,23 +13,55 @@ using LinFan.Ipc.Transport;
 namespace LinFan.Daemon;
 
 /// <summary>
-/// Phase-0-Kommandozeile. Beweist den Hardware-Kern auf Linux: Sensoren auflisten, Drehzahlen
-/// live anzeigen, einen Lüfter manuell setzen (mit Temperatur-Watchdog) und auf Auto zurückstellen.
-/// Vollwertiger Hintergrunddienst + IPC folgen in Phase 1.
+/// The daemon's command line: lists sensors and fans, shows speeds live, sets a fan by hand (with a temperature watchdog),
+/// calibrates, puts fans back on hardware auto, and talks to a running daemon over IPC.
 /// </summary>
 internal static class CliApp
 {
-    private const double SafetyLimitC = 90.0; // Fail-Safe-Obergrenze für manuelle Eingriffe
+    /// <summary>
+    /// <c>calibrate</c> ran, but discarded its measurement (the speed did not follow the PWM). Not 3: that one means
+    /// refused or aborted - next to a daemon, over-temperature, no control - before a usable series existed.
+    /// </summary>
+    internal const int MeasurementDiscardedExit = 4;
+
+    private const double SafetyLimitC = 90.0; // fail-safe ceiling for manual changes
 
     /// <summary>
-    /// So viele aufeinanderfolgende Zyklen ohne lesbare Temperatur beenden das manuelle Halten sicher
-    /// (Fail-Safe): einen festen PWM ohne aktiven Watchdog zu halten ist unzulässig. Analog
-    /// <c>ControlLoop.MaxBlindTicks</c> / <c>IdentifyCoordinator.MaxBlindGuards</c>.
+    /// This many cycles in a row without a readable temperature end the manual hold safely (fail-safe): a fixed PWM must
+    /// not be held without an active watchdog. As <c>ControlLoop.MaxBlindTicks</c> /
+    /// <see cref="TemperatureGuard.MaxBlindGuards"/>.
     /// </summary>
     private const int MaxBlindHolds = 3;
 
     public static Task<int> RunAsync(string[] args) =>
-        RunAsync(args, BackendFactory.Create, IpcEndpoint.ClientCandidates());
+        args.Length > 0 && args[0].Equals("hwdump", StringComparison.OrdinalIgnoreCase)
+            ? Task.FromResult(HwDump())
+            : RunAsync(args, BackendFactory.Create, IpcEndpoint.ClientCandidates());
+
+    // Read-only and daemon-independent: loads its own LHM instance, writes no control, so it needs none of the
+    // refusal or restore logic of the fan commands.
+    private static int HwDump()
+    {
+        // Without administrator rights LHM loads no driver: no SuperIO fans, no CPU readings - a misleading dump.
+        if (!Privileges.IsElevated())
+            Console.Error.WriteLine("Warning: without administrator rights the mainboard's sensors and fans are missing; "
+                + "run it again in an administrator console.");
+        try
+        {
+            BackendFactory.DumpInventory(Console.Out);
+            return 0;
+        }
+        catch (PlatformNotSupportedException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"hwdump failed (needs administrator rights): {ex.Message}");
+            return 1;
+        }
+    }
 
     /// <param name="args">The command line.</param>
     /// <param name="createBackends">The hardware backends - created only once the command may run (a test seam).</param>
@@ -60,7 +92,7 @@ internal static class CliApp
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
-            e.Cancel = true;   // sauber beenden statt hartem Abbruch → finally läuft → Fail-Safe
+            e.Cancel = true;   // end cleanly instead of a hard abort → the finally runs → fail-safe
             cts.Cancel();
         };
         // Ctrl+C is not the only way out: `kill` (SIGTERM), a closed terminal or dropped SSH session (SIGHUP) and Ctrl+\
@@ -77,11 +109,13 @@ internal static class CliApp
         using var sighup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, Stop);
         using var sigquit = PosixSignalRegistration.Create(PosixSignal.SIGQUIT, Stop);
 
-        // IPC-Client-Befehle sprechen nur mit dem Daemon - kein eigenes Hardware-Backend laden.
+        // IPC client commands only talk to the daemon - no hardware backend of their own.
         switch (command)
         {
             case "monitor-ipc": return await MonitorIpcAsync(cts.Token);
             case "reload": return await ReloadAsync(cts.Token);
+            // Loads a kernel module and touches no fan: also next to a running daemon, whose rescan then finds the chip.
+            case "load-driver": return BackendFactory.LoadSensorDriver(cts.Token);
             case "help" or "-h" or "--help": return Help();
         }
 
@@ -90,7 +124,7 @@ internal static class CliApp
             return 3;
         if (cts.IsCancellationRequested)
         {
-            Console.Error.WriteLine("Abgebrochen - nichts geschrieben."); // Ctrl+C while the probe waited
+            Console.Error.WriteLine("Canceled - nothing written."); // Ctrl+C while the probe waited
             return 1;
         }
 
@@ -109,17 +143,21 @@ internal static class CliApp
         {
             // As in DaemonHost: an exit code, not an unhandled exception and its core dump - `restore` runs as the units'
             // ExecStopPost and must end cleanly when the backend cannot start either.
-            Console.Error.WriteLine($"Hardware-Backend nicht startbar: {ex.Message}");
+            Console.Error.WriteLine($"The hardware backend cannot start: {ex.Message}");
             return 1;
         }
 
+        // The same pump guard the daemon has, from the saved config: a pump is never written below its floor and never
+        // handed to firmware auto here either. Best-effort - an unreadable config means the pump channels are unknown.
+        fans = GuardPumps(fans, command);
+
         // E.g. another LinFan process of this boot wrote the fans (Windows): explains why they end on 100 %.
         if (sensors is IBackendDiagnostics diagnostics)
-            diagnostics.RuntimeWarning += message => Console.Error.WriteLine($"Warnung: {message}");
+            diagnostics.RuntimeWarning += message => Console.Error.WriteLine($"Warning: {message}");
 
-        // Fail-Safe-Restore nur nach Kommandos, die PWM tatsächlich verändern. Ein pauschales
-        // RestoreDefaults nach read-only-Kommandos (`list`/`monitor`/`init`) würfe ALLE Lüfter kurz auf
-        // Hardware-Auto - neben einem laufenden Daemon riss das dessen Kurvenregelung für einen Moment weg.
+        // The fail-safe restore only after commands that really change a PWM. A blanket RestoreDefaults after read-only
+        // commands (`list`/`monitor`/`init`) would put EVERY fan on hardware auto for a moment - next to a running daemon
+        // that broke its curve control.
         // The backend's Dispose below keeps to that too: it restores only if this process wrote a fan.
         bool touchesPwm = CommandTouchesPwm(command);
         try
@@ -139,15 +177,31 @@ internal static class CliApp
         finally
         {
             if (touchesPwm)
-                fans.RestoreDefaults();      // Fail-Safe: nach `set`/`calibrate` sicher auf Auto zurück
+                fans.RestoreDefaults();      // fail-safe: back to auto after `set`/`calibrate`
             (sensors as IDisposable)?.Dispose();
         }
     }
 
+    private static IFanController GuardPumps(IFanController fans, string command)
+    {
+        var guard = PumpGuardFanController.Wrap(fans);
+        try
+        {
+            guard.SetPumps(PumpProtection.PumpIds(ConfigSanitizer.Sanitize(new JsonConfigStore().Load(), out _)));
+        }
+        catch (Exception ex)
+        {
+            if (CommandTouchesPwm(command) || command == "restore")
+                Console.Error.WriteLine(
+                    $"Warning: the config is not readable ({ex.Message}) - the pump channels are unknown, pumps are not protected.");
+        }
+        return guard;
+    }
+
     /// <summary>
-    /// Verändert das Kommando PWM (und braucht daher den Fail-Safe-Restore beim Verlassen)? Nur <c>set</c>
-    /// (manueller PWM) und <c>calibrate</c> (Rampe) schreiben; <c>list</c>/<c>monitor</c>/<c>init</c> sind
-    /// read-only und <c>auto</c> setzt genau einen Lüfter explizit auf Auto (kein Rückstellen aller nötig).
+    /// Does the command change a PWM (and so need the fail-safe restore on its way out)? Only <c>set</c> (manual PWM) and
+    /// <c>calibrate</c> (ramp) write; <c>list</c>/<c>monitor</c>/<c>init</c> are read-only, and <c>auto</c> puts exactly
+    /// one fan on auto itself (no restore of all needed).
     /// </summary>
     internal static bool CommandTouchesPwm(string command) => command is "set" or "calibrate";
 
@@ -163,21 +217,21 @@ internal static class CliApp
     /// </summary>
     internal static bool RefusedNextToDaemon(string command, IEnumerable<string> endpoints)
     {
-        const string stopTheService = "Erst den Dienst stoppen (Linux: systemctl stop linfan-daemon, Windows: Stop-Service LinFan)";
+        const string stopTheService = "Stop the service first (Linux: systemctl stop linfan-daemon, Windows: Stop-Service LinFan)";
         string? why = command switch
         {
-            "set" or "calibrate" => "würde gegen seine Regelung arbeiten und am Ende alle Lüfter auf Hardware-Auto stellen. "
-                + stopTheService + " oder für einen Test den Manuell-Modus der GUI nutzen. 'auto' und 'restore' laufen "
-                + "weiter, wirken neben dem Daemon aber nur bis zu seinem nächsten Write.",
-            "init" => "schreibt eine neue Konfiguration - solange der Daemon läuft, ist er ihr alleiniger Schreiber. "
-                + "Kurven und Zuordnungen in der GUI einrichten (Einstellungen › „Auf Werkszustand zurücksetzen“ startet "
-                + "die Einrichtung neu). " + stopTheService + ".",
+            _ when CommandTouchesPwm(command) => "would work against its control and put every fan on hardware auto when "
+                + "it ends. " + stopTheService + ", or use the GUI's manual mode for a test. 'auto' and 'restore' still "
+                + "run, but next to the daemon they only last until its next write.",
+            "init" => "writes a new config - while the daemon runs, it is the config's only writer. Set up curves and "
+                + "assignments in the GUI (Settings › \"Reset to factory defaults\" starts the setup again). "
+                + stopTheService + ".",
             _ => null,
         };
         if (why is null || endpoints.FirstOrDefault(IpcTransportFactory.IsEndpointHeld) is not { } held)
             return false;
 
-        Console.Error.WriteLine($"Abbruch: an {held} läuft bereits ein LinFan-Daemon - '{command}' {why}");
+        Console.Error.WriteLine($"Refused: a LinFan daemon already runs at {held} - '{command}' {why}");
         return true;
     }
 
@@ -191,19 +245,19 @@ internal static class CliApp
         catch (Exception ex)
         {
             Console.Error.WriteLine(
-                $"Kein Daemon erreichbar ({string.Join(", ", IpcEndpoint.ClientCandidates())}): {ex.Message}");
-            Console.Error.WriteLine("Zuerst in einem anderen Terminal 'run' starten (für Steuerung als Root).");
+                $"No daemon reachable ({string.Join(", ", IpcEndpoint.ClientCandidates())}): {ex.Message}");
+            Console.Error.WriteLine("Start 'run' in another terminal first (as root to control the fans).");
             return 2;
         }
 
-        Console.WriteLine($"Verbunden mit {client.ConnectedPath} - Strg+C beendet.");
+        Console.WriteLine($"Connected to {client.ConnectedPath} - Ctrl+C ends.");
         try
         {
             await foreach (IpcSnapshot? snap in client.ReadSnapshotsAsync(ct))
             {
                 if (snap is null)
                 {
-                    Console.WriteLine($"── {DateTime.Now:HH:mm:ss} · Snapshot nicht lesbar (andere Version des Dienstes?)");
+                    Console.WriteLine($"── {DateTime.Now:HH:mm:ss} · snapshot not readable (another version of the service?)");
                     continue;
                 }
 
@@ -217,12 +271,12 @@ internal static class CliApp
                                   + UntrustedText.Escape(f.Mode));
                 }
                 Console.Write(sb.ToString());
-                Console.Out.Flush(); // sofort sichtbar, auch wenn per Signal beendet
+                Console.Out.Flush(); // visible at once, also when a signal ends the process
             }
         }
         catch (OperationCanceledException)
         {
-            // Strg+C
+            // Ctrl+C
         }
         return 0;
     }
@@ -237,12 +291,12 @@ internal static class CliApp
         catch (Exception ex)
         {
             Console.Error.WriteLine(
-                $"Kein Daemon erreichbar ({string.Join(", ", IpcEndpoint.ClientCandidates())}): {ex.Message}");
+                $"No daemon reachable ({string.Join(", ", IpcEndpoint.ClientCandidates())}): {ex.Message}");
             return 2;
         }
 
         await client.SendCommandAsync(new IpcCommand(IpcCommand.Reload), ct);
-        Console.WriteLine("reload gesendet - der Daemon liest die Konfiguration neu ein.");
+        Console.WriteLine("reload sent - the daemon reads its config again.");
         return 0;
     }
 
@@ -251,37 +305,37 @@ internal static class CliApp
     /// a channel that lacks write access - not one without a control interface (an SMC channel without target and mode
     /// keys, for instance) or a driver lock.
     /// </summary>
-    internal static string ControlText(FanDescriptor fan, bool elevated) => fan.CanControl ? "steuerbar" : fan.ReadOnlyReason switch
+    internal static string ControlText(FanDescriptor fan, bool elevated) => fan.CanControl ? "controllable" : fan.ReadOnlyReason switch
     {
-        FanReadOnlyReason.NoWriteAccess when !elevated => $"read-only ({Privileges.ElevationTerm} nötig)",
-        FanReadOnlyReason.NoWriteAccess => "read-only (kein Schreibzugriff)",
-        FanReadOnlyReason.DriverLocked => "read-only (Treiber-Sperre)",
-        FanReadOnlyReason.NoControlInterface => "read-only (keine Steuerung)",
+        FanReadOnlyReason.NoWriteAccess when !elevated => $"read-only ({Privileges.ElevationTerm} needed)",
+        FanReadOnlyReason.NoWriteAccess => "read-only (no write access)",
+        FanReadOnlyReason.DriverLocked => "read-only (driver lock)",
+        FanReadOnlyReason.NoControlInterface => "read-only (no control interface)",
         _ => "read-only",
     };
 
     private static int List(ISensorBackend sensors, IFanController fans)
     {
-        Console.WriteLine($"LinFan Phase-0-Spike · {Runtime()}");
+        Console.WriteLine($"LinFan · {Runtime()}");
         Console.WriteLine();
 
         var all = sensors.DiscoverSensors();
         var temps = all.Where(s => s.Kind == SensorKind.Temperature).ToList();
         var rpms = all.Where(s => s.Kind == SensorKind.FanRpm).ToList();
 
-        Console.WriteLine($"Temperatursensoren ({temps.Count}):");
+        Console.WriteLine($"Temperature sensors ({temps.Count}):");
         foreach (var s in temps)
             Console.WriteLine($"  {s.Name,-24} {Fmt(sensors.ReadValue(s.Id), "°C"),-12} [{s.Id}]");
 
         Console.WriteLine();
-        Console.WriteLine($"Drehzahl-Sensoren ({rpms.Count}):");
+        Console.WriteLine($"Speed sensors ({rpms.Count}):");
         foreach (var s in rpms)
             Console.WriteLine($"  {s.Name,-24} {Fmt(sensors.ReadValue(s.Id), "RPM"),-12} [{s.Id}]");
 
         var fanList = fans.DiscoverFans();
         bool elevated = Privileges.IsElevated();
         Console.WriteLine();
-        Console.WriteLine($"PWM-/Lüfter-Kanäle ({fanList.Count}):");
+        Console.WriteLine($"Fan channels ({fanList.Count}):");
         foreach (var f in fanList)
         {
             byte pwm = fans.GetPwm(f.Id);
@@ -292,13 +346,13 @@ internal static class CliApp
         if (!elevated)
         {
             Console.WriteLine();
-            Console.WriteLine("Hinweis: Ohne Root sind nur Lesezugriffe möglich. Für 'set' mit sudo starten.");
+            Console.WriteLine("Note: without root only reads are possible. Run 'set' with sudo.");
         }
 
         if (sensors is IBackendDiagnostics { StartupWarning: { } warning })
         {
             Console.WriteLine();
-            Console.WriteLine($"Warnung: {warning}");
+            Console.WriteLine($"Warning: {warning}");
         }
         return 0;
     }
@@ -309,7 +363,7 @@ internal static class CliApp
         var temps = all.Where(s => s.Kind == SensorKind.Temperature).ToList();
         var rpms = all.Where(s => s.Kind == SensorKind.FanRpm).ToList();
 
-        Console.WriteLine("Live-Monitor - Strg+C beendet.");
+        Console.WriteLine("Live monitor - Ctrl+C ends.");
         while (!ct.IsCancellationRequested)
         {
             var sb = new StringBuilder();
@@ -335,7 +389,7 @@ internal static class CliApp
 
         if (args.Length < 3 || !byte.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte pwm))
         {
-            Console.Error.WriteLine("Aufruf: set <fanId> <0-255>");
+            Console.Error.WriteLine("Usage: set <fanId> <0-255>");
             return 1;
         }
 
@@ -343,19 +397,27 @@ internal static class CliApp
         var fan = fans.DiscoverFans().FirstOrDefault(f => f.Id == id);
         if (fan is null)
         {
-            Console.Error.WriteLine($"Unbekannter Lüfter: {id}. 'list' zeigt gültige IDs.");
+            Console.Error.WriteLine($"Unknown fan: {id}. 'list' shows the valid ids.");
             return 1;
         }
 
-        if (!Privileges.IsElevated())
-            Console.WriteLine($"Warnung: nicht als {Privileges.ElevationTerm} - Schreibzugriff schlägt voraussichtlich fehl.");
+        // A pump is held by the daemon (floor, standstill fail-safe); this command has no standstill watch of its own.
+        if (fans is PumpGuardFanController pumpGuard && pumpGuard.IsPumpChannel(id))
+        {
+            Console.Error.WriteLine(
+                $"Refused: {fan.Name} is marked as a pump - only the daemon controls pumps (floor, standstill watch).");
+            return 3;
+        }
 
-        // Fail-Safe vor dem Eingriff: bei Übertemperatur gar nicht erst manuell werden.
+        if (!Privileges.IsElevated())
+            Console.WriteLine($"Warning: not running as {Privileges.ElevationTerm} - writing will probably fail.");
+
+        // Fail-safe before the change: at over-temperature never go manual in the first place.
         double hottest = SensorAggregator.Hottest(sensors);
         if (!double.IsNaN(hottest) && hottest >= SafetyLimitC)
         {
             Console.Error.WriteLine(
-                $"Abbruch: {hottest:0.0} °C ≥ {SafetyLimitC} °C - Fail-Safe, kein manueller Eingriff.");
+                $"Refused: {hottest:0.0} °C ≥ {SafetyLimitC} °C - fail-safe, no manual change.");
             return 3;
         }
 
@@ -363,18 +425,18 @@ internal static class CliApp
         {
             fans.SetMode(id, FanMode.Manual);
             fans.SetPwm(id, pwm);
-            Console.WriteLine($"{fan.Name}: pwm={pwm} ({Percent(pwm)}%) gesetzt (Manual).");
+            Console.WriteLine($"{fan.Name}: pwm={pwm} ({Percent(pwm)}%) set (Manual).");
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or NotSupportedException)
         {
-            Console.Error.WriteLine($"Schreibfehler: {ex.Message}");
+            Console.Error.WriteLine($"Write error: {ex.Message}");
             Console.Error.WriteLine(
-                "ThinkPad: thinkpad_acpi mit 'fan_control=1' laden. Allgemein: als Root ausführen.");
+                "ThinkPad: load thinkpad_acpi with 'fan_control=1'. Otherwise: run it as root.");
             return 3;
         }
 
-        // Wert halten, dabei Live-Drehzahl anzeigen und die Temperatur überwachen (Watchdog), bis Strg+C.
-        Console.WriteLine("Halte Wert, überwache Drehzahl & Temperatur … (Strg+C beendet und stellt Auto wieder her)");
+        // Hold the value, show the live speed and watch the temperature (watchdog) until Ctrl+C.
+        Console.WriteLine("Holding the value, watching speed and temperature … (Ctrl+C ends and puts the fan back on auto)");
         int blindHolds = 0;
         while (!ct.IsCancellationRequested)
         {
@@ -382,9 +444,9 @@ internal static class CliApp
             string rpm = "-";
             if (fan.Tachometer is { } tach)
             {
-                // Defensiv wie SensorAggregator.ReadOrNaN: ein werfender Tacho-Kanal (EIO o. Ä.) darf den
-                // Watchdog-Loop nicht abreißen - sonst greift der Blind-Hold-Abbruch bei gleichzeitig
-                // kaputtem Tacho nie. Der Wert ist reine Anzeige; die Regelung hängt an `t` (bereits defensiv).
+                // Defensive like SensorAggregator.ReadOrNaN: a throwing tach channel (EIO or the like) must not break
+                // the watchdog loop - else the blind-hold abort never fires while the tach is broken too. The value is
+                // display only; the hold depends on `t` (defensive already).
                 try { rpm = Fmt(sensors.ReadValue(tach), "RPM"); }
                 catch { rpm = Fmt(double.NaN, "RPM"); }
             }
@@ -392,19 +454,19 @@ internal static class CliApp
 
             if (!double.IsNaN(t) && t >= SafetyLimitC)
             {
-                Console.Error.WriteLine($"Übertemperatur {t:0.0} °C - Fail-Safe: zurück auf Auto.");
+                Console.Error.WriteLine($"Over-temperature {t:0.0} °C - fail-safe: back to auto.");
                 fans.RestoreDefaults();
                 return 3;
             }
 
-            // „Temperatur unbekannt" ist nicht „alles in Ordnung": nach einigen blinden Zyklen sicher auf
-            // Auto, statt den festen PWM ohne Watchdog zu halten (analog ControlLoop/IdentifyCoordinator).
+            // "Temperature unknown" is not "all fine": after a few blind cycles back to auto, instead of holding the
+            // fixed PWM without a watchdog (as ControlLoop/IdentifyCoordinator do).
             if (double.IsNaN(t))
             {
                 if (++blindHolds >= MaxBlindHolds)
                 {
                     Console.Error.WriteLine(
-                        $"Keine lesbare Temperatur seit {blindHolds} Zyklen - Fail-Safe: zurück auf Auto.");
+                        $"No readable temperature for {blindHolds} cycles - fail-safe: back to auto.");
                     fans.RestoreDefaults();
                     return 3;
                 }
@@ -420,11 +482,17 @@ internal static class CliApp
         return 0;
     }
 
-    private static int Auto(IFanController fans, string[] args)
+    /// <summary>
+    /// Puts one fan on hardware auto. A channel without one - no mode switch, or one shared with a fan that stays manual
+    /// (a held pump) - gets full speed instead, the answer <see cref="IFanController.SetMode"/> asks of its callers: a
+    /// safe state, not an error. Any other failure puts every channel in its safe state, as <c>restore</c> does. A process
+    /// that wrote a fan still hands every channel back when the backend is disposed.
+    /// </summary>
+    internal static int Auto(IFanController fans, string[] args)
     {
         if (args.Length < 2)
         {
-            Console.Error.WriteLine("Aufruf: auto <fanId>");
+            Console.Error.WriteLine("Usage: auto <fanId>");
             return 1;
         }
 
@@ -432,27 +500,60 @@ internal static class CliApp
         try
         {
             fans.SetMode(id, FanMode.Auto);
-            Console.WriteLine($"{id}: Hardware-Auto-Modus gesetzt.");
+            Console.WriteLine(fans is PumpGuardFanController pumpGuard && pumpGuard.IsPumpChannel(id)
+                ? $"{id}: pump - stays manual at full speed (never firmware auto)."
+                : $"{id}: hardware auto set.");
             return 0;
         }
         catch (KeyNotFoundException ex)
         {
-            Console.Error.WriteLine($"Fehler: {ex.Message}");
+            Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
+        }
+        catch (NotSupportedException ex) when (!CanControl(fans, id))
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}"); // nothing this process can write on that channel
+            return 1;
+        }
+        catch (NotSupportedException noAuto)
+        {
+            try
+            {
+                fans.SetPwm(id, byte.MaxValue);
+                Console.WriteLine($"{id}: no hardware auto ({noAuto.Message}) - set to full speed instead.");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                return EveryChannelToItsSafeState(fans, ex);
+            }
         }
         catch (Exception ex)
         {
-            // `auto` is what one reaches for after a crashed `set`: the fan may still sit at a low manual value. If it
-            // cannot be put on auto, every channel goes to its safe state (full speed where auto fails), as `restore` does.
-            Console.Error.WriteLine($"Fehler: {ex.Message}");
-            if (!fans.DiscoverFans().Any(f => f.CanControl))
-                return 1; // nothing this process could write (no root)
-            fans.RestoreDefaults();
-            foreach (string problem in (fans as IRestoreDiagnostics)?.LastRestoreProblems ?? [])
-                Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("Stattdessen alle Lüfter-Kanäle in den sicheren Zustand gesetzt (wie 'restore').");
-            return 1;
+            return EveryChannelToItsSafeState(fans, ex);
         }
+    }
+
+    private static bool CanControl(IFanController fans, FanId id)
+    {
+        try { return fans.CanControl(id); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// `auto` is what one reaches for after a crashed `set`: the fan may still sit at a low manual value. If it cannot be
+    /// put on auto or full speed, every channel goes to its safe state (full speed where auto fails), as `restore` does.
+    /// </summary>
+    private static int EveryChannelToItsSafeState(IFanController fans, Exception error)
+    {
+        Console.Error.WriteLine($"Error: {error.Message}");
+        if (!fans.DiscoverFans().Any(f => f.CanControl))
+            return 1; // nothing this process could write (no root)
+        fans.RestoreDefaults();
+        foreach (string problem in (fans as IRestoreDiagnostics)?.LastRestoreProblems ?? [])
+            Console.Error.WriteLine(problem);
+        Console.Error.WriteLine("Every fan channel set to its safe state instead (as 'restore' does).");
+        return 1;
     }
 
     /// <summary>
@@ -466,29 +567,38 @@ internal static class CliApp
         // not pass for success.
         if (!Privileges.IsElevated())
         {
-            Console.Error.WriteLine($"restore braucht {Privileges.ElevationTerm}-Rechte - nichts zurückgesetzt.");
+            Console.Error.WriteLine($"restore needs {Privileges.ElevationTerm} rights - nothing was reset.");
             return 1;
         }
         // Also without a controllable channel: the restore still reports a read-only fan stuck on a manual level.
-        int controllable = fans.DiscoverFans().Count(f => f.CanControl);
+        List<FanId> controllable = fans.DiscoverFans().Where(f => f.CanControl).Select(f => f.Id).ToList();
+        int pumps = fans is PumpGuardFanController guard ? controllable.Count(guard.IsPumpChannel) : 0;
         fans.RestoreDefaults();
         IReadOnlyList<string> problems = (fans as IRestoreDiagnostics)?.LastRestoreProblems ?? [];
         foreach (string problem in problems)
             Console.Error.WriteLine(problem);
         if (problems.Count > 0)
             return 1;
-        Console.WriteLine(controllable == 0
-            ? "Keine steuerbaren Lüfter-Kanäle - nichts zurückzusetzen."
-            : $"{controllable} Lüfter-Kanal/Kanäle auf Hardware-Auto zurückgesetzt.");
+        Console.WriteLine(RestoreSummary(controllable.Count - pumps, pumps));
         return 0;
     }
+
+    /// <summary>What <c>restore</c> reports: a pump is kept at full speed, so it is not counted as put back on auto.</summary>
+    internal static string RestoreSummary(int handedBack, int pumps) => (handedBack, pumps) switch
+    {
+        (0, 0) => "No controllable fan channels - nothing to reset.",
+        (_, 0) => $"{handedBack} fan channel(s) put back on hardware auto.",
+        (0, _) => $"{pumps} pump channel(s) kept at full speed (a pump never goes to hardware auto).",
+        _ => $"{handedBack} fan channel(s) put back on hardware auto, {pumps} pump channel(s) kept at full speed "
+            + "(a pump never goes to hardware auto).",
+    };
 
     private static int Init(ISensorBackend sensors, IFanController fans)
     {
         var temps = sensors.DiscoverSensors().Where(s => s.Kind == SensorKind.Temperature).ToList();
         if (temps.Count == 0)
         {
-            Console.Error.WriteLine("Keine Temperatursensoren gefunden - Abbruch.");
+            Console.Error.WriteLine("No temperature sensors found - aborted.");
             return 1;
         }
 
@@ -526,13 +636,13 @@ internal static class CliApp
         var store = new JsonConfigStore();
         store.Save(config);
 
-        Console.WriteLine($"Start-Konfiguration geschrieben: {store.ConfigPath}");
-        Console.WriteLine($"  Kurve 'Balanced' ← Quelle: {source.Name} [{source.Id}]");
-        Console.WriteLine($"  {fanConfigs.Count} Lüfter zugeordnet:");
+        Console.WriteLine($"Starting config written: {store.ConfigPath}");
+        Console.WriteLine($"  Curve 'Balanced' ← source: {source.Name} [{source.Id}]");
+        Console.WriteLine($"  {fanConfigs.Count} fan(s) assigned:");
         foreach (FanDescriptor f in discovered)
             Console.WriteLine($"    {f.Name}  [{f.Id.Value}]");
         Console.WriteLine();
-        Console.WriteLine("Weiter mit:  dotnet run --project src/LinFan.Daemon -- run");
+        Console.WriteLine("Next:  dotnet run --project src/LinFan.Daemon -- run");
         return 0;
     }
 
@@ -556,7 +666,7 @@ internal static class CliApp
     {
         if (args.Length < 2)
         {
-            Console.Error.WriteLine("Aufruf: calibrate <fanId>   (IDs siehe 'list')");
+            Console.Error.WriteLine("Usage: calibrate <fanId>   (ids: see 'list')");
             return 1;
         }
 
@@ -564,95 +674,142 @@ internal static class CliApp
         var fan = fans.DiscoverFans().FirstOrDefault(f => f.Id == id);
         if (fan is null)
         {
-            Console.Error.WriteLine($"Unbekannter Lüfter: {id}. 'list' zeigt gültige IDs.");
+            Console.Error.WriteLine($"Unknown fan: {id}. 'list' shows the valid ids.");
             return 1;
         }
 
         if (!Privileges.IsElevated())
-            Console.WriteLine($"Warnung: nicht als {Privileges.ElevationTerm} - Kalibrierung (PWM schreiben) schlägt voraussichtlich fehl.");
+            Console.WriteLine($"Warning: not running as {Privileges.ElevationTerm} - the calibration (writing the PWM) will probably fail.");
 
-        // Config früh laden: liefert die Watchdog-Obergrenze und wird unten für die Ergebnis-Persistenz wiederverwendet.
+        // Load the config early: it gives the watchdog's ceiling and is reused below to save the result.
         var store = new JsonConfigStore();
         AppConfig config = store.Load();
 
-        // Anders als der Daemon hat der CLI-Pfad keinen zweiten Loop-Watchdog - die Obergrenze daher hier
-        // defensiv durch denselben Sanitizer klemmen (handeditierte 200 °C / NaN dürfen den Watchdog nicht entschärfen).
+        // Unlike the daemon the CLI has no second watchdog in a loop - so clamp the ceiling here with the same sanitizer
+        // (a hand-edited 200 °C or NaN must not disarm the watchdog).
         AppConfig sanitized = ConfigSanitizer.Sanitize(config, out _);
         // The couplings too: the same speed sensor the daemon would measure with (one sensor, one fan).
         var options = new CalibrationOptions { FailSafeTempC = sanitized.FailSafeTempC, Couplings = sanitized.Fans };
         Console.WriteLine(
-            $"Kalibriere {fan.Name} … erst Auslauf bei pwm=0 (bis {options.RunOutTime.TotalSeconds:0}s), dann Rampe in " +
-            $"{options.StepSize}-Schritten, {options.SettleTime.TotalSeconds:0}s Settle pro Stufe (Strg+C bricht ab).");
+            $"Calibrating {fan.Name} … first a run-out at pwm=0 (until it stands for {options.StandstillTime.TotalSeconds:0}s, at most {options.RunOutTime.TotalSeconds:0}s; if it keeps turning there, pwm 3/5/8/13 are tried), then a ramp in " +
+            $"steps of {options.StepSize}, {options.SettleTime.TotalSeconds:0}s to settle per step, then up to {options.MaxStabilizeTime.TotalSeconds:0}s until the speed is steady; " +
+            $"below the step that starts it, it is measured again from standstill in steps of {CalibrationService.StartSearchStep} (Ctrl+C aborts).");
 
         FanCalibration result;
         try
         {
-            result = await new CalibrationService(sensors, fans).CalibrateAsync(id, options, ct);
+            result = await new CalibrationService(sensors, fans).CalibrateAsync(id, options, ct, new ConsoleCalibrationProgress());
         }
         catch (OverTemperatureException ex)
         {
-            Console.Error.WriteLine($"Abgebrochen: {ex.Message}");
+            Console.Error.WriteLine($"Aborted: {ex.Message}");
             return 3;
+        }
+        catch (NoTemperatureReadingException ex)
+        {
+            Console.Error.WriteLine($"Aborted (no watchdog): {ex.Message}");
+            return 3;
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("Aborted - the fan was handed back.");
+            return 3;
+        }
+        catch (Exception ex) when (ex is NoSpeedResponseException or FanNeverTurnedException)
+        {
+            Console.Error.WriteLine($"Calibration discarded: {ex.Message}");
+            return MeasurementDiscardedExit;
         }
         catch (Exception ex) when (ex is NotSupportedException or FanNotControllableException
             or NoTachometerException or UnauthorizedAccessException or IOException)
         {
-            Console.Error.WriteLine($"Kalibrierung fehlgeschlagen: {ex.Message}");
-            Console.Error.WriteLine("ThinkPad: thinkpad_acpi mit 'fan_control=1' laden; generell als Root ausführen.");
+            Console.Error.WriteLine($"Calibration failed: {ex.Message}");
+            Console.Error.WriteLine("ThinkPad: load thinkpad_acpi with 'fan_control=1'. Otherwise: run it as root.");
             return 3;
         }
 
-        Console.WriteLine($"Ergebnis: Anlauf bei pwm={result.StartPwm}, Drehzahl {result.MinRpm}-{result.MaxRpm} RPM");
+        Console.WriteLine($"Result: starts at pwm={result.StartPwm}, speed {result.MinRpm}-{result.MaxRpm} RPM");
+        foreach (CalibrationDrop drop in CalibrationQuality.FindDrops(result.Samples))
+            Console.WriteLine(
+                $"Warning: at pwm={drop.Sample.Pwm} only {drop.Sample.Rpm} RPM, at pwm={drop.Previous.Pwm} it was {drop.Previous.Rpm} - check the measurement.");
 
-        // Anlaufpunkt + Messreihe in die (oben geladene) Konfiguration übernehmen - über denselben
-        // Fail-Safe-Pfad wie der Daemon: MinPwm wird nur bei echtem Anlaufpunkt (MinRpm > 0) gesetzt,
-        // sonst würde StartPwm==255 („nicht angelaufen") den Lüfter dauerhaft auf Volllast zwingen.
-        // Ist der Lüfter noch nicht konfiguriert, vorher anlegen - ohne Namen, wie ConfigMapper.NewFan:
-        // leer heißt „kein eigener Name", die Hardware-Bezeichnung gilt.
+        // Start point and series into the config loaded above - through the daemon's fail-safe path: MinPwm is set only
+        // for a real start point (ConfigMapper.SetsMinPwm), else StartPwm == 255 ("did not start") would force the fan to
+        // full speed for good. A fan not configured yet is added first - without a name, as in ConfigMapper.NewFan: empty
+        // means "no own name", the hardware label applies.
         AppConfig seeded = config.Fans.Any(f => f.FanId == id.Value)
             ? config
             : config with { Fans = config.Fans.Append(new FanConfig { FanId = id.Value }).ToList() };
         store.Save(ConfigMapper.ApplyCalibration(seeded, id.Value, result, fan.Device));
 
-        Console.WriteLine(result.MinRpm > 0
-            ? $"In {store.ConfigPath} gespeichert (MinPwm = {result.StartPwm})."
-            : $"In {store.ConfigPath} gespeichert (kein Anlaufpunkt gefunden - MinPwm unverändert).");
+        Console.WriteLine(ConfigMapper.SetsMinPwm(result)
+            ? $"Saved to {store.ConfigPath} (MinPwm = {result.StartPwm})."
+            : $"Saved to {store.ConfigPath} (no start point found - MinPwm unchanged).");
         return 0;
+    }
+
+    /// <summary>
+    /// Prints each step as it is measured (synchronously, so the lines stay in order). The test script reads the ramp's
+    /// <c>pwm=</c> lines; a probe carries its stage after the speed and a run-out its own line, both of which it leaves alone.
+    /// </summary>
+    private sealed class ConsoleCalibrationProgress : IProgress<CalibrationProgress>
+    {
+        public void Report(CalibrationProgress p)
+        {
+            if (p.Stage == CalibrationStage.RunOut)
+            {
+                Console.WriteLine($"  {CalibrationStepText.RunOut(p)}");
+                return;
+            }
+            if (p.Stage == CalibrationStage.StartSearchBegins)
+            {
+                Console.WriteLine($"  {CalibrationStepText.StartSearchBegins(p)}");
+                return;
+            }
+            string stage = p.Stage == CalibrationStage.Ramp ? "" : $"  {CalibrationStepText.Stage(p.Stage)}";
+            Console.WriteLine(
+                $"  pwm={p.Pwm,3} ({Percent((byte)p.Pwm),3}%) rpm={p.Rpm,5}{(p.Settled ? "" : "  not settled")}{stage}");
+        }
     }
 
     private static int Help()
     {
         Console.WriteLine(
             """
-            LinFan - Daemon-CLI (Linux hwmon)
+            LinFan - daemon command line
 
-            Befehle:
-              list                 Sensoren & Lüfter anzeigen (Standard)
-              monitor              Live-Anzeige von Temperaturen & Drehzahlen (Strg+C beendet)
-              init                 Start-Konfiguration aus der Hardware erzeugen (Kurve + Zuordnung; nicht neben 'run')
-              run                  Regel-Loop + IPC-Server im Dauerbetrieb (ohne Root Dry-Run; Strg+C)
-              calibrate <fanId>    Lüfter kalibrieren: Anlaufpunkt & Drehzahlbereich (Root; nicht neben 'run')
-              set <fanId> <0-255>  Lüfter manuell setzen (Root, mit Temperatur-Watchdog; nicht neben 'run')
-              auto <fanId>         Lüfter zurück in den Hardware-Auto-Modus
-              restore              alle Lüfter zurück in den Hardware-Auto-Modus (Root)
+            Commands:
+              list                 show sensors and fans (default)
+              hwdump               Windows: every device and sensor LibreHardwareMonitor finds, with its raw type (read-only, administrator)
+              monitor              show temperatures and fan speeds live (Ctrl+C ends)
+              init                 write a starting config from the hardware (curve + assignment; not next to 'run')
+              run                  control loop + IPC server, continuously (a dry run without root/administrator; Ctrl+C)
+              calibrate <fanId>    calibrate a fan: start point and speed range (root/administrator; not next to 'run')
+              set <fanId> <0-255>  set a fan by hand (root/administrator, with a temperature watchdog; not next to 'run')
+              auto <fanId>         put a fan back on hardware auto
+              restore              put every fan back on hardware auto (root/administrator)
+              load-driver          Linux: load the driver of the mainboard's sensor chip and record it for every boot (root;
+                                   tries nct6775, it87, nct6683, w83627ehf, f71882fg - exit 4: none found a chip,
+                                   5: the firmware holds the chip)
 
-            IPC-Client (spricht mit einem laufenden 'run'):
-              monitor-ipc          Live-Snapshots vom Daemon anzeigen (Strg+C beendet)
-              reload               Daemon die Konfiguration neu einlesen lassen
-              help                 diese Hilfe
+            IPC client (talks to a running 'run'):
+              monitor-ipc          show the daemon's live snapshots (Ctrl+C ends)
+              reload               make the daemon read its config again
+              help                 this help
 
-            Gültige IDs stehen in der Spalte [..] der 'list'-Ausgabe.
+            Valid ids are in the [..] column of the 'list' output.
+            Exit code of 'calibrate': 0 saved, 3 refused or aborted, 4 measurement discarded (the speed does not follow the PWM).
             """);
         return 0;
     }
 
     private static int Unknown(string command)
     {
-        Console.Error.WriteLine($"Unbekannter Befehl: {command}. 'help' zeigt die Befehle.");
+        Console.Error.WriteLine($"Unknown command: {command}. 'help' shows the commands.");
         return 1;
     }
 
-    // --- Helfer ---------------------------------------------------------------
+    // --- Helpers --------------------------------------------------------------
 
     private static string Fmt(double v, string unit) =>
         double.IsNaN(v) ? "n/a" : string.Create(CultureInfo.InvariantCulture, $"{v:0.0} {unit}");

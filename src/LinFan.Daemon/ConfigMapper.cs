@@ -3,6 +3,7 @@
 using LinFan.Core.Models;
 using LinFan.Core.Services;
 using LinFan.Ipc.Messages;
+using static LinFan.Shared.CurveContractMapping;
 
 namespace LinFan.Daemon;
 
@@ -19,7 +20,7 @@ internal static class ConfigMapper
         config.Fans.Select(f => new IpcFanAssignment(
             f.FanId, f.Name, f.MinPwm, f.MaxPwm, f.AssignedCurveId, f.Location.ToString(), f.Hidden,
             f.Calibration is { } cal ? ToIpcCalibration(cal) : null,
-            f.RpmSource)).ToList(),
+            f.RpmSource, IsPump: f.IsPump, StopAtZero: f.StopAtZero)).ToList(),
         config.Sensors.Select(s => new IpcSensorName(s.SensorId, s.Name, s.Group, s.Hidden)).ToList(),
         config.Profiles.Select(p => new IpcProfile(
             p.Id, p.Name,
@@ -61,6 +62,8 @@ internal static class ConfigMapper
                 AssignedCurveId = a.AssignedCurveId,
                 Location = CurveSourceResolver.ParseEnum(a.Location, FanLocation.Unspecified),
                 Hidden = a.Hidden,
+                IsPump = a.IsPump ?? baseFan.IsPump,
+                StopAtZero = a.StopAtZero ?? baseFan.StopAtZero,
             };
         }
 
@@ -140,6 +143,8 @@ internal static class ConfigMapper
             Hidden = a.Hidden,
             // Restore trägt die Tacho-Zuordnung originalgetreu zurück (wie die Kalibrierung).
             RpmSource = string.IsNullOrWhiteSpace(a.RpmSource) ? null : a.RpmSource.Trim(),
+            IsPump = a.IsPump ?? current.Fans.FirstOrDefault(f => f.FanId == a.FanId)?.IsPump ?? false,
+            StopAtZero = a.StopAtZero ?? false,
             Calibration = a.Calibration is { } cal ? ToCoreCalibration(cal) : null,
             Device = current.Fans.FirstOrDefault(f => f.FanId == a.FanId)?.Device,
         }).ToList();
@@ -176,13 +181,16 @@ internal static class ConfigMapper
 
     /// <summary>
     /// Factory reset of what the GUI edits: curves, fans (with calibration and tach override), sensors, sensor groups
-    /// and profiles are cleared, onboarding counts as done. Like <see cref="Replace"/>, the daemon-owned fields
-    /// outside the IPC contract (<see cref="AppConfig.FailSafeTempC"/>, <see cref="AppConfig.PollIntervalMs"/>,
-    /// <see cref="AppConfig.SchemaVersion"/>) stay from <paramref name="current"/>: an operator's stricter
-    /// over-temperature limit must not fall back to the default because any client asked for a reset.
+    /// and profiles are cleared, onboarding counts as done. Like <see cref="Replace"/>, the daemon-owned limits outside
+    /// the IPC contract (<see cref="AppConfig.FailSafeTempC"/>, <see cref="AppConfig.PollIntervalMs"/>) stay from
+    /// <paramref name="current"/>: an operator's stricter over-temperature limit must not fall back to the default
+    /// because any client asked for a reset. What is left is of the current schema, also when <paramref name="current"/>
+    /// is an older file the daemon could not use: saved under the old version, the next start would migrate the fans
+    /// the user sets up from then on.
     /// </summary>
     public static AppConfig Reset(AppConfig current) => current with
     {
+        SchemaVersion = AppConfig.CurrentSchemaVersion,
         Curves = Array.Empty<CurveConfig>(),
         Fans = Array.Empty<FanConfig>(),
         Sensors = Array.Empty<SensorConfig>(),
@@ -194,11 +202,12 @@ internal static class ConfigMapper
     };
 
     /// <summary>
-    /// Übernimmt ein Kalibrier-Ergebnis in den Lüfter <paramref name="fanId"/> (legt ihn an, falls er
-    /// in <paramref name="current"/> fehlt). <see cref="FanConfig.MinPwm"/> wird nur gesetzt, wenn ein
-    /// Anlaufpunkt gefunden wurde (<c>MinRpm &gt; 0</c>); sonst ist <c>StartPwm == 255</c> = „nicht
-    /// angelaufen" und würde den Lüfter dauerhaft auf Volllast zwingen - dann bleibt MinPwm unverändert
-    /// und es wird nur die Messreihe (<see cref="FanConfig.Calibration"/>) gespeichert (Fail-Safe).
+    /// Applies a calibration result to the fan <paramref name="fanId"/> (adding it where <paramref name="current"/> lacks
+    /// it). <see cref="FanConfig.MinPwm"/> is set only where a start point was found (<c>MinRpm &gt; 0</c>); otherwise
+    /// <c>StartPwm == 255</c> means it turned only at full speed or was never seen standing, and would force the fan to
+    /// full speed for good - so MinPwm stays and only the series (<see cref="FanConfig.Calibration"/>) is stored
+    /// (fail-safe). A fan that never turned does not get here: its
+    /// calibration fails (<see cref="LinFan.Core.Services.FanNeverTurnedException"/>) and the stored one stays.
     /// <para>
     /// A calibration that found a start point measured the device behind the id now (<paramref name="device"/>, from
     /// its descriptor), and its MinPwm belongs to that device: the entry records it from here on - also where it recorded
@@ -207,12 +216,15 @@ internal static class ConfigMapper
     /// names.
     /// </para>
     /// </summary>
+    /// <summary>Whether <see cref="ApplyCalibration"/> takes <paramref name="cal"/>'s start point as MinPwm: only if it found one.</summary>
+    public static bool SetsMinPwm(FanCalibration cal) => cal.MinRpm > 0;
+
     public static AppConfig ApplyCalibration(AppConfig current, string fanId, FanCalibration cal, HardwareDevice? device)
     {
         var fans = current.Fans.ToList();
         int idx = fans.FindIndex(f => f.FanId == fanId);
         FanConfig baseFan = idx >= 0 ? fans[idx] : NewFan(fanId);
-        FanConfig updated = cal.MinRpm > 0
+        FanConfig updated = SetsMinPwm(cal)
             ? baseFan with
             {
                 Calibration = cal,
@@ -261,62 +273,4 @@ internal static class ConfigMapper
     private static FanConfig NewFan(string fanId) => new() { FanId = fanId };
 
     private static byte ClampPwm(int value) => (byte)Math.Clamp(value, 0, 255);
-
-    private static IpcFanCalibration ToIpcCalibration(FanCalibration cal) => new(
-        cal.StartPwm, cal.MinRpm, cal.MaxRpm, cal.Tachometer,
-        cal.Samples.Select(s => new IpcCalibrationSample(s.Pwm, s.Rpm)).ToList());
-
-    /// <summary>
-    /// A sample whose PWM is no raw value is dropped rather than clamped: clamped, it would claim a speed at a PWM it was
-    /// not measured at. A JSON <c>null</c> in the series is no sample either.
-    /// </summary>
-    private static FanCalibration ToCoreCalibration(IpcFanCalibration cal) => new()
-    {
-        StartPwm = ClampPwm(cal.StartPwm),
-        MinRpm = cal.MinRpm,
-        MaxRpm = cal.MaxRpm,
-        Tachometer = string.IsNullOrWhiteSpace(cal.Tachometer) ? null : cal.Tachometer.Trim(),
-        Samples = (cal.Samples ?? [])
-            .Where(s => s is not null && s.Pwm is >= 0 and <= 255)
-            .Select(s => new CalibrationSample((byte)s.Pwm, s.Rpm))
-            .ToList(),
-    };
-
-    private static IpcCurve ToIpcCurve(CurveConfig c)
-    {
-        // Schema-2-Quelle bevorzugen; ist nur das alte Einzelfeld gesetzt, daraus ableiten (Migration).
-        IReadOnlyList<string> sources = CurveSourceResolver.ResolveSources(c.SourceSensorId, c.SourceSensorIds);
-
-        return new IpcCurve(
-            c.Id, c.Name,
-            // Erster Sensor ins alte Feld spiegeln, damit ein älterer GUI-Client weiter eine Quelle sieht.
-            sources.Count > 0 ? sources[0] : "",
-            c.HysteresisC,
-            c.Points.Select(p => new IpcCurvePoint(p.TemperatureC, p.Percent)).ToList(),
-            sources,
-            c.Aggregation.ToString(),
-            c.InterpolationMode.ToString(),
-            c.Enabled,
-            c.SmoothingSeconds);
-    }
-
-    private static CurveConfig ToCoreCurve(IpcCurve c)
-    {
-        // Schema-2-Quelle bevorzugen; sonst (älterer GUI-Client) aus dem alten Einzelfeld migrieren.
-        IReadOnlyList<string> sources = CurveSourceResolver.ResolveSources(c.SourceSensorId, c.SourceSensorIds);
-
-        return new CurveConfig
-        {
-            Id = c.Id,
-            Name = c.Name,
-            Enabled = c.Enabled,
-            SourceSensorIds = sources,
-            Aggregation = CurveSourceResolver.ParseAggregation(c.Aggregation),
-            HysteresisC = c.HysteresisC,
-            // Ältere GUI ohne das Feld → Core-Default (die Glättung bleibt an, statt still auf 0 zu fallen).
-            SmoothingSeconds = c.SmoothingSeconds ?? CurveConfig.DefaultSmoothingSeconds,
-            InterpolationMode = CurveSourceResolver.ParseEnum(c.InterpolationMode, InterpolationMode.Linear),
-            Points = c.Points.Select(p => new CurvePoint(p.TemperatureC, p.Percent)).ToList(),
-        };
-    }
 }

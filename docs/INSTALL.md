@@ -1,16 +1,33 @@
 # LinFan - Installation & Operation
 
-Build, run locally, and install as a service - Linux, Windows, and macOS. Overview and architecture:
-[README.md](../README.md) · [docs/ARCHITECTURE.md](ARCHITECTURE.md).
+Install, build, run locally, and install as a service - Linux, Windows, and macOS. Overview and architecture:
+[README.md](../README.md) · [docs/ARCHITECTURE.md](ARCHITECTURE.md). Something not working:
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-## Prerequisites
+## Install a release
 
-- **.NET 8 SDK** to build (the target framework is `net8.0`, LTS). Thanks to `RollForward=Major`
-  (`Directory.Build.props`), the daemon **and** GUI also run on a newer major runtime - a **.NET 10 SDK
-  from the Microsoft apt feed** builds and starts everything; a dedicated net8 runtime is not required.
+Download the file for your system from the [releases page](https://github.com/Patrick-mpy/linfan/releases) - nothing
+needs to be built.
+
+| System | Install | Remove |
+|---|---|---|
+| Debian, Ubuntu | `sudo apt install ./linfan_<version>_amd64.deb` | `sudo apt remove linfan` (settings stay) or `sudo apt purge linfan` (also deletes `/etc/linfan`, the `linfan` group and the sensor driver entry) |
+| Other Linux | the `.run` file or the tarball, see the [README](../README.md#install-a-release) | `sudo /opt/linfan/uninstall.sh` (settings stay in `/etc/linfan`) |
+| Windows | [PawnIO](https://pawnio.eu) first, then `LinFan-Setup-<version>-win-x64.exe` | Settings › Apps › Installed apps › *LinFan Fan Control* |
+| Windows, ZIP | `powershell -ExecutionPolicy Bypass -File .\win\Install-LinFan.ps1` in an admin PowerShell | `powershell -ExecutionPolicy Bypass -File .\win\Uninstall-LinFan.ps1` |
+
+After the first install, **log out and back in once** - only then may your account talk to the service. The rest of
+this page is about building LinFan yourself and the details of the service.
+
+## Building from source: prerequisites
+
+- **.NET 10 SDK** to build (the target framework is `net10.0`, LTS), e.g. from the Microsoft apt feed. Thanks to `RollForward=Major` (`Directory.Build.props`), a source build also runs on a
+  newer major runtime, but not on .NET 8.
 - Do **not** use the **snap** SDK for the GUI: it bakes the old `core20` glibc loader into every apphost,
   which makes SkiaSharp (Avalonia) fail against the system `libfontconfig` (`GLIBC … not found`). The
   daemon (no Skia) would run under snap.
+- The Linux **GUI** needs **libicu** (package `libicu<version>`, e.g. `libicu72` on Debian 12, `libicu74` on Ubuntu 24.04);
+  desktop systems have it, minimal installs may not. The `.deb` recommends it. The daemon runs without it.
 - Linux hardware access (hwmon modules, driver flags) is covered in [docs/HARDWARE.md](HARDWARE.md).
 
 ## Build & run locally
@@ -19,18 +36,19 @@ Build, run locally, and install as a service - Linux, Windows, and macOS. Overvi
 dotnet build                                        # build everything
 dotnet test                                         # test suite
 
-# Daemon CLI (Linux):
+# Daemon CLI (all platforms; 'help' lists every command):
 dotnet run --project src/LinFan.Daemon -- list      # list sensors & fans
 dotnet run --project src/LinFan.Daemon -- monitor   # live RPM/temperatures (Ctrl+C)
 dotnet run --project src/LinFan.Daemon -- init      # generate a starter config from the hardware (not while a daemon runs)
 dotnet run --project src/LinFan.Daemon -- run       # control loop + IPC server (dry run without root)
 # As root: build first (dotnet build), then run the DLL against the service's configuration (see below).
-cli="dotnet src/LinFan.Daemon/bin/Debug/net8.0/LinFan.Daemon.dll"
-sudo LINFAN_CONFIG=/etc/linfan/config.json $cli calibrate <fanId>  # measure start-up point (root)
-sudo $cli set <fanId> 128                                          # set PWM (with watchdog)
-sudo $cli auto <fanId>                                             # back to hardware auto mode
-sudo $cli restore                                                  # every fan back to hardware auto mode
-# 'calibrate' and 'set' refuse (exit 3) while a daemon runs - stop the service first. 'auto'/'restore' always run,
+cli="sudo LINFAN_CONFIG=/etc/linfan/config.json dotnet src/LinFan.Daemon/bin/Debug/net10.0/LinFan.Daemon.dll"
+$cli calibrate <fanId>  # measure start-up point (root)
+$cli set <fanId> 128    # set PWM (with watchdog)
+$cli auto <fanId>       # back to hardware auto mode (full speed where the fan has none)
+$cli restore            # every fan back to hardware auto mode
+# 'calibrate', 'set' and 'init' refuse (exit 3) while a daemon runs - stop the service first; 'calibrate' ends with exit 4 when it
+# discards a measurement whose speed did not follow the PWM. 'auto'/'restore' always run,
 # but next to a daemon they only last until its next write.
 
 # IPC client (talks to a running 'run'):
@@ -63,7 +81,7 @@ controls:
 
 ```bash
 dotnet build
-sudo LINFAN_CONFIG=/etc/linfan/config.json dotnet src/LinFan.Daemon/bin/Debug/net8.0/LinFan.Daemon.dll run
+sudo LINFAN_CONFIG=/etc/linfan/config.json dotnet src/LinFan.Daemon/bin/Debug/net10.0/LinFan.Daemon.dll run
 ```
 
 The loop then reports `dryRun=False` and writes PWM for real (`[Applied]` instead of `[DryRun]`). Config and log
@@ -71,9 +89,10 @@ The loop then reports `dryRun=False` and writes PWM for real (`[Applied]` instea
 next to it the manual daemon exits with code 3 (see "One daemon at a time" below).
 
 **Fail-safe / back to auto:** Ctrl+C restores hardware auto mode; `restore` does it from the CLI (the systemd
-unit runs it after every stop, a crash or kill included). As a last resort,
-`echo 2 | sudo tee /sys/class/hwmon/hwmon7/pwm1_enable`; `thinkpad_acpi` also reverts to auto on its own
-after ~120 s without an update.
+unit runs it after every stop, a crash or kill included). As a last resort, reboot - the
+firmware takes the fans back at boot. Do not write `pwmN_enable` by hand: its values mean different things per driver
+(on nct6775 `2` is a thermal-cruise mode with often useless targets). On ThinkPads, `thinkpad_acpi` also reverts to auto
+on its own after about 120 s without an update.
 
 ## Install as a service (Linux, autostart at boot)
 
@@ -84,7 +103,7 @@ boot) and adds a **GUI entry** to the app menu:
 ./packaging/install.sh        # call without sudo - it elevates the necessary steps itself
 ```
 
-The script publishes the daemon + GUI to `/opt/linfan`, installs the unit, enables it (`enable --now`),
+The script publishes the daemon + GUI to `/opt/linfan`, installs the unit, enables and (re)starts it,
 and adopts any existing configuration. Then:
 
 ```bash
@@ -93,6 +112,10 @@ systemctl status linfan-daemon          # status
 sudo systemctl stop linfan-daemon       # stop
 ./packaging/uninstall.sh                # remove again (config stays)
 ```
+
+The app shows the service's log live as well (Settings › Diagnostics, with "Save diagnosis …" for a bug report: logs,
+versions, state and configuration as a ZIP, home folder, user and computer names replaced). Common problems and how to report one:
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 - **Shared config path:** the service uses `LINFAN_CONFIG=/etc/linfan/config.json` (set by the unit).
   `LINFAN_CONFIG` overrides the path in general; without it the dev default
@@ -107,7 +130,9 @@ sudo systemctl stop linfan-daemon       # stop
   root-only and the GUI reports that access to the background service is denied.
 - **ThinkPad prerequisite:** `thinkpad_acpi fan_control=1` (see above), otherwise the service runs
   read-only; the app's overview, the service log and `LinFan.Daemon list` then show a notice with the fix.
-- **GUI autostart at login (optional):** `cp /usr/share/applications/linfan.desktop ~/.config/autostart/`.
+- **GUI autostart at login (optional):** switch on *Start with the system* in Settings › Program (it writes
+  `~/.config/autostart/linfan.desktop`). With *Start in the notification area only* the entry starts LinFan with
+  `--minimized`: no window, only the tray icon; where there is no notification area it starts minimized instead.
 - **Sandbox:** the unit confines the root daemon to what it needs - sysfs, `/run/linfan`, `/etc/linfan` - with no
   network and only `CAP_CHOWN`/`CAP_DAC_OVERRIDE` (`systemd-analyze security linfan-daemon` shows the rest). `/home`
   and `/root` are hidden from it, so the .NET runtime the framework-dependent unit starts must live outside them
@@ -117,24 +142,29 @@ sudo systemctl stop linfan-daemon       # stop
   running one - `sudo … run` while the service runs, or the service started while a manual root daemon runs (the unit
   then neither restores nor restarts). If the running daemon is stopped or stuck, the fans go to hardware auto first.
 
-## Install as a service (Windows)
+## Build and install the Windows service yourself
 
-The daemon runs as a **Windows service (LocalSystem)** - writing PWM via LibreHardwareMonitor/WinRing0
-requires admin. **Nothing is built** on the target PC: the `win-x64` build is self-contained (runtime
-included, no .NET SDK needed). Build from the Linux/dev machine (cross-publish):
+With a release, use the installer instead (see [Install a release](#install-a-release)).
+
+The daemon runs as a **Windows service (LocalSystem)** - writing PWM via LibreHardwareMonitor and its
+PawnIO driver requires admin. **Install [PawnIO](https://pawnio.eu) first** (2.0 or newer): without it LinFan sees
+only graphics cards and USB fan controllers, not the mainboard's fans. **Nothing is built** on the target PC: the `win-x64` build is self-contained (runtime
+included, no .NET SDK needed). Build from the Linux/dev machine (cross-publish; Git Bash works too):
 
 ```bash
-dotnet publish -c Release -r win-x64 --self-contained true src/LinFan.Daemon -o artifacts/LinFan-win-x64/Daemon
-dotnet publish -c Release -r win-x64 --self-contained true src/LinFan.App    -o artifacts/LinFan-win-x64/App
+bash packaging/publish-bin.sh artifacts/LinFan-win-x64/App "" win-x64
+find artifacts/LinFan-win-x64 -name '*.pdb' -delete   # optional: debug symbols, not needed at runtime
 ```
 
-Copy the `artifacts/LinFan-win-x64` folder to the Windows PC, then install from a PowerShell started
+The daemon and the GUI end up in one `App` folder, sharing one .NET runtime. Copy the
+`artifacts/LinFan-win-x64` folder to the Windows PC, then install from a PowerShell started
 **as administrator**. Without `-Source` the script only installs from a repository checkout's
 `artifacts\LinFan-win-x64` (or, in a release ZIP, from the folder it sits in), so point it at a copied build:
 
 ```powershell
-.\packaging\windows\Install-LinFan.ps1 -Source C:\path\to\LinFan-win-x64   # service + GUI Start-menu entry
-.\packaging\windows\Uninstall-LinFan.ps1          # remove again (config stays)
+# -ExecutionPolicy Bypass: the scripts are unsigned, and Windows runs no unsigned script by default
+powershell -ExecutionPolicy Bypass -File .\packaging\windows\Install-LinFan.ps1 -Source C:\path\to\LinFan-win-x64   # service + Start-menu entry
+powershell -ExecutionPolicy Bypass -File .\packaging\windows\Uninstall-LinFan.ps1   # remove again (config stays)
 ```
 
 Alternatively, a **one-click installer** from `packaging/windows/linfan.iss` (Inno Setup 6, compiled on
@@ -146,7 +176,9 @@ Windows) - it bundles the build and calls the same scripts. Details: `packaging/
 - **Log out and back in once after the first install.** Access to the pipe is restricted to the local
   group `LinFan Users`, which the installer creates and adds you to - and Windows only applies group
   membership at sign-in. Until then the GUI reports that access to the service is denied, although it is
-  running (same situation as the `linfan` group on Linux).
+  running (same situation as the `linfan` group on Linux). The setup offers a restart for that.
+- **Unattended installs** need `/NORESTART` (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`): without it a first install
+  restarts Windows without asking. Exit codes and details: `packaging/windows/README.md`.
 - Start the **GUI** as a **normal user** (Start menu → "LinFan"), **not** as admin - it connects to the
   service over the named pipe `\\.\pipe\linfan`.
 - **Machine-wide config** under `%ProgramData%\linfan\config.json`, so the SYSTEM service and the user
@@ -184,16 +216,15 @@ There is no `launchd` daemon yet - the daemon is started by hand:
 dotnet run --project src/LinFan.Daemon -- monitor   # read-only, no root, no daemon needed
 
 # Full control: daemon as root in one terminal, GUI (as your user) in another.
-sudo dotnet run --project src/LinFan.Daemon -- run   # binds /Library/Application Support/linfan/linfan.sock
-dotnet run --project src/LinFan.App                  # GUI connects over IPC
+dotnet build                                                          # as your user, so obj/bin stay yours
+sudo dotnet src/LinFan.Daemon/bin/Debug/net10.0/LinFan.Daemon.dll run  # binds /Library/Application Support/linfan/linfan.sock
+dotnet run --project src/LinFan.App                                   # GUI connects over IPC
 ```
 
 Reading needs no root; **fan control needs `sudo`** (SMC writes are privileged). The root daemon makes the
 socket reachable only for the invoking user (via `SUDO_UID`, mode `0600`). Do **not** `sudo` the GUI.
 
-`sudo dotnet run` leaves `obj/bin` owned by root here just as it does on Linux - build as your user
-first and run the built DLL with `sudo` instead (see the note under
-[Enabling PWM writes](#enabling-pwm-writes-linux-root--possibly-a-driver-flag)).
+Not `sudo dotnet run`: it would leave `obj/bin` owned by root, as on Linux.
 
 ## Packaging
 

@@ -26,7 +26,7 @@ public class MainWindowInteractionSmokeTests
     private static (MainController ctrl, MainWindow window) ShowMain(MonitorSnapshot snapshot)
     {
         var ctrl = UiTestHelpers.NewController(new FakeLiveMonitor(snapshot));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         return (ctrl, window);
     }
@@ -91,7 +91,7 @@ public class MainWindowInteractionSmokeTests
         var monitor = new FakeLiveMonitor(Offline(ConnectionProblem.Unreachable));
         var reconnect = new PendingReconnect();
         var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10), reconnect: reconnect);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Connection.ShowOfflineBanner);
         return (ctrl, window, monitor, reconnect);
@@ -169,7 +169,7 @@ public class MainWindowInteractionSmokeTests
     {
         var monitor = new FakeLiveMonitor(Offline(ConnectionProblem.Unreachable));
         var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Connection.ShowOfflineBanner);
         Assert.True(Named(window, "OfflineBanner").IsEffectivelyVisible);
@@ -268,7 +268,7 @@ public class MainWindowInteractionSmokeTests
             f.ShowAdvanced = true;
         Dispatcher.UIThread.RunJobs();
 
-        var calButtons = window.Find<Button>().Where(b => UiTestHelpers.ButtonLabel(b) == "Kalibrieren").ToList();
+        var calButtons = window.Find<Button>().Where(b => UiTestHelpers.ButtonLabel(b) == "Kalibrieren" && b.DataContext is FanAssignRow).ToList();
         Assert.Equal(2, calButtons.Count); // je Lüfter eine
 
         foreach (Button b in calButtons)
@@ -358,7 +358,7 @@ public class MainWindowInteractionSmokeTests
         // Offline after having been connected: the editor is ready and keeps its state, Connected=false.
         var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot());
         var ctrl = UiTestHelpers.NewController(monitor, pollInterval: TimeSpan.FromMilliseconds(10));
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady);
         if (!connected)

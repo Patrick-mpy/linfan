@@ -53,7 +53,11 @@ public static class RangeSliderLayout
         return x < lowerX ? Thumb.Lower : Thumb.Upper;
     }
 
-    /// <summary>Where <paramref name="thumb"/> lands when dragged to <paramref name="value"/>: never past the other thumb.</summary>
-    public static double Constrain(Thumb thumb, double value, double lower, double upper) =>
-        thumb == Thumb.Lower ? Math.Min(value, upper) : Math.Max(value, lower);
+    /// <summary>
+    /// Where <paramref name="thumb"/> lands when dragged to <paramref name="value"/>: never past the other thumb, and the
+    /// lower one never below <paramref name="lowerMinimum"/> (the other thumb wins should the two bounds cross).
+    /// </summary>
+    public static double Constrain(Thumb thumb, double value, double lower, double upper,
+                                   double lowerMinimum = double.NegativeInfinity) =>
+        thumb == Thumb.Lower ? Math.Min(Math.Max(value, lowerMinimum), upper) : Math.Max(value, lower);
 }

@@ -6,8 +6,9 @@ namespace LinFan.App.Services;
 /// Vom Nutzer gewählter Theme-Modus (GUI-lokal, in <see cref="UiSettings"/> persistiert).
 /// <see cref="System"/> folgt dem Betriebssystem (Avalonia <c>ThemeVariant.Default</c>),
 /// <see cref="Light"/>/<see cref="Dark"/> erzwingen die jeweilige Variante.
-/// <see cref="Terminal"/> and <see cref="HighContrast"/> are dark variants of their own
-/// (<see cref="ThemeVariantMap"/>). Persisted as a number (only ever append) and in backups by name (never rename).
+/// <see cref="Terminal"/>, <see cref="HighContrast"/>, <see cref="Blueprint"/>, <see cref="Brutal"/> and
+/// <see cref="Cockpit"/> are dark variants of their own (<see cref="ThemeVariantMap"/>). Persisted as a number (only ever
+/// append) and in backups by name (never rename).
 /// </summary>
 public enum ThemeChoice
 {
@@ -16,4 +17,7 @@ public enum ThemeChoice
     Dark,
     Terminal,
     HighContrast,
+    Blueprint,
+    Brutal,
+    Cockpit,
 }

@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Controllers;
 
@@ -32,27 +33,36 @@ public sealed partial class BackupController : ObservableObject
     };
 
     private readonly Func<AppConfig> _getConfig;
-    private readonly Func<AppConfig, Task<bool>> _sendReplace;
-    private readonly Func<Task<bool>> _sendReset;
+    private readonly Func<AppConfig, string, Task<bool>> _sendReplace;
+    private readonly Func<string, Task<bool>> _sendReset;
     private readonly SettingsController _settings;
-    private readonly Func<Task<bool>> _armConfigResync;
+    private readonly Func<string, Task<bool>> _armConfigResync;
     private readonly Action _cancelConfigResync;
+    private readonly Func<string, Task<ConfigAck>> _awaitConfigAck;
+    private readonly Action _cancelConfigAck;
     private readonly TimeProvider _clock;
 
+    /// <param name="sendReplace">Sends the import with its request id; whether it went out.</param>
+    /// <param name="sendReset">Sends the reset with its request id; whether it went out.</param>
     /// <param name="armConfigResync">
-    /// Arms the editor's rebuild for the config the daemon reports next - called before a replace or reset goes out. Its
-    /// task completes with <c>true</c> once the daemon reports a changed config, <c>false</c> when none came.
+    /// Arms the editor's rebuild for the config the daemon reports next - called with the request id before a replace or
+    /// reset goes out. Its task completes with <c>true</c> once the daemon reports a changed config, <c>false</c> when
+    /// none came - the verdict for a daemon that does not answer.
     /// </param>
     /// <param name="cancelConfigResync">Disarms it again when nothing went out.</param>
+    /// <param name="awaitConfigAck">Waits for the daemon's answer under the request id (<see cref="ConfigAckWaiter"/>).</param>
+    /// <param name="cancelConfigAck">Stops that wait when nothing went out.</param>
     /// <param name="statusAutoHide">How long an auto-hiding status toast stays visible (default 4 s; injectable for tests).</param>
     /// <param name="clock">Time source of <see cref="VerdictTimeout"/> and the status toast (tests advance it by hand).</param>
     public BackupController(
         Func<AppConfig> getConfig,
-        Func<AppConfig, Task<bool>> sendReplace,
-        Func<Task<bool>> sendReset,
+        Func<AppConfig, string, Task<bool>> sendReplace,
+        Func<string, Task<bool>> sendReset,
         SettingsController settings,
-        Func<Task<bool>> armConfigResync,
+        Func<string, Task<bool>> armConfigResync,
         Action cancelConfigResync,
+        Func<string, Task<ConfigAck>> awaitConfigAck,
+        Action cancelConfigAck,
         TimeSpan? statusAutoHide = null,
         TimeProvider? clock = null)
     {
@@ -62,6 +72,8 @@ public sealed partial class BackupController : ObservableObject
         _settings = settings;
         _armConfigResync = armConfigResync;
         _cancelConfigResync = cancelConfigResync;
+        _awaitConfigAck = awaitConfigAck;
+        _cancelConfigAck = cancelConfigAck;
         _clock = clock ?? TimeProvider.System;
         Status = new TransientStatus(statusAutoHide, _clock);
     }
@@ -140,10 +152,11 @@ public sealed partial class BackupController : ObservableObject
 
     /// <summary>
     /// Replaces the daemon config with the backup's (ReplaceConfig) once the user confirmed. Success is reported only
-    /// when the daemon reports the new config back - a sent command only says the bytes left; the daemon may refuse the
-    /// config (its limits) or the connection drop before it applies it. A backup equal to the running config has nothing
-    /// to report back and is no failure. Only then follow theme, language and tray; whether to look for updates stays
-    /// the user's own choice - a foreign backup must not opt them out. Never throws.
+    /// once the daemon says it took the config - a sent command only says the bytes left; the daemon may refuse it (its
+    /// limits), fail to save it, or the connection drop before it applies it. A daemon that does not answer is judged by
+    /// the config it reports back, and a backup equal to the running config then has nothing to report and is no
+    /// failure. Only on success follow theme, language and tray; whether to look for updates stays the user's own choice
+    /// - a foreign backup must not opt them out. Never throws.
     /// </summary>
     public async Task<BackupImportResult> ImportAsync(BackupImport import)
     {
@@ -160,35 +173,58 @@ public sealed partial class BackupController : ObservableObject
 
     private async Task<BackupImportResult> ReplaceAsync(BackupImport import)
     {
-        AppConfig config = import.Backup.Config;
-        // Equal to the running config, the verdict is clear without waiting: nothing will change. Not armed then - a
-        // change in the meantime (a profile switch elsewhere) would rebuild the editor and read as "imported".
+        // The schema version does not cross IPC (the daemon takes a replaced config as current), so an older backup is
+        // lifted here - e.g. a hidden fan with a curve, which schema 3 still drove, comes back shown.
+        AppConfig config = SchemaMigration.Upgrade(import.Backup.Config, out _);
+        // Equal to the running config, nothing will change: no rebuild is armed - a change in the meantime (a profile switch
+        // elsewhere) would rebuild the editor and read as "imported". A daemon that answers is still waited for (it may
+        // refuse or fail to save it); one that does not gets "already current" at once.
         bool alreadyCurrent = MainController.ConfigSignature(config) == MainController.ConfigSignature(_getConfig());
 
         SetStatus(Localizer.Instance["Settings.BackupImporting"]);
-        Task<bool>? reportedBack = alreadyCurrent ? null : _armConfigResync();
+        string requestId = Guid.NewGuid().ToString("N");
+        Task<ConfigAck> answer = _awaitConfigAck(requestId);
+        Task<bool>? reportedBack = alreadyCurrent ? null : _armConfigResync(requestId);
         bool sent;
         try
         {
-            sent = await _sendReplace(config);
+            sent = await _sendReplace(config, requestId);
         }
         catch (Exception)
         {
             // A damaged backup (a null list deep inside) makes the mapping to the IPC DTO (ToIpcConfig) throw. The import
             // never throws - report the file as unusable instead of tearing down the GUI.
-            if (reportedBack is not null)
-                _cancelConfigResync();
+            CancelWaits(reportedBack);
             return Fail(Localizer.Instance["Settings.ImportFailedParse"]);
         }
         if (!sent)
         {
-            if (reportedBack is not null)
-                _cancelConfigResync();
+            CancelWaits(reportedBack);
             return Fail(Localizer.Instance["Settings.ImportFailedDaemon"]);
         }
 
-        if (reportedBack is not null && !await WithinVerdictTimeoutAsync(reportedBack))
-            return Fail(Localizer.Instance["Settings.ImportNotConfirmed"]);
+        ConfigAck ack = await WithinVerdictTimeoutAsync(answer, new ConfigAck(ConfigAckKind.NoAnswer));
+        string? corrected = null;
+        switch (ack)
+        {
+            case { Kind: ConfigAckKind.Unsupported }:
+                if (reportedBack is not null && !await WithinVerdictTimeoutAsync(reportedBack, false))
+                    return Fail(Localizer.Instance["Settings.ImportNotConfirmed"]);
+                break;
+            case { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Applied }:
+                break;
+            case { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Corrected }:
+                corrected = "Settings.BackupImportedCorrected";
+                break;
+            case { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.OverLimits }:
+                return Fail(Localizer.Instance["Settings.ImportRejectedLimits"]);
+            case { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Failed }:
+                return Fail(Localizer.Instance["Settings.ImportFailedService"]);
+            case { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Superseded }:
+                return Fail(Localizer.Instance["Settings.ConfigSuperseded"]);
+            default: // no answer, or one this GUI does not know
+                return Fail(Localizer.Instance["Settings.ImportNotConfirmed"]);
+        }
 
         BackupUiPrefs ui = import.Backup.Ui;
         _settings.Theme = ui.Theme;
@@ -200,40 +236,75 @@ public sealed partial class BackupController : ObservableObject
         _settings.Language = ui.Language;
         _settings.MinimizeToTray = ui.MinimizeToTray;
 
-        // After the language: the message comes in the one the backup brought along.
+        // After the language: the message comes in the one the backup brought along. A corrected import stays on screen
+        // - the user may want to check what the daemon changed.
+        if (corrected is not null)
+        {
+            string correctedMessage = Localizer.Instance.Format(corrected, ack.Corrections);
+            SetStatus(correctedMessage);
+            return new BackupImportResult(true, correctedMessage);
+        }
         string message = Localizer.Instance[alreadyCurrent ? "Settings.BackupAlreadyCurrent" : "Settings.BackupImported"];
         SetStatus(message, autoHide: true);
         return new BackupImportResult(true, message);
     }
 
-    /// <summary>The daemon's verdict, or <c>false</c> once <see cref="VerdictTimeout"/> passed without one.</summary>
-    private async Task<bool> WithinVerdictTimeoutAsync(Task<bool> verdict)
+    /// <summary>The daemon's verdict, or <paramref name="none"/> once <see cref="VerdictTimeout"/> passed without one.</summary>
+    private async Task<T> WithinVerdictTimeoutAsync<T>(Task<T> verdict, T none)
     {
         using var cts = new CancellationTokenSource();
         Task timeout = Task.Delay(VerdictTimeout, _clock, cts.Token);
         Task first = await Task.WhenAny(verdict, timeout);
         cts.Cancel();
-        return first == verdict && await verdict;
+        return first == verdict ? await verdict : none;
     }
 
-    /// <summary>Setzt die Daemon-Config auf Werkszustand zurück (die View bestätigt vorher modal).</summary>
+    /// <summary>Nothing went out: wait neither for the answer nor for a change.</summary>
+    private void CancelWaits(Task<bool>? reportedBack)
+    {
+        _cancelConfigAck();
+        if (reportedBack is not null)
+            _cancelConfigResync();
+    }
+
+    /// <summary>
+    /// Setzt die Daemon-Config auf Werkszustand zurück (die View bestätigt vorher modal). Reports success once the daemon
+    /// says so; a daemon that does not answer gets the success report as soon as the command went out. Returns whether
+    /// the reset is confirmed (or, without an answer, sent).
+    /// </summary>
     public async Task<bool> ResetAsync()
     {
         IsBusy = true;
         try
         {
-            _ = _armConfigResync(); // the editor rebuilds once the daemon reports the factory state
-            bool ok = await _sendReset();
-            if (ok)
+            string requestId = Guid.NewGuid().ToString("N");
+            Task<ConfigAck> answer = _awaitConfigAck(requestId);
+            Task<bool> reportedBack = _armConfigResync(requestId); // the editor rebuilds once the daemon reports the factory state
+            if (!await _sendReset(requestId))
             {
-                SetStatus(Localizer.Instance["Settings.ConfigReset"], autoHide: true);
-            }
-            else
-            {
-                _cancelConfigResync();
+                CancelWaits(reportedBack);
                 SetStatus(Localizer.Instance["Settings.ResetFailedDaemon"], isError: true);
+                return false;
             }
-            return ok;
+
+            SetStatus(Localizer.Instance["Settings.Resetting"]);
+            ConfigAck ack = await WithinVerdictTimeoutAsync(answer, new ConfigAck(ConfigAckKind.NoAnswer));
+            string? error = ack switch
+            {
+                { Kind: ConfigAckKind.Unsupported } => null,
+                { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Applied or ConfigChangeOutcome.Corrected } => null,
+                { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Failed or ConfigChangeOutcome.OverLimits }
+                    => "Settings.ResetFailedService",
+                { Kind: ConfigAckKind.Answered, Outcome: ConfigChangeOutcome.Superseded } => "Settings.ConfigSuperseded",
+                _ => "Settings.ResetNotConfirmed",
+            };
+            if (error is not null)
+            {
+                SetStatus(Localizer.Instance[error], isError: true);
+                return false;
+            }
+            SetStatus(Localizer.Instance["Settings.ConfigReset"], autoHide: true);
+            return true;
         }
         finally
         {

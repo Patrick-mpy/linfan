@@ -212,13 +212,13 @@ public sealed class CurveEditorControllerTests
         ctrl.IsConnected = true;
         ctrl.Initialize(Snapshot(RunningCurve()));
         int revision = ctrl.LiveCurvesRevision;
-        ctrl.UpdateLive(Snapshot(RunningCurve()));
+        ctrl.UpdateLive(Snapshot(RunningCurve()), fresh: true);
         Assert.Equal(revision, ctrl.LiveCurvesRevision); // same config: rows kept between ticks
 
         ctrl.IsConnected = false;
         ctrl.UpdateOffline();
         ctrl.IsConnected = true;
-        ctrl.UpdateLive(Snapshot(RunningCurve()));
+        ctrl.UpdateLive(Snapshot(RunningCurve()), fresh: true);
 
         Assert.Equal(revision + 1, ctrl.LiveCurvesRevision);
     }
@@ -559,7 +559,7 @@ public sealed class CurveEditorControllerTests
         var ctrl = new CurveEditorController();
         ctrl.Initialize(Snapshot(config));
 
-        ctrl.UpdateLive(Snapshot(config)); // Live-Werte aus dem Snapshot in die Geräte-Zeilen übernehmen
+        ctrl.UpdateLive(Snapshot(config), fresh: true); // Live-Werte aus dem Snapshot in die Geräte-Zeilen übernehmen
 
         Assert.Equal("40.0 °C", ctrl.Sensors.First(s => s.Id == "hwmon6/temp1").LiveValue);
         Assert.Equal("1900 RPM", ctrl.Fans.First(f => f.FanId == "hwmon7/pwm1").LiveRpm);
@@ -593,7 +593,7 @@ public sealed class CurveEditorControllerTests
             Identify = new IdentifyStatus("hwmon7/pwm1", true, null),
         };
 
-        ctrl.UpdateLive(live);
+        ctrl.UpdateLive(live, fresh: true);
 
         Assert.False(ctrl.HasUnsavedChanges); // weder Live-Werte noch Status sind ungespeicherte Editor-Änderungen
         Assert.Equal("71.0 °C", ctrl.Sensors.First(s => s.Id == "hwmon6/temp1").LiveValue);
@@ -718,7 +718,7 @@ public sealed class CurveEditorControllerTests
         point.Temperature = baseTemp;        // zurück auf Baseline, während dirty → koalesziert (kein Serialize je Sample)
         Assert.True(ctrl.HasUnsavedChanges); // Banner bleibt vorerst stehen …
 
-        ctrl.UpdateLive(Snapshot(CurveAndFanConfig())); // … der Tick zieht den zurückgestellten Vergleich nach
+        ctrl.UpdateLive(Snapshot(CurveAndFanConfig()), fresh: true); // … der Tick zieht den zurückgestellten Vergleich nach
         Assert.False(ctrl.HasUnsavedChanges);           // Editor entspricht wieder exakt der Baseline
     }
 
@@ -1143,7 +1143,7 @@ public sealed class CurveEditorControllerTests
         Assert.True(notified > 0);
         Assert.False(ctrl.DeleteProfileCommand.CanExecute(null));
 
-        ctrl.UpdateLive(Snapshot(ProfileService.Apply(TwoProfileConfig(), "p2"))); // the daemon confirms the switch
+        ctrl.UpdateLive(Snapshot(ProfileService.Apply(TwoProfileConfig(), "p2")), fresh: true); // the daemon confirms the switch
         ctrl.SelectedProfile = ctrl.Profiles.Single(p => p.Id == "p1");
         ctrl.DeleteProfileCommand.Execute(null); // p1 is neither running nor the last
         Assert.Single(ctrl.Profiles);
@@ -1206,7 +1206,7 @@ public sealed class CurveEditorControllerTests
         {
             Identify = new IdentifyStatus("hwmon7/pwm1", Running: true, FailReason: null),
         };
-        ctrl.UpdateLive(withIdentify);
+        ctrl.UpdateLive(withIdentify, fresh: true);
 
         Assert.True(fan.IsIdentifying);
         Assert.Contains("100 %", fan.IdentifyProgress);
@@ -1230,7 +1230,7 @@ public sealed class CurveEditorControllerTests
         Assert.Equal(40, fan.MinPwm);
 
         // Daemon hat kalibriert und den Anlaufpunkt persistiert.
-        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)));
+        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)), fresh: true);
 
         Assert.Equal(96, fan.MinPwm);
         Assert.False(ctrl.HasUnsavedChanges); // Kalibrierung ist keine ungespeicherte Nutzer-Änderung
@@ -1304,12 +1304,12 @@ public sealed class CurveEditorControllerTests
         fan.Name = "Umbenannt";
 
         Task save = ctrl.SaveCommand.ExecuteAsync(null);
-        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)));
+        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)), fresh: true);
         Assert.Equal(40, fan.MinPwm); // not yet - the save is on its way
         pending.SetResult(true);
         await save;
 
-        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)));
+        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)), fresh: true);
 
         Assert.Equal(96, fan.MinPwm);
         Assert.Equal(96, fan.DaemonMinPwm);
@@ -1367,7 +1367,7 @@ public sealed class CurveEditorControllerTests
         ctrl.Initialize(Snapshot(config));
 
         FanAssignRow fan = Assert.Single(ctrl.Fans);
-        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)));
+        ctrl.UpdateLive(Snapshot(WithMinPwm(config, "hwmon7/pwm1", 96)), fresh: true);
 
         fan.Name = "Umbenannt"; // eine echte Nutzer-Änderung, damit „Verwerfen" überhaupt ausführbar ist
         Assert.True(ctrl.HasUnsavedChanges);
@@ -1388,7 +1388,7 @@ public sealed class CurveEditorControllerTests
 
         FanAssignRow fan = Assert.Single(ctrl.Fans);
         fan.MinPwm = 77;
-        ctrl.UpdateLive(Snapshot(config));
+        ctrl.UpdateLive(Snapshot(config), fresh: true);
 
         Assert.Equal(77, fan.MinPwm);
         Assert.True(ctrl.HasUnsavedChanges);
@@ -1468,7 +1468,7 @@ public sealed class CurveEditorControllerTests
         Assert.All(ctrl.AirflowChanges, r => Assert.True(r.IsNewCurve && r.Apply));
         Assert.Equal("3 Änderungen", ctrl.AirflowChangesText);
         Assert.True(ctrl.AirflowBalance.HasCaseFans);
-        Assert.Equal(9, ctrl.AirflowZones.Count);
+        Assert.Equal(10, ctrl.AirflowZones.Count);
         Assert.Equal(5, ctrl.AirflowRoles.Count);
     }
 
@@ -1674,19 +1674,32 @@ public sealed class CurveEditorControllerTests
     }
 
     [Fact]
-    public void LocationPick_ShowsTheOtherVisibleFans_ByTheirShownName()
+    public void LocationPick_ShowsTheOtherFansThatMoveAir_ByTheirShownName()
     {
+        MonitorSnapshot snapshot = AirflowSnapshot();
+        snapshot = snapshot with
+        {
+            Fans = [.. snapshot.Fans, new FanReading("dead", "Dead", null, 0, false)],
+            Config = snapshot.Config with
+            {
+                Fans = [.. snapshot.Config.Fans, new FanConfig { FanId = "dead", Name = "Tot", Location = FanLocation.CaseTopExhaust, Hidden = true }],
+            },
+        };
         var ctrl = new CurveEditorController();
-        ctrl.Initialize(AirflowSnapshot());
+        ctrl.Initialize(snapshot);
         FanAssignRow cpu = ctrl.Fans.Single(f => f.FanId == "cpu");
-        ctrl.Fans.Single(f => f.FanId == "rear").Visible = false;
+        ctrl.Fans.Single(f => f.FanId == "rear").Visible = false; // hardware auto runs it: it still blows
         ctrl.Fans.Single(f => f.FanId == "front").Name = "Vorne";
 
         LocationPickController pick = ctrl.CreateLocationPick(cpu);
 
         IEnumerable<CaseFan> others = pick.Zones.Concat(pick.Tray).SelectMany(z => z.Fans).Where(f => !f.IsSelf);
-        Assert.Equal(["Vorne"], others.Select(f => f.Name));
+        Assert.Equal(["Vorne", "Rear"], others.Select(f => f.Name)); // the hidden read-only one stays out
         Assert.Same(cpu.Manual, pick.Manual);
+        Assert.Equal(0, pick.ManualMinimum);
+
+        cpu.IsPump = true; // the dialog's slider stops at the pump floor, as the settings' does
+        Assert.Equal(30, ctrl.CreateLocationPick(cpu).ManualMinimum);
     }
 
     // Regression: nach Ablauf einer Auto-Hide-Statusmeldung darf der nächste Status nicht auf einem
@@ -2020,7 +2033,7 @@ public sealed class CurveEditorControllerTests
         Assert.Empty(activated);
     }
 
-    // --- Geräte-Tab-Filter (Suche + „Versteckte ausblenden") -----------------------------------
+    // --- Geräte-Tab-Filter (Suche, bei Sensoren „Ausgeblendete anzeigen"; Lüfter-Block „Nicht gesteuert") ----------
 
     // Drei Sensoren (einer per Config versteckt) + zwei Lüfter (einer versteckt) für die Filtertests.
     private static MonitorSnapshot FilterSnapshot() => new(
@@ -2130,16 +2143,23 @@ public sealed class CurveEditorControllerTests
     }
 
     [Fact]
-    public void ShowHiddenFansOff_ExcludesInvisible_AndReactsToToggle()
+    public void UnmanagedFans_StandInTheirOwnBlock_AndMoveBackOnceControlled()
     {
         var ctrl = new CurveEditorController();
-        ctrl.Initialize(FilterSnapshot());
+        ctrl.Initialize(FilterSnapshot()); // „front" is not controlled
 
-        ctrl.ShowHiddenFans = false;
-        Assert.Equal("cpu", Assert.Single(ctrl.FilteredFans).FanId); // „front" ist versteckt
+        FanLocationSection block = ctrl.FanLocationSections.Last();
+        Assert.True(block.IsUnmanaged);
+        Assert.Equal("Nicht gesteuert", block.Name);
+        Assert.Equal("front", Assert.Single(block.Rows).FanId);
+        Assert.False(block.IsOpen); // folded until something moves in or a search starts
+        Assert.False(block.ShowsRows);
+        Assert.Equal("cpu", Assert.Single(ctrl.FanLocationSections.Single(s => !s.IsUnmanaged).Rows).FanId);
+        Assert.Equal(2, ctrl.FilteredFans.Count); // the list holds both
 
         ctrl.Fans.First(f => f.FanId == "front").Visible = true;
-        Assert.Equal(2, ctrl.FilteredFans.Count);
+        Assert.DoesNotContain(ctrl.FanLocationSections, s => s.IsUnmanaged); // nothing left in it
+        Assert.Equal(2, ctrl.FanLocationSections.Single().Rows.Count);
     }
 
     [Fact]
@@ -2161,21 +2181,29 @@ public sealed class CurveEditorControllerTests
     }
 
     [Fact]
-    public void ShowHidden_CountsTheHiddenOnes_AndLocksWithNothingToHide()
+    public void UnmanagedBlock_OpensWhenAFanIsSwitchedOff_OrASearchStarts_NotOnUndo()
     {
         var ctrl = new CurveEditorController();
-        ctrl.Initialize(FilterSnapshot()); // „front" is hidden
-        Assert.Equal("Ausgeblendete anzeigen (1)", ctrl.ShowHiddenFansLabel);
-        Assert.True(ctrl.CanToggleHiddenFans);
+        ctrl.Initialize(FilterSnapshot());
+        FanLocationSection block = ctrl.FanLocationSections.Single(s => s.IsUnmanaged);
+        FanAssignRow cpu = ctrl.Fans.Single(f => f.FanId == "cpu");
 
-        ctrl.Fans.Single(f => f.FanId == "front").Visible = true;
-        Assert.Equal("Ausgeblendete anzeigen (0)", ctrl.ShowHiddenFansLabel);
-        Assert.False(ctrl.CanToggleHiddenFans);
+        cpu.Visible = false; // the switch, by hand
+        Assert.True(block.IsOpen);
+        Assert.Equal(new[] { "cpu", "front" }, block.Rows.Select(r => r.FanId));
 
-        ctrl.Fans.Single(f => f.FanId == "front").Visible = false;
-        ctrl.ShowHiddenFans = false;
-        ctrl.Fans.Single(f => f.FanId == "front").Visible = true;
-        Assert.True(ctrl.CanToggleHiddenFans); // left out right now, so it can go back on
+        block.IsOpen = false;
+        ctrl.UndoCommand.Execute(null); // back on: no reason to open
+        ctrl.RedoCommand.Execute(null); // off again by redo: no hand on the switch either
+        Assert.False(cpu.Visible);
+        Assert.False(block.IsOpen);
+
+        ctrl.FanSearch = "fr";
+        Assert.True(block.IsOpen);
+        block.IsOpen = false;
+        ctrl.FanSearch = "fro"; // the search goes on: the user folded it, it stays so
+        Assert.False(block.IsOpen);
+        Assert.Equal("front", Assert.Single(block.Rows).FanId);
     }
 
     [Fact]
@@ -2190,9 +2218,9 @@ public sealed class CurveEditorControllerTests
         {
             Localizer.Instance.SetLanguage(LanguageChoice.English);
 
-            Assert.Equal("Show hidden (1)", ctrl.ShowHiddenFansLabel);
-            Assert.Contains(nameof(ctrl.ShowHiddenFansLabel), changed);
+            Assert.Equal("Show hidden (1)", ctrl.ShowHiddenSensorsLabel);
             Assert.Contains(nameof(ctrl.ShowHiddenSensorsLabel), changed);
+            Assert.Equal("Not controlled", ctrl.FanLocationSections.Single(s => s.IsUnmanaged).Name);
             Assert.Contains(nameof(ctrl.FanHitsText), changed);
             Assert.Contains(nameof(ctrl.SensorHitsText), changed);
         }
@@ -2506,14 +2534,14 @@ public sealed class CurveEditorControllerTests
         ctrl.IsConnected = true;
         Assert.True(Notice().HasAction);
 
-        ctrl.UpdateLive(AirflowSnapshot() with { DryRun = true });
+        ctrl.UpdateLive(AirflowSnapshot() with { DryRun = true }, fresh: true);
         Assert.False(Notice().HasAction);
         Assert.Contains("nur nach Anzahl geschätzt", Notice().Text);
 
-        ctrl.UpdateLive(AirflowSnapshot());
+        ctrl.UpdateLive(AirflowSnapshot(), fresh: true);
         Assert.True(Notice().HasAction);
 
-        ctrl.UpdateLive(AirflowSnapshot() with { Identify = new IdentifyStatus("rear", Running: true, FailReason: null) });
+        ctrl.UpdateLive(AirflowSnapshot() with { Identify = new IdentifyStatus("rear", Running: true, FailReason: null) }, fresh: true);
         Assert.False(Notice().HasAction);
     }
 
@@ -2573,7 +2601,7 @@ public sealed class CurveEditorControllerTests
         };
         var ctrl = new CurveEditorController();
         ctrl.Initialize(snapshot with { Config = config });
-        ctrl.UpdateLive(snapshot with { Config = config });
+        ctrl.UpdateLive(snapshot with { Config = config }, fresh: true);
 
         Assert.Equal("Nicht erkannt: AIO-Pumpe", ctrl.Fans.Single(f => f.FanId == "cpu").TachName);
         Assert.Equal("Nicht erkannt: nct6798/fan9", ctrl.Fans.Single(f => f.FanId == "front").TachName);
@@ -2593,7 +2621,7 @@ public sealed class CurveEditorControllerTests
         };
         var ctrl = new CurveEditorController();
         ctrl.Initialize(before);
-        ctrl.UpdateLive(before);
+        ctrl.UpdateLive(before, fresh: true);
         FanAssignRow cpu = ctrl.Fans.Single(f => f.FanId == "cpu");
         FanAssignRow front = ctrl.Fans.Single(f => f.FanId == "front");
         front.ShowTachChoices = true;
@@ -2603,11 +2631,49 @@ public sealed class CurveEditorControllerTests
         ctrl.UpdateLive(before with
         {
             Fans = before.Fans.Select(f => f.Id == "cpu" ? f with { Tachometer = "nct6798/fan1" } : f).ToList(),
-        });
+        }, fresh: true);
 
         Assert.Equal("Automatisch: Fan 1", cpu.TachName);
         Assert.True(choice.IsEnabled);
         Assert.Equal($"automatisch bei {cpu.DisplayName}", choice.AutoAtText);
+    }
+
+    /// <summary>
+    /// A fan whose hardware pairing another fan is coupled to reads from no sensor: its row names the sensor and that fan,
+    /// also when the other fan is not detected right now (only the config knows it then).
+    /// </summary>
+    [Fact]
+    public void APairingAnotherFanIsCoupledTo_IsNamedWithThatFan()
+    {
+        MonitorSnapshot snapshot = AirflowSnapshot();
+        snapshot = snapshot with
+        {
+            Sensors = [.. snapshot.Sensors, new SensorReading("nct6798/fan1", "Fan 1", SensorKind.FanRpm, "RPM", 1500)],
+            Fans = snapshot.Fans.Select(f => f.Id == "cpu" ? f with { Tachometer = null, PairedTachometer = "nct6798/fan1" } : f)
+                .ToList(),
+        };
+        var ctrl = new CurveEditorController();
+        ctrl.Initialize(snapshot);
+        FanAssignRow cpu = ctrl.Fans.Single(f => f.FanId == "cpu");
+        FanAssignRow front = ctrl.Fans.Single(f => f.FanId == "front");
+
+        ctrl.UpdateLive(snapshot with
+        {
+            Config = snapshot.Config with
+            {
+                Fans = snapshot.Config.Fans.Select(f => f.FanId == "front" ? f with { RpmSource = "nct6798/fan1" } : f).ToList(),
+            },
+        }, fresh: true);
+        Assert.Equal($"Keiner - Fan 1 ist {front.DisplayName} zugeordnet", cpu.TachName);
+
+        ctrl.UpdateLive(snapshot with
+        {
+            Config = snapshot.Config with
+            {
+                Fans = [.. snapshot.Config.Fans, new FanConfig { FanId = "gone", Name = "Alt", RpmSource = "nct6798/fan1" }],
+            },
+        }, fresh: true);
+        Assert.Equal("Keiner - Fan 1 ist Alt zugeordnet", cpu.TachName);
     }
 
     /// <summary>A language switch reaches the texts the curve editor builds in code, not only on their next change.</summary>

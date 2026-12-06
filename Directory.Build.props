@@ -1,20 +1,12 @@
 <Project>
 
   <!--
-    Gilt für alle Projekte. Wir zielen weiterhin auf net8.0 (LTS, Konventionen in AGENTS.md),
-    erlauben aber das Ausführen auf einer neueren Major-Runtime (z. B. .NET 10), falls keine
-    net8-Runtime installiert ist. Build funktioniert mit SDK 8 oder 10.
+    Applies to every project. The target is net10.0 (LTS); a framework-dependent build (source install, `dotnet run`)
+    may still run on a newer major runtime when no .NET 10 runtime is installed. Self-contained releases carry their
+    own runtime and ignore this.
   -->
   <PropertyGroup>
     <RollForward>Major</RollForward>
-  </PropertyGroup>
-
-  <!--
-    The restore audit checks transitive packages too, not only direct ones (the net8 default): a vulnerable package
-    pulled in by a test framework or a library is otherwise never reported.
-  -->
-  <PropertyGroup>
-    <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
   <!--
@@ -24,7 +16,7 @@
     AssemblyInformationalVersion becomes "X.Y.Z+<commit>"; the update check ignores the part after '+'.
   -->
   <PropertyGroup>
-    <Version>0.5.0-dev</Version>
+    <Version>0.6.0-dev</Version>
   </PropertyGroup>
 
 </Project>

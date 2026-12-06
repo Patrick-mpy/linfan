@@ -22,6 +22,8 @@ namespace LinFan.Daemon;
 /// Abbruch/Shutdown/Exception. Der Haupt-Loop bleibt als zweiter Watchdog aktiv (er tickt weiter, kann
 /// selbst Fail-Safe auslösen und bricht diese Aktion im Fail-Safe-Tick ab).
 /// </para>
+/// <para>A throttled fan gets the quiet PWM its calibration found instead of 0 (CalibrationService.QuietPwm): some fans run
+/// fast at a duty of 0.</para>
 /// </summary>
 internal sealed class IdentifyCoordinator
 {
@@ -38,9 +40,6 @@ internal sealed class IdentifyCoordinator
     /// <summary>Prüf-/Watchdog-Intervall während des Hold.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>So viele Prüfpunkte ohne lesbare Temperatur brechen ab (kein Watchdog möglich).</summary>
-    private const int MaxBlindGuards = 4;
-
     private readonly ISensorBackend _sensors;
     private readonly IFanController _fans;
     private readonly ILogger _log;
@@ -49,11 +48,13 @@ internal sealed class IdentifyCoordinator
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<double>? _failSafeTempC;
     private readonly TimeSpan _hold;
-    private readonly TimeSpan _cooldown;
-    private readonly Func<DateTimeOffset> _now;
+    // The pump channels: identification leaves them as they are - throttling one would cut the loop's flow.
+    private readonly Func<IReadOnlySet<string>>? _pumps;
+    // Per fan the PWM that holds it slowest (CalibrationService.QuietPwm): a fan that runs fast at 0 would spin up with
+    // the target and point at the wrong fan.
+    private readonly Func<string, byte>? _quietPwm;
 
     private readonly RunGate _run;
-    private DateTimeOffset? _lastRunEndedAt; // Cooldown-Anker, unter der RunGate-Sperre geschützt
     private volatile IpcIdentify? _status;
 
     /// <param name="delay">Wartefunktion (injizierbar für Tests, z. B. Null-Delay); Standard <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</param>
@@ -66,19 +67,21 @@ internal sealed class IdentifyCoordinator
         Action<string, FanControlState> suspend, Action<string> resume, CancellationToken hostToken,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
         Func<double>? failSafeTempC = null, TimeSpan? hold = null,
-        TimeSpan? cooldown = null, Func<DateTimeOffset>? now = null)
+        TimeSpan? cooldown = null, Func<DateTimeOffset>? now = null,
+        Func<IReadOnlySet<string>>? pumps = null,
+        Func<string, byte>? quietPwm = null)
     {
+        _pumps = pumps;
+        _quietPwm = quietPwm;
         _sensors = sensors;
         _fans = fans;
         _log = log;
         _suspend = suspend;
         _resume = resume;
-        _run = new RunGate(hostToken);
+        _run = new RunGate(hostToken, cooldown ?? DefaultCooldown, now);
         _delay = delay ?? Task.Delay;
         _failSafeTempC = failSafeTempC;
         _hold = hold ?? DefaultHold;
-        _cooldown = cooldown ?? DefaultCooldown;
-        _now = now ?? (() => DateTimeOffset.UtcNow);
     }
 
     /// <summary>Aktueller Identifikations-Status (für den Snapshot); <c>null</c> = inaktiv.</summary>
@@ -89,34 +92,22 @@ internal sealed class IdentifyCoordinator
 
     public void Start(FanId target)
     {
-        var controllable = _fans.DiscoverFans().Where(f => f.CanControl).Select(f => f.Id).ToList();
+        List<FanId> controllable = ThrottledFans.Controllable(_fans);
         if (!controllable.Contains(target))
             return; // Ziel nicht steuerbar - der Aufrufer prüft das ebenfalls
 
-        // Cooldown wird unter der Gate-Sperre geprüft - atomar mit dem Lauf-Beginn und dem Setzen von
-        // _lastRunEndedAt im finally des Vorlaufs.
-        if (!_run.TryBegin(out CancellationToken token, canStart: CooldownElapsed))
+        // Refused while the cooldown since the last run lasts (read under the gate's lock, consistent with the end of
+        // that run), so repeated calls cannot hold the other fans near PWM 0 - the firmware regulates in the pause.
+        if (!_run.TryBegin(out CancellationToken token, out TimeSpan cooldownLeft, refuseDuringCooldown: true))
+        {
+            if (cooldownLeft > TimeSpan.Zero)
+                _log.LogDebug("Identification refused: cooldown active ({Remaining:0.0}s left).", cooldownLeft.TotalSeconds);
             return; // läuft bereits ODER Cooldown noch aktiv
+        }
 
         _status = new IpcIdentify(target.Value, Running: true);
-        _log.LogInformation("Identifikation: {Fan} → Puls 100 %, andere gedrosselt.", target.Value);
-        _run.Attach(RunAsync(target, controllable, token));
-    }
-
-    /// <summary>
-    /// Ist der Cooldown seit dem letzten Lauf abgelaufen? Läuft unter der RunGate-Sperre. Zu früh →
-    /// ablehnen, damit ein wiederholter Aufruf die anderen Lüfter nicht dauerhaft nahe PWM 0 (weniger
-    /// Kühlung) hält - die Firmware regelt in der Pause wieder normal.
-    /// </summary>
-    private bool CooldownElapsed()
-    {
-        if (_lastRunEndedAt is { } last && _now() - last < _cooldown)
-        {
-            _log.LogDebug("Identifikation abgelehnt: Cooldown aktiv (noch {Remaining:0.0}s).",
-                (_cooldown - (_now() - last)).TotalSeconds);
-            return false;
-        }
-        return true;
+        _log.LogInformation("Identification: {Fan} → pulse 100 %, others throttled.", target.Value);
+        _run.Attach(RunAsync(target, ThrottledFans.Affected(controllable, target, ThrottledFans.Pumps(_pumps)), token));
     }
 
     /// <summary>Bricht eine laufende Identifikation ab (Fail-Safe-Tick, Shutdown).</summary>
@@ -136,7 +127,7 @@ internal sealed class IdentifyCoordinator
             int blind = Guard(limit, 0); // nicht drosseln, wenn es jetzt schon zu heiß ist
 
             foreach (FanId f in fans)
-                _fans.SetPwm(f, f == target ? (byte)255 : (byte)0); // Ziel hoch, alle anderen runter
+                _fans.SetPwm(f, f == target ? (byte)255 : _quietPwm?.Invoke(f.Value) ?? 0); // Ziel hoch, alle anderen runter
 
             TimeSpan remaining = _hold;
             while (remaining > TimeSpan.Zero)
@@ -149,7 +140,7 @@ internal sealed class IdentifyCoordinator
             }
 
             _status = null; // fertig - kein Status mehr, Button wieder frei
-            _log.LogInformation("Identifikation beendet: {Fan}.", target.Value);
+            _log.LogInformation("Identification done: {Fan}.", target.Value);
         }
         catch (OperationCanceledException)
         {
@@ -159,50 +150,33 @@ internal sealed class IdentifyCoordinator
         {
             _status = new IpcIdentify(target.Value, Running: false, FailReason: IdentifyFailReason.OverTemperature,
                 OverTempC: ex.TemperatureC, OverLimitC: ex.LimitC);
-            _log.LogWarning("Identifikation abgebrochen (Übertemperatur): {Fan}.", target.Value);
+            _log.LogWarning("Identification aborted (over-temperature): {Fan}.", target.Value);
         }
         catch (NoTemperatureReadingException ex)
         {
             _status = new IpcIdentify(target.Value, Running: false, FailReason: IdentifyFailReason.NoTemperatureReading);
-            _log.LogWarning("Identifikation abgebrochen (kein Watchdog): {Fan} - {Reason}", target.Value, ex.Message);
+            _log.LogWarning("Identification aborted (no watchdog): {Fan} - {Reason}", target.Value, ex.Message);
         }
         catch (ManualWritesBlockedException)
         {
             _status = null;
-            _log.LogInformation("Identifikation beim Herunterfahren beendet: {Fan}.", target.Value);
+            _log.LogInformation("Identification ended by the shutdown: {Fan}.", target.Value);
         }
         catch (Exception ex)
         {
             _status = new IpcIdentify(target.Value, Running: false, FailReason: IdentifyFailReason.Unknown);
-            _log.LogWarning(ex, "Identifikation fehlgeschlagen: {Fan}.", target.Value);
+            _log.LogWarning(ex, "Identification failed: {Fan}.", target.Value);
         }
         finally
         {
             _fans.RestoreDefaults();          // sofort sicher: alle Lüfter auf Hardware-Auto (v. a. bei Übertemp)
             foreach (FanId f in fans)
                 _resume(f.Value);             // an den Loop zurückgeben → Kurve/Manuell greift wieder
-            _run.End(underLock: () => _lastRunEndedAt = _now()); // Cooldown-Fenster ab dem Lauf-Ende
+            _run.End(); // Cooldown-Fenster ab dem Lauf-Ende
         }
     }
 
-    /// <summary>
-    /// Temp-Watchdog für den Puls: Übertemperatur → sofort abbrechen; keine lesbare Temperatur → nach
-    /// einigen Prüfpunkten abbrechen (eine Aktion, die Kühlung drosselt, ist ohne Watchdog unzulässig).
-    /// Gibt den fortgeschriebenen Blind-Zähler zurück.
-    /// </summary>
-    private int Guard(double limitC, int blindGuards)
-    {
-        double hottest = SensorAggregator.Hottest(_sensors);
-        if (!double.IsNaN(hottest) && hottest >= limitC)
-            throw new OverTemperatureException(hottest, limitC);
-
-        if (double.IsNaN(hottest))
-        {
-            if (blindGuards + 1 >= MaxBlindGuards)
-                throw new NoTemperatureReadingException(
-                    "Keine lesbare Temperatur während der Identifikation - abgebrochen (kein Watchdog).");
-            return blindGuards + 1;
-        }
-        return 0;
-    }
+    /// <summary>The pulse's temperature watchdog (<see cref="TemperatureGuard"/>); returns the updated blind counter.</summary>
+    private int Guard(double limitC, int blindGuards) => TemperatureGuard.Check(_sensors, limitC, blindGuards,
+        "No readable temperature during the identification - aborted (no watchdog).");
 }

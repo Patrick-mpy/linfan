@@ -43,6 +43,18 @@ public static class UntrustedText
                 : "\\U" + value.ToString("X8", CultureInfo.InvariantCulture)));
     }
 
+    /// <summary>Cuts <paramref name="text"/> to <paramref name="max"/> characters (never inside a surrogate pair) and says so.</summary>
+    public static string Cap(string text, int max)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length <= max)
+            return text;
+        int cut = max;
+        if (char.IsHighSurrogate(text[cut - 1]))
+            cut--;
+        return text[..cut] + $" … [{text.Length - cut} characters cut]";
+    }
+
     private static int IndexOfUnsafe(string text)
     {
         for (int i = 0; i < text.Length;)

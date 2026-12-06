@@ -31,7 +31,8 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
 
     /// <summary>
     /// How long a server that accepted the probe may stay silent before it counts as stuck. A live daemon sends every
-    /// client a snapshot each tick, and its poll interval is at most 5 s.
+    /// unpaused client a snapshot each tick - a new connection always, since a pause only ever holds the connection that
+    /// asked for it - and its poll interval is at most 5 s.
     /// </summary>
     private static readonly TimeSpan DefaultSilentAfter = TimeSpan.FromSeconds(10);
 
@@ -165,7 +166,7 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
 
         int fd = open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, (uint)OwnerRw);
         if (fd < 0)
-            throw new IOException($"Lock-Datei {lockPath} nicht anlegbar (errno {Marshal.GetLastWin32Error()}).");
+            throw new IOException($"Lock file {lockPath} cannot be created (errno {Marshal.GetLastWin32Error()}).");
         if (flock(fd, LOCK_EX | LOCK_NB) == 0)
         {
             _lockFd = fd;
@@ -177,7 +178,7 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
         _ = close(fd);
         if (errno == EWOULDBLOCK)
             return false;
-        throw new IOException($"Lock-Datei {lockPath} nicht sperrbar (errno {errno}).");
+        throw new IOException($"Lock file {lockPath} cannot be locked (errno {errno}).");
     }
 
     /// <summary>
@@ -228,17 +229,17 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
                 if (gid >= 0)
                 {
                     if (lchown(path, owner: uint.MaxValue, group: (uint)gid) != 0)
-                        _log.LogWarning("IPC: Konnte Socket nicht der Gruppe '{Group}' zuordnen (errno {Errno}).",
+                        _log.LogWarning("IPC: could not give the socket to the group '{Group}' (errno {Errno}).",
                             AllowedGroup, Marshal.GetLastWin32Error());
                 }
                 else
                 {
-                    // Fail-closed: ohne Gruppe bleibt der Socket root:root 0660 → nur Root/GUI-als-Root
-                    // erreichbar. Besser als world-rw; der Hinweis nennt den fehlenden Installationsschritt.
+                    // Fail-closed: without the group the socket stays root:root 0660 → reachable only for root or
+                    // a GUI run as root. Better than world-rw; the message names the missing install step.
                     _log.LogError(
-                        "IPC: Gruppe '{Group}' nicht gefunden - Socket bleibt root-only (0660, Gruppe root). Die "
-                        + "unprivilegierte GUI kann sich erst verbinden, wenn die Gruppe existiert und der GUI-"
-                        + "Nutzer Mitglied ist (siehe README/Unit).", AllowedGroup);
+                        "IPC: group '{Group}' not found - the socket stays root-only (0660, group root). The "
+                        + "unprivileged GUI can connect only once the group exists and the GUI user is a member "
+                        + "(see README/unit).", AllowedGroup);
                 }
             }
             else if (OperatingSystem.IsMacOS() && geteuid() == 0)
@@ -253,15 +254,15 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
         }
         catch (Exception ex)
         {
-            _log.LogDebug(ex, "IPC: Absichern des Socket-Zugriffs best effort fehlgeschlagen.");
+            _log.LogDebug(ex, "IPC: securing the socket access (best effort) failed.");
         }
     }
 
     /// <summary>
-    /// macOS-Root-Daemon: den Socket für den aufrufenden User erreichbar machen, ohne ihn world-rw zu öffnen
-    /// (fail-closed wie der Linux-Gruppen-Zweig). <c>sudo</c> liefert die Original-UID/GID in
-    /// <c>SUDO_UID</c>/<c>SUDO_GID</c>; der Socket wird darauf ge-<c>chown</c>t (0600), das Elternverzeichnis
-    /// bleibt traversierbar (0755). Ohne <c>SUDO_UID</c> (echter launchd-Daemon) bleibt er root-only.
+    /// macOS root daemon: makes the socket reachable for the calling user without opening it world-rw (fail-closed
+    /// like the Linux group branch). <c>sudo</c> passes the original uid/gid in <c>SUDO_UID</c>/<c>SUDO_GID</c>; the
+    /// socket is <c>chown</c>ed to them (0600), the parent directory stays traversable (0755). Without
+    /// <c>SUDO_UID</c> (a real launchd daemon) it stays root-only.
     /// </summary>
     [SupportedOSPlatform("macos")] // nur aus dem macOS-Root-Zweig von TrySecureSocket aufgerufen
     private void SecureMacRootSocket(string path)
@@ -270,8 +271,8 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
 
         if (!uint.TryParse(Environment.GetEnvironmentVariable("SUDO_UID"), out uint uid))
         {
-            _log.LogWarning("IPC: Kein SUDO_UID - Socket bleibt root-only (0600). GUI als derselbe Nutzer via "
-                + "sudo starten oder LINFAN_SOCKET auf einen gemeinsamen Pfad setzen.");
+            _log.LogWarning("IPC: no SUDO_UID - the socket stays root-only (0600). Start the GUI as the same user via "
+                + "sudo or set LINFAN_SOCKET to a shared path.");
             return;
         }
 
@@ -285,8 +286,8 @@ internal sealed class UnixSocketServerTransport : IIpcServerTransport
         try { File.SetUnixFileMode(Path.GetDirectoryName(path)!, dir0755); } catch { /* best effort */ }
 
         if (lchown(path, owner: uid, group: gid) != 0)
-            _log.LogWarning("IPC: chown des Socket auf UID {Uid} fehlgeschlagen (errno {Errno}) - GUI kann sich "
-                + "evtl. nicht verbinden.", uid, Marshal.GetLastWin32Error());
+            _log.LogWarning("IPC: chown of the socket to UID {Uid} failed (errno {Errno}) - the GUI may not be able "
+                + "to connect.", uid, Marshal.GetLastWin32Error());
     }
 
     /// <summary>Uid, gid and pid of the peer via <c>SO_PEERCRED</c>; Linux only.</summary>

@@ -9,9 +9,8 @@ namespace LinFan.App.Controllers;
 /// <summary>
 /// Transient status message backing one status toast: successes fade out after the auto-hide
 /// interval, errors stay until dismissed (the toast's X). Shared by the editor and backup
-/// controllers so the fragile auto-hide CTS lifecycle exists exactly once. Task.Delay only
-/// (no dispatcher), so plain [Fact] controller tests stay valid; the continuation rides the
-/// caller's synchronization context.
+/// controllers. The auto-hide is a <see cref="DelayedAction"/> (no dispatcher), so plain [Fact]
+/// controller tests stay valid.
 /// </summary>
 public sealed partial class TransientStatus : ObservableObject
 {
@@ -19,15 +18,14 @@ public sealed partial class TransientStatus : ObservableObject
     public static readonly TimeSpan ActionAutoHide = TimeSpan.FromSeconds(7);
 
     private readonly TimeSpan _autoHide;
-    private readonly TimeProvider _clock;
-    private CancellationTokenSource? _cts;
+    private readonly DelayedAction _hide;
 
     /// <param name="autoHide">How long an auto-hiding message stays visible (default 4 s; injectable for tests).</param>
     /// <param name="clock">Time source of the auto-hide delays (injectable, so tests advance time instead of waiting).</param>
     public TransientStatus(TimeSpan? autoHide = null, TimeProvider? clock = null)
     {
         _autoHide = autoHide ?? TimeSpan.FromSeconds(4);
-        _clock = clock ?? TimeProvider.System;
+        _hide = new DelayedAction(clock);
     }
 
     [ObservableProperty] private string _text = "";
@@ -66,37 +64,17 @@ public sealed partial class TransientStatus : ObservableObject
         ActionLabel = actionLabel;
         ActionCommand = action;
         Icon = icon;
-        _cts?.Cancel(); // cancel a previous auto-hide
-        _cts = null;
         if (hideAfter is not { } delay)
-            return;
-
-        _cts = new CancellationTokenSource();
-        _ = ClearAfterAsync(delay, _cts);
-    }
-
-    private async Task ClearAfterAsync(TimeSpan delay, CancellationTokenSource cts)
-    {
-        try
         {
-            await Task.Delay(delay, _clock, cts.Token);
+            _hide.Cancel(); // a previous auto-hide must not clear this message
+            return;
+        }
+        _hide.Schedule(delay, () =>
+        {
             Text = "";
             ActionLabel = "";
             ActionCommand = null;
             Icon = StatusIcon.Default;
-        }
-        catch (OperationCanceledException)
-        {
-            // superseded by a newer message
-        }
-        finally
-        {
-            // Release the field only if it still points to exactly this (now disposed) CTS - otherwise the
-            // next Set would call Cancel() on a disposed CTS (ObjectDisposedException). Single-threaded UI
-            // dispatch: no race, ReferenceEquals suffices.
-            if (ReferenceEquals(_cts, cts))
-                _cts = null;
-            cts.Dispose();
-        }
+        });
     }
 }

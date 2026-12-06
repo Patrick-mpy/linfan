@@ -13,7 +13,10 @@ namespace LinFan.App.Tests;
 public sealed class AccentPaletteTests
 {
     private static readonly ThemeChoice[] Themes =
-        [ThemeChoice.Light, ThemeChoice.Dark, ThemeChoice.Terminal, ThemeChoice.HighContrast];
+    [
+        ThemeChoice.Light, ThemeChoice.Dark, ThemeChoice.Terminal, ThemeChoice.HighContrast,
+        ThemeChoice.Blueprint, ThemeChoice.Brutal, ThemeChoice.Cockpit,
+    ];
 
     public static TheoryData<ThemeChoice, AccentChoice> EveryPresetInEveryTheme()
     {
@@ -61,14 +64,14 @@ public sealed class AccentPaletteTests
     public void High_contrast_asks_for_seven_to_one_the_others_for_four_and_a_half()
     {
         Assert.Equal(7, AccentPalette.MinContrast(ThemeChoice.HighContrast));
-        Assert.Equal(4.5, AccentPalette.MinContrast(ThemeChoice.Light));
-        Assert.Equal(4.5, AccentPalette.MinContrast(ThemeChoice.Dark));
-        Assert.Equal(4.5, AccentPalette.MinContrast(ThemeChoice.Terminal));
+        foreach (ThemeChoice theme in Themes.Where(t => t != ThemeChoice.HighContrast))
+            Assert.Equal(4.5, AccentPalette.MinContrast(theme));
     }
 
     /// <summary>
-    /// Light starts at 600 and walks darker, dark and terminal start at 400, high contrast at 300 - each takes the first
-    /// step that reads. Indigo 600 already does on light surfaces, pink needs 700; on dark ones indigo 400 suffices.
+    /// Light starts at 600 and walks darker, dark, terminal, brutal and cockpit start at 400, high contrast and blueprint
+    /// at 300 - each takes the first step that reads. Indigo 600 already does on light surfaces, pink needs 700; on dark
+    /// ones indigo 400 suffices.
     /// </summary>
     [Theory]
     [InlineData(ThemeChoice.Light, AccentChoice.Indigo, "#4F46E5")]
@@ -78,6 +81,9 @@ public sealed class AccentPaletteTests
     [InlineData(ThemeChoice.Dark, AccentChoice.Gray, "#A1A1AA")]
     [InlineData(ThemeChoice.Terminal, AccentChoice.Orange, "#FB923C")]
     [InlineData(ThemeChoice.HighContrast, AccentChoice.Indigo, "#A5B4FC")]
+    [InlineData(ThemeChoice.Blueprint, AccentChoice.Indigo, "#A5B4FC")]
+    [InlineData(ThemeChoice.Brutal, AccentChoice.Indigo, "#818CF8")]
+    [InlineData(ThemeChoice.Cockpit, AccentChoice.Emerald, "#34D399")]
     public void A_preset_takes_the_first_ladder_step_that_reads(ThemeChoice theme, AccentChoice preset, string expected) =>
         Assert.Equal(expected, ColorContrast.ToHex(AccentPalette.Derive(theme, preset)!.Accent));
 
@@ -99,7 +105,7 @@ public sealed class AccentPaletteTests
                 $"{preset} on {theme}: step {step} would have read already.");
     }
 
-    private static int StartOf(ThemeChoice theme) => theme == ThemeChoice.HighContrast ? 0 : 1;
+    private static int StartOf(ThemeChoice theme) => theme is ThemeChoice.HighContrast or ThemeChoice.Blueprint ? 0 : 1;
 
     [Fact]
     public void Light_and_dark_fill_buttons_under_white_terminal_and_high_contrast_under_dark_ink()
@@ -112,6 +118,27 @@ public sealed class AccentPaletteTests
         // Terminal and high contrast fill with the bright accent itself.
         AccentTokens terminal = AccentPalette.Derive(ThemeChoice.Terminal, AccentChoice.Violet)!;
         Assert.Equal(terminal.Accent, terminal.Fill);
+    }
+
+    /// <summary>
+    /// Blueprint and brutal fill like terminal - the bright accent under their own dark ink (brutal's signal yellow is
+    /// only its own standard, Theme/SemanticColors.axaml); cockpit like dark, a deep step under white.
+    /// </summary>
+    [Fact]
+    public void Blueprint_and_brutal_fill_with_the_accent_under_dark_ink_cockpit_under_white()
+    {
+        AccentTokens blueprint = AccentPalette.Derive(ThemeChoice.Blueprint, AccentChoice.Violet)!;
+        Assert.Equal(Hex("#0A1F3A"), blueprint.OnAccent);
+        Assert.Equal(blueprint.Accent, blueprint.Fill);
+
+        AccentTokens brutal = AccentPalette.Derive(ThemeChoice.Brutal, AccentChoice.Violet)!;
+        Assert.Equal(Hex("#0A0A0A"), brutal.OnAccent);
+        Assert.Equal(brutal.Accent, brutal.Fill);
+        Assert.Equal(0x1A, brutal.Tint.A);
+
+        AccentTokens cockpit = AccentPalette.Derive(ThemeChoice.Cockpit, AccentChoice.Violet)!;
+        Assert.Equal(Colors.White, cockpit.OnAccent);
+        Assert.True(ColorContrast.Luminance(cockpit.Fill) < ColorContrast.Luminance(cockpit.Accent));
     }
 
     [Fact]
@@ -148,12 +175,19 @@ public sealed class AccentPaletteTests
         Assert.False(AccentPalette.IsAdjusted(ThemeChoice.HighContrast, Hex("#3FE0FF")));
         // The dark theme's own accent reads as a line; its deeper button fill is the design, not an adjustment.
         Assert.False(AccentPalette.IsAdjusted(ThemeChoice.Dark, Hex("#38BDF8")));
+        // Neither are the own accents of blueprint, brutal and cockpit.
+        Assert.False(AccentPalette.IsAdjusted(ThemeChoice.Blueprint, Hex("#8ECFFF")));
+        Assert.False(AccentPalette.IsAdjusted(ThemeChoice.Brutal, Hex("#9494FF")));
+        Assert.False(AccentPalette.IsAdjusted(ThemeChoice.Cockpit, Hex("#5CC8FF")));
     }
 
     [Theory]
     [InlineData(ThemeChoice.Dark)]
     [InlineData(ThemeChoice.Terminal)]
     [InlineData(ThemeChoice.HighContrast)]
+    [InlineData(ThemeChoice.Blueprint)]
+    [InlineData(ThemeChoice.Brutal)]
+    [InlineData(ThemeChoice.Cockpit)]
     public void An_own_colour_too_dark_for_a_dark_theme_is_lightened(ThemeChoice theme)
     {
         Color own = Hex("#1E3A8A");

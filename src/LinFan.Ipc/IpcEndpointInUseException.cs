@@ -9,17 +9,21 @@ namespace LinFan.Ipc;
 /// </summary>
 public sealed class IpcEndpointInUseException : IOException
 {
-    public IpcEndpointInUseException(string endpoint, bool serving)
+    public IpcEndpointInUseException(string endpoint, bool serving, int? holderProcessId = null)
         : base(serving
-            ? $"Am IPC-Endpunkt {endpoint} läuft bereits ein Daemon."
-            : $"Den IPC-Endpunkt {endpoint} hält ein Prozess, der nichts sendet.")
+            ? $"A daemon already runs on the IPC endpoint {endpoint}."
+            : $"A process that sends nothing holds the IPC endpoint {endpoint}.")
     {
         Endpoint = endpoint;
         Serving = serving;
+        HolderProcessId = holderProcessId;
     }
 
     public string Endpoint { get; }
 
     /// <summary>The other daemon sent its snapshot (or closed the probe at its client cap): it runs.</summary>
     public bool Serving { get; }
+
+    /// <summary>The holding process, where the transport can name it (the Windows pipe); <c>null</c> otherwise.</summary>
+    public int? HolderProcessId { get; }
 }

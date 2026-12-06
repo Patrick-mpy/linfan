@@ -585,4 +585,82 @@ public sealed class CurveEditRowTests
         fans.Add(fan);
         Assert.False(row.IsActive);
     }
+
+    [Fact]
+    public void UndetectedSource_HasAMarkedCheck_AndStaysInToConfig_InItsOrder_AlsoAfterARebuild()
+    {
+        CurveEditRow row = MakeRowWithSensors("weg/temp1", "s2");
+
+        SensorCheck undetected = Assert.Single(row.SensorChecks, c => c.Sensor.Id == "weg/temp1");
+        Assert.True(undetected.Selected);
+        Assert.Contains("weg/temp1", undetected.Sensor.Name, StringComparison.Ordinal);
+        Assert.NotEqual("weg/temp1", undetected.Sensor.Name); // marked as not detected
+        Assert.DoesNotContain(undetected.Sensor, row.Sensors);
+        Assert.True(row.HasMultipleSources); // two sources saved - the mix matters
+        Assert.Equal(new[] { "weg/temp1", "s2" }, row.ToConfig().SourceSensorIds);
+
+        row.RebuildSensorChecks();
+        Assert.Equal(new[] { "weg/temp1", "s2" }, row.ToConfig().SourceSensorIds);
+    }
+
+    [Fact]
+    public void OnlyAnUndetectedSource_IsNoMissingSource()
+    {
+        CurveEditRow row = MakeRowWithSensors("weg/temp1");
+
+        Assert.False(row.HasNoSource);
+    }
+
+    [Fact]
+    public void UndetectedSource_UntickedByTheUser_IsDroppedFromTheConfig_AndGoneAfterARebuild()
+    {
+        CurveEditRow row = MakeRowWithSensors("weg/temp1", "s2");
+        int changes = 0;
+        row.ConfigChanged += (_, _) => changes++;
+
+        row.SensorChecks.Single(c => c.Sensor.Id == "weg/temp1").Selected = false;
+
+        Assert.Equal(1, changes);
+        Assert.Equal(new[] { "s2" }, row.ToConfig().SourceSensorIds);
+        row.RebuildSensorChecks();
+        Assert.DoesNotContain(row.SensorChecks, c => c.Sensor.Id == "weg/temp1");
+    }
+
+    [Fact]
+    public void UndetectedSource_IsPicked_OnceItsSensorIsListed()
+    {
+        CurveEditRow row = MakeRowWithSensors("weg/temp1");
+
+        var water = new SensorOption("weg/temp1", "Wasser");
+        row.Sensors.Add(water);
+        row.RebuildSensorChecks();
+
+        SensorCheck check = Assert.Single(row.SensorChecks, c => c.Sensor.Id == "weg/temp1");
+        Assert.Same(water, check.Sensor);
+        Assert.True(check.Selected);
+        Assert.Equal(new[] { "weg/temp1" }, row.ToConfig().SourceSensorIds);
+    }
+
+    [Fact]
+    public void SourceTickedByTheUser_IsSaved_AfterTheLoadedOnes()
+    {
+        CurveEditRow row = MakeRowWithSensors("s2");
+
+        row.SensorChecks.Single(c => c.Sensor.Id == "s1").Selected = true;
+
+        Assert.Equal(new[] { "s2", "s1" }, row.ToConfig().SourceSensorIds);
+    }
+
+    [Fact]
+    public void LoadedSource_UntickedAndTickedAgain_ReturnsToItsPlace()
+    {
+        CurveEditRow row = MakeRowWithSensors("s2", "s1");
+        CurveConfig before = row.ToConfig();
+
+        SensorCheck s2 = row.SensorChecks.Single(c => c.Sensor.Id == "s2");
+        s2.Selected = false;
+        s2.Selected = true;
+
+        Assert.Equal(before.SourceSensorIds, row.ToConfig().SourceSensorIds);
+    }
 }

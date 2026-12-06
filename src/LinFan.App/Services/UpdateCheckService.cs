@@ -6,15 +6,14 @@ namespace LinFan.App.Services;
 
 /// <summary>
 /// Prüft die GitHub-<i>latest-release</i>-API (<c>api.github.com/repos/{slug}/releases/latest</c>) und meldet eine
-/// neuere Version. Nativ über <see cref="HttpClient"/> (keine zusätzliche Abhängigkeit). <b>Wirft nie</b>: jeder
-/// Fehler - offline, Timeout, HTTP-Fehler (404 vor dem ersten Release, 403 Rate-Limit), kaputtes JSON - ergibt
-/// <c>null</c>, damit der Update-Hinweis rein additiv ist und nie nervt.
+/// neuere Version. Nativ über <see cref="HttpClient"/> (keine zusätzliche Abhängigkeit). Never throws: every error -
+/// offline, timeout, an HTTP error (404 for a missing or renamed repo, 403 rate limit), broken JSON - is
+/// <see cref="UpdateCheckOutcome.Failed"/>, so the update notice stays purely additive.
 /// </summary>
 public sealed class UpdateCheckService : IUpdateCheckService
 {
     /// <summary>
-    /// Ziel-Repo (<c>owner/name</c>): der öffentliche GitHub-Mirror. Vor dem ersten Release liefert
-    /// <c>/releases/latest</c> 404 → still.
+    /// Ziel-Repo (<c>owner/name</c>): der öffentliche GitHub-Mirror.
     /// </summary>
     public const string DefaultRepoSlug = "Patrick-mpy/linfan";
 
@@ -35,14 +34,14 @@ public sealed class UpdateCheckService : IUpdateCheckService
             _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 
-    public async Task<UpdateInfo?> CheckAsync(SemVer current, CancellationToken ct = default)
+    public async Task<UpdateCheckResult> CheckAsync(SemVer current, CancellationToken ct = default)
     {
         try
         {
             string url = $"https://api.github.com/repos/{_slug}/releases/latest";
             using HttpResponseMessage resp = await _http.GetAsync(url, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
-                return null; // 404 (kein Release), 403 (Rate-Limit), 5xx … → kein Hinweis
+                return UpdateCheckResult.Failed; // 404 (repo gone or renamed), 403 (rate limit), 5xx …
 
             await using Stream stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using JsonDocument doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
@@ -50,20 +49,22 @@ public sealed class UpdateCheckService : IUpdateCheckService
             JsonElement root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("tag_name", out JsonElement tag)
-                || tag.ValueKind != JsonValueKind.String)
-                return null;
+                || tag.ValueKind != JsonValueKind.String
+                || !SemVer.TryParse(tag.GetString(), out SemVer latest))
+                return UpdateCheckResult.Failed;
 
-            if (!SemVer.TryParse(tag.GetString(), out SemVer latest) || latest.CompareTo(current) <= 0)
-                return null; // nicht parsbar ODER nicht neuer → nichts zu melden
+            if (latest.CompareTo(current) <= 0)
+                return UpdateCheckResult.UpToDate;
 
             string? html = root.TryGetProperty("html_url", out JsonElement h) && h.ValueKind == JsonValueKind.String
                 ? h.GetString()
                 : null;
-            return new UpdateInfo(latest.ToString(), ReleasePage(html) ?? $"https://github.com/{_slug}/releases/latest");
+            return UpdateCheckResult.Available(
+                new UpdateInfo(latest.ToString(), ReleasePage(html) ?? $"https://github.com/{_slug}/releases/latest"));
         }
         catch
         {
-            return null; // Netz-/Parse-/Abbruchfehler → still
+            return UpdateCheckResult.Failed; // Netz-/Parse-/Abbruchfehler
         }
     }
 

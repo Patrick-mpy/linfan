@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Controllers;
 
@@ -24,14 +25,26 @@ public partial class MainController : ObservableObject, IDisposable
     private readonly CancellationTokenSource _loopCts = new();
     private readonly bool _ownsMonitor; // true nur, wenn der Controller den Monitor selbst erzeugt hat
     private int _disposed;
+    // The window sits in the tray: the poll loop waits instead of applying snapshots nobody sees. _shown wakes it when
+    // the window comes back - see SetWindowHidden.
+    private volatile bool _windowHidden;
+    private readonly SemaphoreSlim _shown = new(0, 1);
+    // Pauses the service's snapshots for the tray (null: a monitor without a connection). Back from the tray, the loop
+    // applies nothing until the resume reached the monitor: before, it may still hold the snapshot from before the
+    // pause. _visibility counts hides and shows (UI thread), so a resume that completes late wakes only its own show.
+    private readonly IPausableMonitor? _pause;
+    private volatile bool _awaitingResume;
+    private int _visibility;
+    private bool _applying; // a snapshot is being applied - controllers it feeds must not re-enter the overview
     private readonly Dictionary<string, SensorRow> _sensorRows = new();
-    private readonly Dictionary<string, FanRow> _fanRows = new(); // every fan, hidden ones too (the loops show them)
+    private readonly Dictionary<string, FanRow> _fanRows = new(); // every fan, hidden ones too (hint actions look them up)
     private readonly List<FanRow> _fanOrder = new();               // the same rows in discovery order
     private readonly TimeProvider _clock;
+    private readonly NearLimitWatch _nearLimit;
     private readonly GuiErrorLog _errorLog;
 
     // Auto-Ausblenden des Kalibrier-Banners nach erfolgreichem Abschluss (Fehler bleiben bis manuell geschlossen).
-    private CancellationTokenSource? _calibrationAutoHideCts;
+    private readonly DelayedAction _calibrationAutoHide;
     private static readonly TimeSpan CalibrationAutoHide = TimeSpan.FromSeconds(5);
 
     /// <summary>The visible temperature sensors.</summary>
@@ -54,8 +67,8 @@ public partial class MainController : ObservableObject, IDisposable
     /// <summary>Update-Hinweis (GitHub-Release-Check + dismissierbares Banner); der Check startet via <see cref="BeginUpdateCheck"/>.</summary>
     public UpdateController Update { get; } = new();
 
-    // Zuletzt vom Daemon empfangene Config (autoritativ, inkl. Kalibrierung) - Quelle für den Backup-Export.
-    private AppConfig _lastConfig = AppConfig.Empty;
+    // The daemon's last config (authoritative, calibration included) - the source of the backup export.
+    private AppConfig LastConfig => _lastLive?.Config ?? AppConfig.Empty;
 
     // Nach Reset/Import: den Editor neu aufbauen, sobald der Daemon die geänderte Config zurückspiegelt.
     // Auf die Signatur-Änderung warten (nicht schon beim Absenden), damit der Neuaufbau die NEUE Config trifft.
@@ -64,6 +77,8 @@ public partial class MainController : ObservableObject, IDisposable
     private int _resyncGraceTicks;
     private Func<MonitorSnapshot, bool>? _resyncUntil;   // a further condition of the rebuild - see ArmConfigResync
     private TaskCompletionSource<bool>? _resyncOutcome; // whether the daemon reported the change - see ArmConfigResync
+    private string? _resyncRequestId;                    // the import's or reset's request id - see ArmConfigResync
+    private readonly ConfigAckWaiter _configAcks = new(); // the daemon's answer to an import or reset
 
     /// <summary>
     /// How many fresh snapshots (daemon ticks) an armed resync waits for the expected config change. Then it is
@@ -83,7 +98,16 @@ public partial class MainController : ObservableObject, IDisposable
     public ConnectionController Connection { get; }
 
     /// <summary>The version lines under the settings menu (this app, and the service when it runs another build).</summary>
-    public VersionController Version { get; } = new();
+    public VersionController Version { get; }
+
+    /// <summary>Settings › Program: start at login, the over-temperature limit; where the files are (shown under Diagnostics).</summary>
+    public ProgramController ProgramSettings { get; }
+
+    /// <summary>Settings › Diagnostics: the live log, its debug detail and the diagnosis ZIP.</summary>
+    public LogController ProgramLog { get; }
+
+    /// <summary>Why the mainboard's sensors are missing, with the driver load - Settings › Diagnostics and the assistant's welcome page.</summary>
+    public SensorDriverController SensorDriver { get; }
 
     /// <summary>
     /// The toast after the GUI caught an error it did not expect: it keeps running, but may show something half
@@ -158,18 +182,27 @@ public partial class MainController : ObservableObject, IDisposable
     /// Where caught errors are recorded. No default: a test must never write the user's log, and it should notice an
     /// error <see cref="ApplyGuarded"/> swallowed.
     /// </param>
-    /// <param name="clock">Time source of the overview's "as of" stamp while offline (tests pin it).</param>
+    /// <param name="clock">
+    /// Time source of the overview's "as of" stamp while offline, of the near-limit hold and of the calibration toast's
+    /// auto-hide (tests pin it).
+    /// </param>
+    /// <param name="driverLoader">Runs the sensor driver load as root; default pkexec (tests pass a fake).</param>
     public MainController(ILiveMonitor monitor, GuiErrorLog errorLog, ICommandSink? sink = null,
         TimeSpan? pollInterval = null, SettingsController? settings = null, IReconnectable? reconnect = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, IAutostart? autostart = null, LogBook? logBook = null,
+        ISensorDriverLoader? driverLoader = null)
     {
+        Version = new VersionController();
         _monitor = monitor;
+        _pause = monitor as IPausableMonitor; // pauses the snapshots while the window is in the tray (IpcLiveMonitor)
         _clock = clock ?? TimeProvider.System;
+        _nearLimit = new NearLimitWatch(_clock);
+        _calibrationAutoHide = new DelayedAction(_clock);
         _errorLog = errorLog;
         _pollInterval = pollInterval ?? TimeSpan.FromSeconds(1);
-        // Default: der echte Per-User-Store; Tests reichen einen mit temporärem Pfad herein, damit sie die
-        // Einstellungen des Nutzers nicht umschreiben.
-        Settings = settings ?? new SettingsController();
+        // Default: the user's real store; tests hand in one with a temporary path, so they never rewrite the user's
+        // settings.
+        Settings = settings ?? new SettingsController(clock: _clock);
         // Like the sink below: the monitor itself if it can reconnect (IpcLiveMonitor).
         Connection = new ConnectionController(reconnect ?? monitor as IReconnectable, _errorLog.FilePath);
 
@@ -179,7 +212,7 @@ public partial class MainController : ObservableObject, IDisposable
         Editor = new CurveEditorController(
             _sink is null ? null : _sink.SendConfigAsync,
             _sink is null ? null : _sink.SendActiveProfileAsync,
-            _sink is null ? null : _sink.SendStartCalibrationAsync,
+            _sink is null ? null : StartCalibrationAsync,
             _sink is null ? null : _sink.SendSetCurveEnabledAsync,
             identify: _sink is null ? null : _sink.SendIdentifyAsync,
             sendManual: _sink is null ? null : _sink.SendManualPwmAsync,
@@ -190,7 +223,7 @@ public partial class MainController : ObservableObject, IDisposable
             cancelCalibration: _sink is null ? null : _sink.SendCancelCalibrationAsync);
         // Links of the airflow page: another settings section, or a profile/curve in the curves tab.
         Editor.SettingsSectionRequested += (_, section) => Settings.OpenSection(section);
-        // A fan test belongs to the section it was started in (fans, airflow): another one ends it.
+        // Manual control in the settings belongs to the section it was started in (fans, airflow): another one ends it.
         Settings.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SettingsController.SelectedSection))
@@ -199,16 +232,28 @@ public partial class MainController : ObservableObject, IDisposable
         Editor.EditorJumpRequested += (_, jump) => OpenInEditor(jump);
         _sendManual = _sink is null ? null : _sink.SendManualPwmAsync;
         _sendAuto = _sink is null ? null : _sink.SendFanAutoAsync;
-        _sendCalibrate = _sink is null ? null : _sink.SendStartCalibrationAsync;
+        _sendCalibrate = _sink is null ? null : StartCalibrationAsync;
         _cancelCalibrate = _sink is null ? null : _sink.SendCancelCalibrationAsync;
 
+        ProgramSettings = new ProgramController(
+            _sink is null ? null : _sink.SendFailSafeTempAsync, autostart, Settings.Store, _errorLog.FilePath, _clock);
+
         Backup = new BackupController(
-            () => _lastConfig,
-            _sink is null ? _ => Task.FromResult(false) : _sink.SendReplaceConfigAsync,
-            _sink is null ? () => Task.FromResult(false) : _sink.SendResetConfigAsync,
+            () => LastConfig,
+            _sink is null ? (_, _) => Task.FromResult(false) : _sink.SendReplaceConfigAsync,
+            _sink is null ? _ => Task.FromResult(false) : _sink.SendResetConfigAsync,
             Settings,
-            ArmConfigResync,
-            CancelConfigResync);
+            requestId => ArmConfigResync(until: null, requestId),
+            CancelConfigResync,
+            _configAcks.Arm,
+            _configAcks.Cancel);
+
+        ProgramLog = new LogController(_sink is null ? null : _sink.SendVerboseLogAsync, logBook ?? LogBook.Default,
+            _errorLog.FilePath, Backup.BuildBackupJson, _clock,
+            sendPlausibilityTrace: _sink is null ? null : _sink.SendPlausibilityTraceAsync,
+            requestServiceLog: _sink is null ? null : _sink.RequestServiceLogAsync);
+        SensorDriver = new SensorDriverController(driverLoader ?? new PkexecSensorDriverLoader(), RecordError, _clock, Settings.Store);
+        SensorDriver.PropertyChanged += OnSensorDriverChanged;
 
         Editor.PropertyChanged += OnEditorPropertyChanged; // the header's profile button names the running profile
         RefreshProfileButton();
@@ -225,6 +270,13 @@ public partial class MainController : ObservableObject, IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
+            if (_awaitingResume)
+            {
+                if (!await DelayAsync(ct))
+                    break;
+                continue; // the resume wakes the loop again
+            }
+
             MonitorSnapshot snapshot;
             try
             {
@@ -241,7 +293,9 @@ public partial class MainController : ObservableObject, IDisposable
                 continue;
             }
 
-            Dispatcher.UIThread.Post(() => ApplyGuarded(snapshot));
+            // A show that came during the read waits for its resume: the read may predate the pause.
+            if (!_awaitingResume)
+                Dispatcher.UIThread.Post(() => ApplyGuarded(snapshot));
             if (!await DelayAsync(ct))
                 break;
         }
@@ -284,12 +338,17 @@ public partial class MainController : ObservableObject, IDisposable
             ErrorNotice.Set(Localizer.Instance["ErrorNotice.Text"], isError: true);
     }
 
-    /// <summary>Wartet das Poll-Intervall ab; liefert <c>false</c>, wenn abgebrochen wurde.</summary>
+    /// <summary>
+    /// Waits for the poll interval, while the window is hidden until it is shown again; a window coming back cuts the
+    /// wait short, so it shows the current state at once. Returns <c>false</c> once cancelled.
+    /// </summary>
     private async Task<bool> DelayAsync(CancellationToken ct)
     {
         try
         {
-            await Task.Delay(_pollInterval, ct);
+            await _shown.WaitAsync(_pollInterval, ct);
+            while (_windowHidden)
+                await _shown.WaitAsync(ct);
             return true;
         }
         catch (OperationCanceledException)
@@ -298,10 +357,62 @@ public partial class MainController : ObservableObject, IDisposable
         }
     }
 
-    private MonitorSnapshot? _lastFanRowsSnapshot;
+    /// <summary>
+    /// The window went to the tray (also at a start with <c>--minimized</c>) or came back. Hidden, manual control ends -
+    /// manual control started in the settings and a manual value in the overview; nobody sees them any more - then the
+    /// service is asked to pause the snapshots, and none is applied: nothing in the tray shows one. The grace periods that
+    /// count snapshots only wait; the near-limit hold counts time and starts over. Shown, the snapshots resume and the
+    /// first one after the resume is applied at once. The daemon controls the fans either way. After
+    /// <see cref="Dispose"/> nothing: a window closing at shutdown must neither send nor wake a cancelled loop.
+    /// </summary>
+    public void SetWindowHidden(bool hidden)
+    {
+        if (Volatile.Read(ref _disposed) == 1)
+            return;
+        int visibility = ++_visibility;
+        if (hidden)
+        {
+            _windowHidden = true;
+            _ = Editor.CancelCalibrationRunAsync(); // the paused snapshots would never report its results
+            Editor.RevertAllManual();
+            ReleaseManualFans();
+            _nearLimit.Reset();
+            _ = _pause?.SetPausedAsync(true);
+            return;
+        }
 
-    /// <summary>The window went to the tray: a fan test started in the settings ends - nobody sees it any more.</summary>
-    public void OnHiddenToTray() => Editor.RevertAllManual();
+        Task resumed = _pause?.SetPausedAsync(false) ?? Task.CompletedTask;
+        _awaitingResume = !resumed.IsCompleted; // before the loop can see the window shown
+        _windowHidden = false;
+        WakePolling();
+        if (_awaitingResume)
+        {
+            _ = resumed.ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+            {
+                if (visibility != _visibility || Volatile.Read(ref _disposed) == 1)
+                    return; // hidden again meanwhile, or shut down
+                _awaitingResume = false;
+                WakePolling();
+            }), TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>Cuts the poll loop's wait short. UI thread only: the check and the release must not race.</summary>
+    private void WakePolling()
+    {
+        if (_shown.CurrentCount == 0)
+            _shown.Release();
+    }
+
+    /// <summary>
+    /// Hands every overview fan under manual control back to its curve or hardware auto (<c>setFanAuto</c>). The rows mirror
+    /// the service, whose overrides have no owner: a manual value another app set ends too.
+    /// </summary>
+    private void ReleaseManualFans()
+    {
+        foreach (FanRow row in _fanRows.Values)
+            row.LetGo();
+    }
 
     /// <summary>
     /// Stoppt den Poll-Loop (vom App-Shutdown bzw. in Tests aufgerufen). Hat der Controller den Monitor
@@ -312,16 +423,24 @@ public partial class MainController : ObservableObject, IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
             return;
         Editor.RevertAllManual(); // VOR dem Loop-Abbruch: aktive Geräte-Tab-Manuell-Steuerung sauber auf Auto (best effort)
-        CancelCalibrationAutoHide();
-        Settings.Dispose(); // löst das app-lebenslange Localizer-Abo des Einstellungs-Controllers
+        _ = Editor.CancelCalibrationRunAsync(); // a run from Settings must not measure on unattended (best effort)
+        _calibrationAutoHide.Cancel();
+        Settings.Dispose(); // writes an own colour still waiting, drops the app-long localizer subscription
         Editor.Dispose();   // same for the editor (its unsaved-changes summary follows the language)
         Connection.Dispose(); // and the banner texts
         Version.Dispose();
+        Update.Dispose();
+        ProgramSettings.Dispose();
+        ProgramLog.Dispose();
+        SensorDriver.Dispose();
         _loopCts.Cancel();
         _loopCts.Dispose();
         if (_ownsMonitor && _monitor is IAsyncDisposable monitor)
             _ = monitor.DisposeAsync(); // Fire-and-forget: beim Shutdown genügt das Signalisieren des Abbruchs
     }
+
+    // Which outputs look like empty headers this session - evidence for the assistant, kept across its runs.
+    private readonly EmptyFanHeaders _emptyHeaders = new();
 
     // The last snapshot from the monitor and the same with „Lüfter N" names - see WithFanNames.
     private MonitorSnapshot? _rawSnapshot;
@@ -345,23 +464,42 @@ public partial class MainController : ObservableObject, IDisposable
 
     private void Apply(MonitorSnapshot raw)
     {
+        _applying = true;
+        try
+        {
+            ApplySnapshot(raw);
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    private void ApplySnapshot(MonitorSnapshot raw)
+    {
         bool fresh = !ReferenceEquals(raw, _rawSnapshot); // the monitor hands out the last one until the daemon ticks
         MonitorSnapshot snapshot = WithFanNames(raw);
         ApplyConnectionState(snapshot);
+        _emptyHeaders.Observe(snapshot); // before the assistant reads it
+        ProgramSettings.Apply(snapshot, fresh);
+        ProgramLog.Apply(snapshot, fresh);
+        SensorDriver.Apply(snapshot);
         // Offline the snapshot is empty. The rows keep the last connected state (the overview shows it frozen and
         // dimmed) instead of being blanked - a stale value with its time beats "no sensors detected".
         if (snapshot.Connected)
         {
-            _lastConfig = snapshot.Config; // autoritativer Daemon-Stand (inkl. Kalibrierung) für den Backup-Export
+            _lastLive = snapshot;
+            _lastLiveAt = _clock.GetLocalNow();
+            HasLiveData = true;
             ApplySensorRows(snapshot);
-            ApplyFanRows(snapshot);
+            ApplyFanRows(snapshot, fresh);
         }
         ApplyDashboardSummary();
         FeedEditor(snapshot, fresh);
-        ApplyOverview(snapshot);
-        _hardwareChanges?.Apply(snapshot); // after the overview: its fan rows carry the device-action locks by now
+        ApplyOverview(snapshot, fresh);
+        _hardwareChanges?.Apply(snapshot, fresh); // after the overview: its fan rows carry the device-action locks by now
         RefreshProfileButton();
-        MaybeShowOnboarding(snapshot);
+        MaybeShowOnboarding(snapshot, fresh);
     }
 
     private void ApplyConnectionState(MonitorSnapshot snapshot)
@@ -371,6 +509,7 @@ public partial class MainController : ObservableObject, IDisposable
         Version.Apply(snapshot);
         // While the offline banner explains the problem, the profile button's tooltip only says that there is one.
         Status = Connection.ShowOfflineBanner ? Connection.StatusText : snapshot.Status;
+        Editor.ConnectionProblem = snapshot.Problem; // for the lock texts
         Editor.IsConnected = snapshot.Connected; // saving needs the daemon; the editor cannot tell on its own
         Calibration = snapshot.Calibration;
     }
@@ -382,21 +521,23 @@ public partial class MainController : ObservableObject, IDisposable
             SensorConfig? sc = snapshot.Config.Sensors.FirstOrDefault(x => x.SensorId == s.Id);
             if (sc?.Hidden == true)
             {
-                RemoveRow(_sensorRows, Temperatures, s.Id);
+                if (_sensorRows.Remove(s.Id, out SensorRow? hidden))
+                    Temperatures.Remove(hidden);
                 continue;
             }
-            Upsert(_sensorRows, Temperatures, s.Id, () => new SensorRow(s.Id, s.Name, s.Unit), row =>
+            if (!_sensorRows.TryGetValue(s.Id, out SensorRow? row))
             {
-                row.Update(s.Name, s.Value);
-                row.SetGroup(sc?.Group);
-            });
+                row = new SensorRow(s.Id, s.Name, s.Unit);
+                _sensorRows[s.Id] = row;
+                Temperatures.Add(row);
+            }
+            row.Update(s.Name, s.Value);
+            row.SetGroup(sc?.Group);
         }
     }
 
-    private void ApplyFanRows(MonitorSnapshot snapshot)
+    private void ApplyFanRows(MonitorSnapshot snapshot, bool fresh)
     {
-        bool fresh = !ReferenceEquals(snapshot, _lastFanRowsSnapshot); // the monitor hands out the last one until the next tick
-        _lastFanRowsSnapshot = snapshot;
         var hidden = new HashSet<string>(StringComparer.Ordinal);
         foreach (FanReading f in snapshot.Fans)
         {
@@ -412,6 +553,7 @@ public partial class MainController : ObservableObject, IDisposable
             row.Update(f, fresh);
             row.SetPlacement(cfg?.Location ?? FanLocation.Unspecified);
             row.SetCalibration(cfg?.Calibration);
+            row.IsPump = cfg?.IsPump == true;
             row.IsCalibrating = snapshot.Calibration is { Running: true } rc && rc.FanId == f.Id;
         }
         SyncVisibleFans(hidden);
@@ -424,6 +566,7 @@ public partial class MainController : ObservableObject, IDisposable
         // Pre-Load-Hinweise (Geräte-/Kurven-Tab) an den Verbindungszustand koppeln statt fix.
         DeviceLoadingText = Connected ? Localizer.Instance["MainCtrl.LoadingDevices"] : Localizer.Instance["MainCtrl.ConnectingToService"];
         CurveLoadingText = Connected ? Localizer.Instance["MainCtrl.LoadingCurves"] : Localizer.Instance["MainCtrl.ConnectingToService"];
+        RefreshStartOnboarding(); // per tick as well: the tooltip follows a language switch
     }
 
     private void FeedEditor(MonitorSnapshot snapshot, bool fresh)
@@ -435,6 +578,7 @@ public partial class MainController : ObservableObject, IDisposable
             // A pending verdict cannot wait for the connection: unconfirmed. The rebuild itself stays armed - the
             // daemon may have taken the change before the connection dropped.
             ReportConfigResync(changed: false);
+            _configAcks.Apply(snapshot, fresh); // likewise: no answer
             Editor.UpdateOffline();
             ShowNoDevices = false;
             OnPropertyChanged(nameof(ShowDeviceLoading));
@@ -452,7 +596,25 @@ public partial class MainController : ObservableObject, IDisposable
         // Nach Reset/Import: sobald der Daemon die geänderte Config zurückspiegelt (Signatur ≠ Vorher), den
         // Editor vollständig neu aufbauen - sonst bliebe er stale und ein späteres Speichern schriebe die alte
         // Config zurück. Vor dem Onboarding-Gate, weil Resync selbst Initialize aus der frischen Config fährt.
-        if (_awaitingConfigResync && ConfigSignature(snapshot.Config) != _preResyncSignature
+        // A daemon that answers imports and resets decides the rebuild by its answer alone: the snapshot with the answer
+        // carries the config it made. Until then a changed config is someone else's (a calibration landing, a toggle - the
+        // daemon applies those a tick ahead of an import) and must not rebuild the editor and end the wait; nor after an
+        // answer that it was not applied. An import that only differs in what the daemon normalizes away leaves the config
+        // as it was: nothing to rebuild. Without the answer (the connection dropped) the change decides as before.
+        bool answerAwaited = _awaitingConfigResync && snapshot.ConfigResults is not null
+                             && _configAcks.IsWaitingFor(_resyncRequestId);
+        ConfigResultReading? answer = _configAcks.Apply(snapshot, fresh);
+        if (_awaitingConfigResync && answer is not null && answer.RequestId == _resyncRequestId)
+        {
+            bool rebuild = answer.Outcome is ConfigChangeOutcome.Applied or ConfigChangeOutcome.Corrected
+                           && ConfigSignature(snapshot.Config) != _preResyncSignature;
+            EndConfigResync(changed: rebuild);
+            if (rebuild)
+                Editor.Resync(snapshot);
+            else if (snapshot.Config.OnboardingCompleted != false)
+                Editor.Initialize(snapshot);
+        }
+        else if (_awaitingConfigResync && !answerAwaited && ConfigSignature(snapshot.Config) != _preResyncSignature
             && (_resyncUntil?.Invoke(snapshot) ?? true))
         {
             EndConfigResync(changed: true); // first: a rebuild that throws must not repeat on every tick
@@ -468,7 +630,7 @@ public partial class MainController : ObservableObject, IDisposable
                 Editor.Initialize(snapshot);
         }
         // … und danach pro Tick mit Live-Temperaturen für den Arbeitspunkt im Kurven-Graph speisen.
-        Editor.UpdateLive(snapshot);
+        Editor.UpdateLive(snapshot, fresh);
 
         // „Keine Geräte erkannt" im Geräte-Tab: verbunden, aber der Daemon meldet weder Sensoren noch Lüfter.
         // (Nicht an Editor.IsReady gekoppelt - der bleibt bei null Geräten absichtlich „nicht bereit".)
@@ -481,7 +643,7 @@ public partial class MainController : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowCurveLoading));
     }
 
-    private void MaybeShowOnboarding(MonitorSnapshot snapshot)
+    private void MaybeShowOnboarding(MonitorSnapshot snapshot, bool fresh)
     {
         // Onboarding: einmalig anzeigen, wenn der Daemon meldet, dass es noch nicht abgeschlossen ist.
         if (Onboarding is null && !_onboardingShown
@@ -489,19 +651,10 @@ public partial class MainController : ObservableObject, IDisposable
             && _sink is not null)
         {
             _onboardingShown = true;
-            Onboarding = new OnboardingController(
-                _sink.SendStartCalibrationAsync,
-                _sink.SendCancelCalibrationAsync,
-                SendOnboardingConfigAsync,
-                onClose: () => Onboarding = null,
-                sendIdentify: _sink.SendIdentifyAsync,
-                sendManual: _sink.SendManualPwmAsync,
-                sendAuto: _sink.SendFanAutoAsync,
-                sendStartTachMapping: _sink.SendStartTachMappingAsync,
-                sendCancelTachMapping: _sink.SendCancelTachMappingAsync);
+            Onboarding = NewOnboarding(_sink);
         }
 
-        Onboarding?.Apply(snapshot);
+        Onboarding?.Apply(snapshot, fresh);
     }
 
     /// <summary>
@@ -509,47 +662,71 @@ public partial class MainController : ObservableObject, IDisposable
     /// oder bei bereits laufendem Assistenten ein No-op. Das Fenster zeigt <c>MainWindow</c> automatisch,
     /// sobald <see cref="Onboarding"/> ungleich null wird (gleicher Pfad wie der Erststart-Trigger).
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStartOnboarding))]
     private void StartOnboarding()
     {
-        if (_sink is null || Onboarding is not null)
+        if (_sink is null || Onboarding is not null || !CanStartOnboarding)
             return;
-        Editor.RevertAllManual(); // the assistant drives the fans itself; a test left on in the settings must not linger
-        Onboarding = new OnboardingController(
-            _sink.SendStartCalibrationAsync,
-            _sink.SendCancelCalibrationAsync,
-            SendOnboardingConfigAsync,
-            onClose: () => Onboarding = null,
-            sendIdentify: _sink.SendIdentifyAsync,
-            sendManual: _sink.SendManualPwmAsync,
-            sendAuto: _sink.SendFanAutoAsync,
-            sendStartTachMapping: _sink.SendStartTachMappingAsync,
-            sendCancelTachMapping: _sink.SendCancelTachMappingAsync);
+        Editor.RevertAllManual(); // the assistant drives the fans itself; manual control left on in the settings must not linger
+        Onboarding = NewOnboarding(_sink);
     }
 
     /// <summary>
-    /// Remembers the current config and waits for it to change (reset, import, setup assistant), to rebuild the editor
-    /// then (<see cref="Apply"/>). Armed before the config goes out, so the baseline is the one from before. The task
-    /// tells whether the daemon took it: <c>true</c> once a snapshot reports a changed config, <c>false</c> after
-    /// <see cref="ResyncGraceTicks"/> ticks without one, when the connection is lost meanwhile, or when a newer arm
-    /// supersedes it (the daemon applies only the latest pending replace). Handed to the
-    /// <see cref="BackupController"/> as a callback.
+    /// The assistant works on the service's config: it would calibrate, identify and couple a pump only the editor has
+    /// marked so far, and its finish discards the editor's draft - so it waits until the marking has reached the service.
     /// </summary>
-    private Task<bool> ArmConfigResync() => ArmConfigResync(until: null);
+    public bool CanStartOnboarding => !Editor.HasUnsavedPumpMarking;
 
+    /// <summary>The start button's tooltip: what it does - or, while it is locked, why.</summary>
+    [ObservableProperty] private string _startOnboardingTooltip = Localizer.Instance["Settings.StartOnboardingTooltip"];
+
+    private void RefreshStartOnboarding()
+    {
+        StartOnboardingTooltip = Localizer.Instance[
+            CanStartOnboarding ? "Settings.StartOnboardingTooltip" : "FanSections.BlockedPumpUnsaved"];
+        StartOnboardingCommand.NotifyCanExecuteChanged();
+    }
+
+    // The assistant with the daemon's commands; its done page picks the theme in the app's settings.
+    private OnboardingController NewOnboarding(ICommandSink sink) => new(
+        fanId => StartCalibrationAsync(sink, fanId),
+        sink.SendCancelCalibrationAsync,
+        SendOnboardingConfigAsync,
+        onClose: () => Onboarding = null,
+        sendIdentify: sink.SendIdentifyAsync,
+        sendStartTachMapping: sink.SendStartTachMappingAsync,
+        sendCancelTachMapping: sink.SendCancelTachMappingAsync,
+        sendFailSafeTemp: sink.SendFailSafeTempAsync)
+    {
+        Appearance = Settings,
+        SensorDriver = SensorDriver,
+        EmptyHeaders = _emptyHeaders,
+    };
+
+    /// <summary>
+    /// Remembers the current config and waits for it to change (reset, import, setup assistant, hardware dialog), to
+    /// rebuild the editor then (<see cref="Apply"/>). Armed before the config goes out, so the baseline is the one from
+    /// before. The task tells whether the daemon took it: <c>true</c> once a snapshot reports a changed config,
+    /// <c>false</c> after <see cref="ResyncGraceTicks"/> ticks without one, when the connection is lost meanwhile, or
+    /// when a newer arm supersedes it (the daemon applies only the latest pending replace).
+    /// </summary>
     /// <param name="until">
     /// What else the snapshot of the rebuild must show - the hardware dialog's change being resolved: a config change that
     /// overtakes the command (a calibration landing) would otherwise rebuild the editor too early and leave it stale.
     /// </param>
-    private Task<bool> ArmConfigResync(Func<MonitorSnapshot, bool>? until)
+    /// <param name="requestId">
+    /// The import's or reset's request id: the daemon's answer under it (<see cref="ConfigAckWaiter"/>) ends the wait.
+    /// </param>
+    private Task<bool> ArmConfigResync(Func<MonitorSnapshot, bool>? until, string? requestId = null)
     {
         ReportConfigResync(changed: false);
         // Asynchronous continuations: the verdict is reached inside Apply, and what awaits it (the import's status and UI
         // prefs, a language switch among them) must not run in the middle of it.
         _resyncOutcome = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _preResyncSignature = ConfigSignature(_lastConfig);
+        _preResyncSignature = ConfigSignature(LastConfig);
         _awaitingConfigResync = true;
         _resyncUntil = until;
+        _resyncRequestId = requestId;
         _resyncGraceTicks = ResyncGraceTicks;
         return _resyncOutcome.Task;
     }
@@ -561,6 +738,7 @@ public partial class MainController : ObservableObject, IDisposable
     {
         _awaitingConfigResync = false;
         _resyncUntil = null;
+        _resyncRequestId = null;
         ReportConfigResync(changed);
     }
 
@@ -583,7 +761,7 @@ public partial class MainController : ObservableObject, IDisposable
         if (_sink is null)
             return false;
 
-        _ = ArmConfigResync();
+        _ = ArmConfigResync(until: null);
         // The assistant never edits a start point: its MinPwm values are the daemon's from when it built the config. As the
         // base they leave the daemon's own in place - also one a calibration set after that.
         var unchanged = new Dictionary<string, byte>(StringComparer.Ordinal);
@@ -606,6 +784,19 @@ public partial class MainController : ObservableObject, IDisposable
         return row;
     }
 
+    /// <summary>
+    /// Every calibration the GUI starts goes through here. A pending auto-hide of the last run's success is dropped
+    /// first: it would send <c>cancelCalibration</c> to clear that status, and until the next snapshot reports the new
+    /// run, that cancel would end the run just started.
+    /// </summary>
+    private Task StartCalibrationAsync(string fanId) => StartCalibrationAsync(_sink!, fanId);
+
+    private Task StartCalibrationAsync(ICommandSink sink, string fanId)
+    {
+        _calibrationAutoHide.Cancel();
+        return sink.SendStartCalibrationAsync(fanId);
+    }
+
     [RelayCommand]
     private Task CancelCalibration() => _cancelCalibrate?.Invoke() ?? Task.CompletedTask;
 
@@ -618,62 +809,14 @@ public partial class MainController : ObservableObject, IDisposable
     partial void OnCalibrationChanged(CalibrationStatus? value)
     {
         if (value is { Done: true, FailReason: null })
-            StartCalibrationAutoHide();
+        {
+            // Same path as the close button, so the daemon clears the status - only if the success still stands.
+            _calibrationAutoHide.Schedule(CalibrationAutoHide,
+                () => Calibration is { Done: true, FailReason: null } ? CancelCalibration() : Task.CompletedTask);
+        }
         else
-            CancelCalibrationAutoHide(); // laufend / leer / fehlerhaft → kein Auto-Ausblenden
-    }
-
-    private void StartCalibrationAutoHide()
-    {
-        CancelCalibrationAutoHide();
-        _calibrationAutoHideCts = new CancellationTokenSource();
-        _ = HideCalibrationAfterAsync(_calibrationAutoHideCts);
-    }
-
-    private void CancelCalibrationAutoHide()
-    {
-        _calibrationAutoHideCts?.Cancel();
-        _calibrationAutoHideCts = null;
-    }
-
-    private async Task HideCalibrationAfterAsync(CancellationTokenSource cts)
-    {
-        try
         {
-            await Task.Delay(CalibrationAutoHide, cts.Token);
-            // Nur ausblenden, wenn dieses Halten noch aktuell ist und der Erfolgs-Status weiterhin ansteht:
-            // gleicher Pfad wie der „Schließen"-Knopf → der Daemon räumt den Kalibrier-Status weg.
-            if (ReferenceEquals(_calibrationAutoHideCts, cts) && Calibration is { Done: true, FailReason: null })
-                await CancelCalibration();
+            _calibrationAutoHide.Cancel(); // laufend / leer / fehlerhaft → kein Auto-Ausblenden
         }
-        catch (OperationCanceledException)
-        {
-            // durch einen neuen Lauf / neueres Halten abgelöst
-        }
-        finally
-        {
-            if (ReferenceEquals(_calibrationAutoHideCts, cts))
-                _calibrationAutoHideCts = null;
-            cts.Dispose();
-        }
-    }
-
-    private static void RemoveRow<T>(Dictionary<string, T> index, ObservableCollection<T> collection, string id)
-    {
-        if (index.Remove(id, out T? row))
-            collection.Remove(row);
-    }
-
-    private static void Upsert<T>(
-        Dictionary<string, T> index, ObservableCollection<T> collection,
-        string id, Func<T> create, Action<T> update)
-    {
-        if (!index.TryGetValue(id, out T? row))
-        {
-            row = create();
-            index[id] = row;
-            collection.Add(row);
-        }
-        update(row);
     }
 }

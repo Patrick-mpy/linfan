@@ -9,7 +9,8 @@ namespace LinFan.App.Controllers;
 /// <summary>
 /// Why calibrate, identify, couple - and a manual fan test - cannot start right now. One order for every surface
 /// (settings, overview, setup assistant): the daemon is unreachable, it runs dry and writes no fan, or it runs a device
-/// action already (only one at a time). It refuses each of these with a log line only, so the GUI must not offer them.
+/// action already (only one at a time). It refuses each of these, with at most a short busy status for a calibration or
+/// coupling, so the GUI must not offer them.
 /// </summary>
 public static class DeviceActionBlock
 {
@@ -18,11 +19,24 @@ public static class DeviceActionBlock
         snapshot.Calibration?.Running == true || snapshot.Identify?.Running == true || snapshot.TachMapping?.Running == true;
 
     /// <summary>The reason as the actions' tooltip; empty when they can start.</summary>
-    public static string Reason(bool connected, bool dryRun, bool busy) =>
-        !connected ? Localizer.Instance["FanSections.BlockedOffline"]
+    /// <param name="problem">Why there is no live data (<see cref="ConnectionProblem.None"/> while connected).</param>
+    /// <param name="unsavedPump">
+    /// The editor marks a pump the service does not run as one yet (<see cref="CurveEditorController.HasUnsavedPumpMarking"/>):
+    /// it does not protect it - a calibration would run it out at PWM 0, an identification or coupling throttle it.
+    /// </param>
+    public static string Reason(ConnectionProblem problem, bool dryRun, bool busy, bool unsavedPump = false) =>
+        problem != ConnectionProblem.None ? Offline(problem)
         : dryRun ? Localizer.Instance["FanSections.BlockedDryRun"]
         : busy ? Localizer.Instance["FanSections.BlockedBusy"]
+        : unsavedPump ? Localizer.Instance["FanSections.BlockedPumpUnsaved"]
         : "";
+
+    /// <summary>
+    /// Why the actions are locked while there is no live data: the service is out of reach, or this GUI cannot read what
+    /// it sends - the second points elsewhere (another version) than "not reachable" would.
+    /// </summary>
+    public static string Offline(ConnectionProblem problem) => Localizer.Instance[
+        problem == ConnectionProblem.UnreadableData ? "FanSections.BlockedUnreadable" : "FanSections.BlockedOffline"];
 
     /// <summary>
     /// The fan has no speed sensor a calibration could measure with: none of its own (none paired, or its pairing is

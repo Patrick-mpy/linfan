@@ -166,21 +166,59 @@ public sealed class FanAssignRowAdvancedTests
         Assert.Equal((byte)51, row.StartPwm);
     }
 
+    /// <summary>The overview's findings stand in the row while „Advanced" is closed, above the test while it is open.</summary>
+    [Fact]
+    public void Findings_StandInTheRow_OrAboveTheTestWhileAdvancedIsOpen()
+    {
+        FanAssignRow row = Row(startPwm: 46);
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var finding = new OverviewHint("standstill:hwmon7/pwm1", HintSeverity.Critical, "CPU meldet 0 RPM bei 87 % - steht der Lüfter?");
+
+        row.ApplyFindings([finding]);
+
+        Assert.Equal(finding, Assert.Single(row.Findings));
+        Assert.True(row.FindingsInRow);
+        Assert.False(row.FindingsInAdvanced);
+        Assert.Subset(changed.ToHashSet(), new HashSet<string?>
+        {
+            nameof(FanAssignRow.HasFindings), nameof(FanAssignRow.FindingsInRow), nameof(FanAssignRow.FindingsInAdvanced),
+        });
+
+        changed.Clear();
+        row.ApplyFindings([new OverviewHint(finding.Key, finding.Severity, finding.Text)]); // the same finding, next tick
+        Assert.DoesNotContain(nameof(FanAssignRow.HasFindings), changed);
+
+        row.ShowAdvanced = true;
+        Assert.False(row.FindingsInRow);
+        Assert.True(row.FindingsInAdvanced);
+
+        row.Visible = false; // on hardware auto: no „Advanced", so back in the row
+        Assert.True(row.FindingsInRow);
+        Assert.False(row.FindingsInAdvanced);
+
+        row.ApplyFindings([]);
+        Assert.False(row.HasFindings);
+        Assert.False(row.FindingsInRow);
+    }
+
     [Theory]
-    [InlineData(CalibrationMismatch.Stalls, "Dreht kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.")]
-    [InlineData(CalibrationMismatch.Slower, "Dreht deutlich langsamer, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.")]
-    [InlineData(CalibrationMismatch.Faster, "Dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde der Lüfter getauscht? Neu kalibrieren empfohlen.")]
-    [InlineData(CalibrationMismatch.OtherSensor, "Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.")]
-    public void CalibrationMismatch_TurnsTheChipIntoAWarning_AndSaysWhatTheDaemonFound(CalibrationMismatch mismatch, string text)
+    [InlineData(CalibrationMismatch.Stalls)]
+    [InlineData(CalibrationMismatch.Slower)]
+    [InlineData(CalibrationMismatch.Faster)]
+    [InlineData(CalibrationMismatch.OtherSensor)]
+    public void CalibrationMismatch_TurnsTheChipIntoAWarning_AndCarriesTheOverviewsText(CalibrationMismatch mismatch)
     {
         FanAssignRow row = Row(startPwm: 46);
         var changed = new List<string?>();
         row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
-        row.ApplyCalibrationMismatch(mismatch);
+        const string Notice = "CPU dreht deutlich langsamer, als die Kalibrierung erwarten lässt.";
+
+        row.ApplyCalibrationMismatch(mismatch, Notice);
 
         Assert.True(row.HasCalibrationMismatch);
-        Assert.Equal(text, row.CalibrationMismatchText);
+        Assert.Equal(Notice, row.CalibrationMismatchText);
         Assert.Equal("passt nicht mehr", row.CalibrationChipText);
         Assert.Equal(StatusTone.Warn, row.CalibrationChipTone);
         Assert.False(row.ShowsCalibratedBadge); // the warning takes the badge's place
@@ -192,7 +230,7 @@ public sealed class FanAssignRowAdvancedTests
             nameof(FanAssignRow.ShowsCalibratedBadge),
         });
 
-        row.ApplyCalibrationMismatch(null); // recalibrated, or the fan fits again
+        row.ApplyCalibrationMismatch(null, ""); // recalibrated, or the fan fits again
         Assert.False(row.HasCalibrationMismatch);
         Assert.Equal("kalibriert", row.CalibrationChipText);
         Assert.Equal(StatusTone.Ok, row.CalibrationChipTone);
@@ -213,7 +251,7 @@ public sealed class FanAssignRowAdvancedTests
 
         Assert.False(row.CanCalibrate);
         Assert.False(row.CalibrateCommand.CanExecute(null));
-        Assert.Equal("Gesperrt - dieser Lüfter hat keinen eigenen, erkannten Drehzahl-Sensor zum Messen. Zuerst einen Tacho koppeln.",
+        Assert.Equal("Gesperrt, weil dieser Lüfter keinen eigenen erkannten Drehzahl-Sensor zum Messen hat. Kopple zuerst einen Tacho.",
             row.CalibrateTooltip);
         Assert.True(row.CanIdentify);
         Assert.True(row.CanCoupleSensor);
@@ -221,21 +259,21 @@ public sealed class FanAssignRowAdvancedTests
         Assert.Contains(nameof(FanAssignRow.CalibrateTooltip), changed);
         Assert.Equal(1, canExecuteChanged);
 
-        row.BlockDeviceActions("Gesperrt - der Hintergrunddienst ist nicht erreichbar.");
-        Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", row.CalibrateTooltip); // the shared lock first
+        row.BlockDeviceActions("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.");
+        Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", row.CalibrateTooltip); // the shared lock first
 
         row.BlockDeviceActions("");
         row.ApplyLacksSpeedSensor(false); // coupled
         Assert.True(row.CanCalibrate);
         Assert.True(row.CalibrateCommand.CanExecute(null));
-        Assert.Equal("Ermittelt den minimalen PWM-Wert, bei dem dieser Lüfter sicher anläuft.", row.CalibrateTooltip);
+        Assert.Equal("Findet heraus, ab welcher Leistung der Lüfter sicher anläuft.", row.CalibrateTooltip);
     }
 
     [Fact]
     public void CalibrationMismatch_IsNotShown_WhileACalibrationRuns_OrForAFanThatCannotBeCalibrated()
     {
         FanAssignRow row = Row(startPwm: 46);
-        row.ApplyCalibrationMismatch(CalibrationMismatch.OtherSensor);
+        row.ApplyCalibrationMismatch(CalibrationMismatch.OtherSensor, "x");
         var changed = new List<string?>();
         row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
@@ -246,7 +284,7 @@ public sealed class FanAssignRowAdvancedTests
         Assert.StartsWith("läuft", row.CalibrationChipText);
 
         FanAssignRow readOnly = Row(startPwm: 46, canControl: false);
-        readOnly.ApplyCalibrationMismatch(CalibrationMismatch.OtherSensor);
+        readOnly.ApplyCalibrationMismatch(CalibrationMismatch.OtherSensor, "x");
         Assert.False(readOnly.HasCalibrationMismatch);
         Assert.True(readOnly.ShowsCalibratedBadge);
     }
@@ -266,6 +304,23 @@ public sealed class FanAssignRowAdvancedTests
         Assert.Equal("Abbrechen · 47 %", row.CancelCalibrationLabel);
         Assert.False(row.HasCalibrationResult);
         Assert.Contains("pwm 120", row.CalibrationProgress);
+    }
+
+    [Fact]
+    public void ThePumpsProgress_FollowsTheServicesMarking_NotAnUnsavedDraft()
+    {
+        var row = new FanAssignRow(new FanConfig { FanId = "hwmon7/pwm1", Name = "Pumpe", IsPump = true },
+            selected: null, new ObservableCollection<CurveEditRow>(), canControl: true);
+        row.IsPump = false; // the draft drops the marking, unsaved: the service still runs the pump's ramp from full speed down
+
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 255, 3000,
+            Running: true, Done: false, StartPwm: null, FailReason: null, Pump: true));
+        double first = row.CalibrationFanProgress;
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 128, 2000,
+            Running: true, Done: false, StartPwm: null, FailReason: null, Pump: true));
+
+        Assert.Equal(0, first);
+        Assert.True(row.CalibrationFanProgress > first, $"{row.CalibrationFanProgress} after {first}");
     }
 
     [Theory]
@@ -294,7 +349,7 @@ public sealed class FanAssignRowAdvancedTests
             Running: false, Done: true, StartPwm: 255, FailReason: null));
 
         Assert.Equal(StatusTone.Warn, row.CalibrationResultTone);
-        Assert.Equal("Fertig - kein sicherer Anlaufpunkt gefunden", row.CalibrationProgress);
+        Assert.Equal("Fertig. Einen sicheren Anlaufpunkt hat LinFan nicht gefunden.", row.CalibrationProgress);
         Assert.True(row.IsCalibrated);
     }
 
@@ -339,6 +394,25 @@ public sealed class FanAssignRowAdvancedTests
 
         row.ApplyDaemonTachometer(null); // none (another fan is coupled to it) - or an older daemon
         Assert.Equal("Automatisch (Hardware)", row.TachName);
+    }
+
+    /// <summary>
+    /// The daemon reads the fan from no sensor because another fan is coupled to its pairing: the row says so instead of
+    /// „automatic". Without the other fan's name (an older daemon) it stays as before.
+    /// </summary>
+    [Fact]
+    public void APairingAnotherFanIsCoupledTo_IsNamedWithThatFan()
+    {
+        FanAssignRow row = Row(tachs: Tachs());
+
+        row.ApplyDaemonTachometer(null, "hwmon7/fan1", "Front");
+        Assert.Equal("Keiner - Fan 1 ist Front zugeordnet", row.TachName);
+        Assert.Null(row.AutoTachId);
+
+        row.ApplyDaemonTachometer(null, "hwmon7/fan1", null);
+        Assert.Equal("Automatisch (Hardware)", row.TachName);
+        row.ApplyDaemonTachometer("hwmon7/fan2"); // the pairing counts again
+        Assert.Equal("Automatisch: Fan 2", row.TachName);
     }
 
     [Fact]
@@ -472,7 +546,7 @@ public sealed class FanAssignRowAdvancedTests
         Assert.Equal(new[] { ("hwmon7/pwm1", (string?)"hwmon7/fan1") }, sets);
     }
 
-    // --- Test ---------------------------------------------------------------------------------------
+    // --- Manual control ------------------------------------------------------------------------------
 
     [Fact]
     public void ManualCannotStart_WhileTheFanIsBusy_OrDeviceActionsAreLocked()
@@ -480,17 +554,44 @@ public sealed class FanAssignRowAdvancedTests
         FanAssignRow row = Row();
 
         row.ApplyTachMapping(new TachMappingStatus("hwmon7/pwm1", TachMappingPhase.Running, Running: true));
-        row.Manual.ModeIndex = 1;
+        row.Manual.IsActive = true;
         Assert.False(row.Manual.IsActive);
 
         row.ApplyTachMapping(null);
-        row.BlockDeviceActions("Gesperrt - der Hintergrunddienst ist nicht erreichbar.");
-        row.Manual.ModeIndex = 1;
+        row.BlockDeviceActions("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.");
+        row.Manual.IsActive = true;
         Assert.False(row.Manual.IsActive);
 
         row.BlockDeviceActions("");
-        row.Manual.ModeIndex = 1;
+        row.Manual.IsActive = true;
         Assert.True(row.Manual.IsActive);
+    }
+
+    /// <summary>
+    /// The switch's tooltip names the lock only while the switch cannot move: one that is on can always be switched off,
+    /// so it keeps saying what it does - and follows when manual control ends.
+    /// </summary>
+    [Fact]
+    public void ManualTooltip_NamesTheLock_OnlyWhileTheSwitchCannotMove()
+    {
+        const string Locked = "Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.";
+        FanAssignRow row = Row();
+        string what = row.ManualTooltip;
+        row.Manual.IsActive = true;
+        var changed = new List<string>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName!);
+
+        row.BlockDeviceActions(Locked);
+        Assert.True(row.Manual.CanToggle);
+        Assert.Equal(what, row.ManualTooltip);
+
+        changed.Clear();
+        row.Manual.IsActive = false;
+        Assert.Contains(nameof(FanAssignRow.ManualTooltip), changed);
+        Assert.Equal(Locked, row.ManualTooltip);
+
+        row.BlockDeviceActions("");
+        Assert.Equal(what, row.ManualTooltip);
     }
 
     [Theory]
@@ -499,8 +600,8 @@ public sealed class FanAssignRowAdvancedTests
     [InlineData("couple")]
     public void DeviceAction_LetsGoOfARunningManualValueFirst(string action)
     {
-        // The daemon keeps a manual override through a device action - without letting go first, the fan would return
-        // to the test value afterwards (the action can start from the airflow page, where that value is not visible).
+        // The daemon keeps a manual override through an identification or coupling - without letting go first, the fan
+        // would return to the manual value afterwards (the action can start from the airflow page, where it is not visible).
         var calls = new List<string>();
         Task Record(string what) { calls.Add(what); return Task.CompletedTask; }
         var row = new FanAssignRow(new FanConfig { FanId = "hwmon7/pwm1", Name = "CPU" },
@@ -508,7 +609,7 @@ public sealed class FanAssignRowAdvancedTests
             sendCalibrate: _ => Record("calibrate"), sendIdentify: _ => Record("identify"),
             sendManual: (_, _) => Task.CompletedTask, sendAuto: _ => Record("auto"),
             sendTachMapping: _ => Record("couple"));
-        row.Manual.ModeIndex = 1;
+        row.Manual.IsActive = true;
         Assert.True(row.Manual.IsActive);
 
         (action switch
@@ -532,7 +633,7 @@ public sealed class FanAssignRowAdvancedTests
         Assert.Equal(50, row.Manual.ShownPercent);
 
         row.ShowAdvanced = true;
-        row.Manual.ModeIndex = 1;
+        row.Manual.IsActive = true;
         await row.Manual.PumpCompletion;
 
         Assert.True(row.Manual.IsActive);
@@ -541,6 +642,5 @@ public sealed class FanAssignRowAdvancedTests
 
         row.ShowAdvanced = false;
         Assert.False(row.Manual.IsActive);
-        Assert.Equal(0, row.Manual.ModeIndex);
     }
 }

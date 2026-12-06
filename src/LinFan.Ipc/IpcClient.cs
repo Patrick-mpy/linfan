@@ -79,7 +79,7 @@ public sealed class IpcClient : IIpcClient
             return;
         }
 
-        throw last ?? new InvalidOperationException("Keine Endpunkt-Kandidaten zum Verbinden.");
+        throw last ?? new InvalidOperationException("No endpoint candidates to connect to.");
     }
 
     /// <summary>
@@ -91,7 +91,7 @@ public sealed class IpcClient : IIpcClient
     public async IAsyncEnumerable<IpcSnapshot?> ReadSnapshotsAsync([EnumeratorCancellation] CancellationToken ct = default)
     {
         if (_stream is null)
-            throw new InvalidOperationException("Nicht verbunden - zuerst ConnectAsync aufrufen.");
+            throw new InvalidOperationException("Not connected - call ConnectAsync first.");
 
         var buffer = new byte[16 * 1024];
         // Snapshots arrive every tick at about the same size, so the buffer a large one needed is kept for the next.
@@ -154,7 +154,7 @@ public sealed class IpcClient : IIpcClient
     public async Task SendCommandAsync(IpcCommand command, CancellationToken ct = default)
     {
         if (_stream is null)
-            throw new InvalidOperationException("Nicht verbunden - zuerst ConnectAsync aufrufen.");
+            throw new InvalidOperationException("Not connected - call ConnectAsync first.");
 
         byte[] payload = IpcJson.SerializeLine(command);
 

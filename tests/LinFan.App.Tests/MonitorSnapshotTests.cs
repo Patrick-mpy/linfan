@@ -88,6 +88,18 @@ public class MonitorSnapshotTests
     }
 
     [Theory]
+    [InlineData("Laptop", CaseType.Laptop)]
+    [InlineData("Spaceship", null)] // a newer daemon's type reads as no suggestion
+    [InlineData(null, null)]        // an older daemon
+    public void Convert_MapsTheSuggestedCaseType(string? name, CaseType? expected)
+    {
+        var ipc = new IpcSnapshot(DaemonStatus.Active, false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            SuggestedCaseType: name);
+
+        Assert.Equal(expected, IpcLiveMonitor.Convert(ipc).SuggestedCaseType);
+    }
+
+    [Theory]
     [InlineData("DriverLocked", false, FanReadOnlyReason.DriverLocked)]
     [InlineData("SomethingNew", false, null)] // a newer daemon's reason reads as unknown
     [InlineData("DriverLocked", true, null)]  // a controllable fan has no reason, whatever the wire says

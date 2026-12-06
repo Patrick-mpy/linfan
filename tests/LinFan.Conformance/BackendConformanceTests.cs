@@ -12,8 +12,9 @@ namespace LinFan.Conformance;
 /// Sie nagelt die Fail-Safe-relevanten Verhaltenszusagen als Invarianten INV-1..INV-10 fest, die die
 /// Doku in <c>Abstractions/</c> beschreibt. Ein vertragstreues-aber-verhaltensabweichendes Backend fällt hier durch.
 /// <para>
-/// Ein neues Backend leitet diese Basis in seinem <em>eigenen</em> Test-Projekt ab und liefert die Hooks.
-/// Beispiel (Linux - heute über <c>FakeHardware</c>/Referenz abgedeckt, ein echtes HW-Test-Projekt sähe so aus):
+/// Ein neues Backend leitet diese Basis in seinem <em>eigenen</em> Test-Projekt ab und liefert die Hooks
+/// (Linux: <c>LinuxHwmonConformanceTests</c> über ein Fake-sysfs je hwmon-Baum; Windows, macOS über ihre Fakes).
+/// Schema:
 /// <code>
 /// public sealed class LinuxHwmonConformanceTests : BackendConformanceTests
 /// {
@@ -191,6 +192,89 @@ public abstract class BackendConformanceTests
         }
     }
 
+    // === INV-11: a held channel (a water pump) is never handed back to firmware auto ====================
+    // Backends that implement IHeldChannels skip such a channel in RestoreDefaults, in the restore of Dispose and in
+    // the roll-back of a failed write; it keeps the value written to it (full speed, by the caller). Other channels
+    // behave as before, and a held channel the instance never wrote is not touched at all.
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Inv11_AHeldChannel_StaysManualOnItsValue_WhileTheOthersAreRestored(bool viaDispose)
+    {
+        var b = CreateBackend();
+        if (b.Fans is not IHeldChannels held)
+            return; // the capability is optional
+        var controllable = b.Fans.DiscoverFans().Where(f => f.CanControl).Select(f => f.Id).ToArray();
+        Assert.NotEmpty(controllable); // never vacuously green
+        var pump = controllable[0];
+        held.SetHeldChannels(new HashSet<string> { pump.Value });
+        foreach (var id in controllable)
+            b.Fans.SetPwm(id, id == pump ? (byte)255 : (byte)1);
+
+        if (viaDispose)
+            b.Disposable.Dispose();
+        else
+            b.Fans.RestoreDefaults();
+
+        Assert.Equal(FanMode.Manual, b.Fans.GetMode(pump));
+        Assert.True(b.Fans.GetPwm(pump) >= 255 - PwmRoundTripTolerance, $"Pumpe {pump} verlor ihren Wert.");
+        foreach (var id in controllable.Where(i => i != pump))
+        {
+            var mode = b.Fans.GetMode(id);
+            byte pwm = b.Fans.GetPwm(id);
+            Assert.True(mode == FanMode.Auto || pwm == 255, $"Kanal {id} nicht sicher (Modus {mode}, pwm {pwm}).");
+        }
+        b.Disposable.Dispose();
+    }
+
+    [Fact]
+    public void Inv11_AHeldChannelTheInstanceNeverWrote_IsNotTouched()
+    {
+        var b = CreateBackend();
+        if (b.Fans is not IHeldChannels held)
+            return;
+        var controllable = b.Fans.DiscoverFans().Where(f => f.CanControl).Select(f => f.Id).ToArray();
+        Assert.NotEmpty(controllable);
+        var untouched = controllable[0];
+        var written = controllable.Length > 1 ? controllable[1] : (FanId?)null; // a one-fan backend: restore only
+        var modeBefore = b.Fans.GetMode(untouched);
+        byte pwmBefore = b.Fans.GetPwm(untouched);
+        held.SetHeldChannels(new HashSet<string> { untouched.Value });
+        if (written is { } other)
+            b.Fans.SetPwm(other, 1);
+
+        b.Fans.RestoreDefaults();
+        b.Disposable.Dispose();
+
+        Assert.Equal(modeBefore, b.Fans.GetMode(untouched));
+        Assert.Equal(pwmBefore, b.Fans.GetPwm(untouched));
+    }
+
+    [Fact]
+    public void Inv11_TheHeldSet_IsReplacedAsAWhole()
+    {
+        var b = CreateBackend();
+        if (b.Fans is not IHeldChannels held)
+            return;
+        using var lifetime = b.Disposable;
+        var controllable = b.Fans.DiscoverFans().Where(f => f.CanControl).Select(f => f.Id).ToArray();
+        Assert.NotEmpty(controllable);
+        var first = controllable[0];
+        foreach (var id in controllable)
+            b.Fans.SetPwm(id, 128); // below full speed: a channel still held would stay manual at 128
+
+        held.SetHeldChannels(new HashSet<string> { first.Value });
+        held.SetHeldChannels(new HashSet<string>()); // released again: the channel is restored like any other
+        b.Fans.RestoreDefaults();
+
+        // Like any other: firmware auto, or full speed on a channel without an auto mode (INV-1).
+        var mode = b.Fans.GetMode(first);
+        byte pwm = b.Fans.GetPwm(first);
+        Assert.True(mode == FanMode.Auto || pwm >= 255 - PwmRoundTripTolerance,
+            $"Channel {first} not safe after its release (mode {mode}, pwm {pwm}).");
+    }
+
     // === INV-3: idempotent + nach Dispose wiederholbar, Endzustand sicher =============================
 
     [Fact]
@@ -283,6 +367,29 @@ public abstract class BackendConformanceTests
         Assert.Equal(s1, s2);
     }
 
+    /// <summary>
+    /// A rescan with nothing new reports no change and leaves every descriptor as it was, and it writes nothing - the
+    /// loop runs it every few seconds next to its own writes.
+    /// </summary>
+    [Fact]
+    public void Inv5_ARescanWithNothingNew_ChangesNoDescriptor_AndWritesNothing()
+    {
+        var b = CreateBackend();
+        using var lifetime = b.Disposable;
+        if (b.Sensors is not IHardwareRescan rescan)
+            return; // a backend without rescans keeps its discovery anyway
+
+        var fans = b.Fans.DiscoverFans().ToList();
+        var sensors = b.Sensors.DiscoverSensors().ToList();
+        var pwm = fans.Where(f => f.CanControl).ToDictionary(f => f.Id, f => b.Fans.GetPwm(f.Id));
+
+        Assert.Null(rescan.Rescan());
+
+        Assert.Equal(fans, b.Fans.DiscoverFans());
+        Assert.Equal(sensors, b.Sensors.DiscoverSensors());
+        Assert.All(pwm, p => Assert.Equal(p.Value, b.Fans.GetPwm(p.Key)));
+    }
+
     // === INV-6: bekannter Sensor-Kanal wirft nie, liefert immer double (auch NaN) =====================
 
     [Fact]
@@ -329,7 +436,17 @@ public abstract class BackendConformanceTests
         AssertUnderBound(() => b.Fans.GetMode(fanId), nameof(IFanController.GetMode));
         AssertUnderBound(() => b.Fans.GetPwm(fanId), nameof(IFanController.GetPwm));
         AssertUnderBound(() => b.Fans.SetPwm(fanId, 100), nameof(IFanController.SetPwm));
-        AssertUnderBound(() => b.Fans.SetMode(fanId, FanMode.Auto), nameof(IFanController.SetMode));
+        AssertUnderBound(() =>
+        {
+            try
+            {
+                b.Fans.SetMode(fanId, FanMode.Auto);
+            }
+            catch (NotSupportedException)
+            {
+                // a channel without an auto mode (IFanController.SetMode) - the call still has to return in time
+            }
+        }, nameof(IFanController.SetMode));
         AssertUnderBound(() => b.Fans.RestoreDefaults(), nameof(IFanController.RestoreDefaults));
     }
 

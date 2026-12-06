@@ -11,19 +11,19 @@ namespace LinFan.Core.Services;
 public static class DefaultProfiles
 {
     /// <summary>
-    /// Baut die drei Onboarding-Standard-Profile für die übergebenen Lüfter und den primären Sensor.
+    /// Builds the three default onboarding profiles for the given fans and the primary sensor.
     /// </summary>
     /// <param name="fans">
-    /// Lüfter, die in die Profil-Zuordnungen aufgenommen werden. Leere Liste ist erlaubt (→ keine Assignments).
+    /// Fans taken into the profile assignments. An empty list is allowed (→ no assignments).
     /// </param>
     /// <param name="primarySensorId">
-    /// Id des Haupttemperatursensors, der alle Kurven speist. Darf nicht <c>null</c> oder leer sein.
+    /// Id of the main temperature sensor that feeds every curve. Must not be <c>null</c> or empty.
     /// </param>
-    /// <param name="silentName">Anzeigename für Profil + Kurve „silent" - die GUI reicht hier die
-    /// lokalisierte Fassung durch; Core bleibt sprachneutral (englischer Default).</param>
-    /// <param name="balancedName">Anzeigename für „balanced" (siehe <paramref name="silentName"/>).</param>
-    /// <param name="performanceName">Anzeigename für „performance" (siehe <paramref name="silentName"/>).</param>
-    /// <returns>Exakt drei Profile in der Reihenfolge: silent, balanced, performance.</returns>
+    /// <param name="silentName">Display name of the "silent" profile and curve - the GUI passes the localized
+    /// version in here; Core stays language-neutral (English default).</param>
+    /// <param name="balancedName">Display name of "balanced" (see <paramref name="silentName"/>).</param>
+    /// <param name="performanceName">Display name of "performance" (see <paramref name="silentName"/>).</param>
+    /// <returns>Exactly three profiles in this order: silent, balanced, performance.</returns>
     public static IReadOnlyList<Profile> Build(
         IReadOnlyList<FanConfig> fans,
         string primarySensorId,
@@ -33,7 +33,7 @@ public static class DefaultProfiles
     {
         ArgumentNullException.ThrowIfNull(fans);
         if (string.IsNullOrEmpty(primarySensorId))
-            throw new ArgumentException("primarySensorId darf nicht null oder leer sein.", nameof(primarySensorId));
+            throw new ArgumentException("primarySensorId must not be null or empty.", nameof(primarySensorId));
 
         return new[]
         {

@@ -6,10 +6,14 @@
         {DynamicResource …}; nie wieder Hex-Literale in der View. ThemeVariant.Default (System-Modus)
         braucht kein eigenes Dictionary - Avalonia löst dann auf die OS-Variante (Light/Dark) auf.
         Die *Color*-Keys am Ende sind für die selbstgezeichneten Controls (CurveChart baut daraus Pens).
-        Terminal and HighContrast inherit Dark: their dictionaries only list what differs, the rest falls back to the
-        dark one. Services/AccentPalette repeats the surfaces, OnAccent and AccentColor of all four (it derives accents
-        without an application) - SemanticColorTokenTests keeps both in step. A chosen accent colour overrides the
-        accent keys from a dictionary added after this one (Services/AccentResources).
+        Terminal, HighContrast, Blueprint, Brutal and Cockpit inherit Dark: their dictionaries only list what differs, the
+        rest falls back to the dark one. Services/AccentPalette repeats the surfaces, OnAccent and AccentColor of every
+        theme (it derives accents without an application) - SemanticColorTokenTests keeps both in step. A chosen accent
+        colour overrides the accent keys from a dictionary added after this one (Services/AccentResources); in terminal,
+        cockpit and blueprint it tints their whole ladder as well - surfaces, text, frames, grid, control fields and the
+        dressing below, read from here (Services/ThemeTint names the keys). Status, temperature and airflow colours stay.
+        A few keys exist only in the theme whose window-class styles use them (Theme/Layout.axaml): WindowBackdrop,
+        CardSurface, CardShadow, ButtonShadow*, AccentGlow.
     -->
     <ResourceDictionary.ThemeDictionaries>
 
@@ -202,8 +206,8 @@
             <SolidColorBrush x:Key="InfoAccent" Color="#6EE7B7" />
             <SolidColorBrush x:Key="WarningBg" Color="#2B2405" />
             <SolidColorBrush x:Key="AccentTint" Color="#1439FF6A" />
-            <!-- The phosphor green of hovers, tracks and control frames is the terminal's chrome, like its text - it stays
-                 when another accent is chosen (only the Accent* tokens follow the choice). -->
+            <!-- Hovers, tracks and control frames are the accent at low strength; a chosen accent takes them over, with
+                 the rest of the ladder (Services/ThemeTint). -->
             <SolidColorBrush x:Key="ControlHover" Color="#2639FF6A" />
             <SolidColorBrush x:Key="ControlTrack" Color="#4039FF6A" />
             <!-- A hairline instead of a soft shadow - deliberately no glow. -->
@@ -413,6 +417,405 @@
             <SolidColorBrush x:Key="ToolTipForeground" Color="#FFFFFF" />
             <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FFD60A" />
             <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#000000" />
+        </ResourceDictionary>
+
+        <!-- Blueprint: light lines on muted blue. Controls are drawn in the paper's line colour (#D6E8FF at various
+             strengths); what sits on the bright accent carries the paper's dark blue. -->
+        <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Blueprint}">
+            <SolidColorBrush x:Key="BgWindow" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="BgCard" Color="#0D2645" />
+            <SolidColorBrush x:Key="BgCardAlt" Color="#122E52" />
+            <SolidColorBrush x:Key="BgInset" Color="#081A31" />
+            <SolidColorBrush x:Key="Divider" Color="#2A4A75" />
+            <SolidColorBrush x:Key="TempCool" Color="#86EFAC" />
+            <SolidColorBrush x:Key="TempWarm" Color="#FDE047" />
+            <SolidColorBrush x:Key="TempHot" Color="#FF9AAD" />
+            <SolidColorBrush x:Key="TempNone" Color="#8FA9D0" />
+            <SolidColorBrush x:Key="TextPrimary" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="TextHeading" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#CBDBF3" />
+            <SolidColorBrush x:Key="TextMuted" Color="#A9C0E2" />
+            <SolidColorBrush x:Key="TextFaint" Color="#8FA9D0" />
+            <SolidColorBrush x:Key="TextFaintest" Color="#6C8BBA" />
+            <SolidColorBrush x:Key="Accent" Color="#8ECFFF" />
+            <SolidColorBrush x:Key="Success" Color="#86EFAC" />
+            <SolidColorBrush x:Key="Warning" Color="#FDE047" />
+            <SolidColorBrush x:Key="WarningText" Color="#FDE047" />
+            <SolidColorBrush x:Key="DangerBg" Color="#4A1426" />
+            <SolidColorBrush x:Key="DangerText" Color="#FECDD3" />
+            <SolidColorBrush x:Key="DangerAccent" Color="#FF9AAD" />
+            <SolidColorBrush x:Key="InfoBg" Color="#123F6E" />
+            <SolidColorBrush x:Key="InfoText" Color="#D6E8FF" />
+            <SolidColorBrush x:Key="InfoAccent" Color="#9CC9FF" />
+            <SolidColorBrush x:Key="WarningBg" Color="#3D3510" />
+            <SolidColorBrush x:Key="AccentTint" Color="#148ECFFF" />
+            <SolidColorBrush x:Key="ControlHover" Color="#1FD6E8FF" />
+            <SolidColorBrush x:Key="ControlTrack" Color="#4DD6E8FF" />
+            <BoxShadows x:Key="ShadowLg">0 0 0 1 #8FA9D0</BoxShadows>
+            <BoxShadows x:Key="ShadowSm">0 0 0 0 #00000000</BoxShadows>
+            <SolidColorBrush x:Key="CardOutline" Color="#4F73A6" />
+
+            <SolidColorBrush x:Key="AccentFill" Color="#8ECFFF" />
+            <SolidColorBrush x:Key="AccentHover" Color="#B5E0FF" />
+            <SolidColorBrush x:Key="AccentPressed" Color="#6BBEF5" />
+            <SolidColorBrush x:Key="OnAccent" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="DangerFill" Color="#FF9AAD" />
+            <SolidColorBrush x:Key="DangerHover" Color="#FFB8C5" />
+            <SolidColorBrush x:Key="DangerPressed" Color="#F7758D" />
+            <SolidColorBrush x:Key="OnDanger" Color="#0A1F3A" />
+
+            <Color x:Key="GridColor">#183659</Color>
+            <Color x:Key="AxisColor">#8FA9D0</Color>
+            <Color x:Key="HandleColor">#FFFFFF</Color>
+            <Color x:Key="AccentColor">#8ECFFF</Color>
+            <Color x:Key="AccentShadeColor">#6BBEF5</Color>
+            <Color x:Key="ClampColor">#3F6A99</Color>
+            <Color x:Key="LiveColor">#FDE047</Color>
+
+            <Color x:Key="IntakeColor">#67E8F9</Color>
+            <Color x:Key="ExhaustColor">#FDBA74</Color>
+            <Color x:Key="InternalColor">#94A9C9</Color>
+            <SolidColorBrush x:Key="IntakeBrush" Color="{StaticResource IntakeColor}" />
+            <SolidColorBrush x:Key="ExhaustBrush" Color="{StaticResource ExhaustColor}" />
+            <SolidColorBrush x:Key="InternalBrush" Color="{StaticResource InternalColor}" />
+
+            <!-- Only a hint of grid on the window: lines every 120 px, finer ones every 24 px. -->
+            <DrawingBrush x:Key="WindowBackdrop" TileMode="Tile" DestinationRect="0,0,120,120" Stretch="None"
+                          AlignmentX="Left" AlignmentY="Top">
+                <DrawingBrush.Drawing>
+                    <DrawingGroup>
+                        <GeometryDrawing Brush="Transparent" Geometry="M0,0 H120 V120 H0 Z" />
+                        <GeometryDrawing Brush="#0AD6E8FF" Geometry="M0,0 H120 V1 H0 Z M0,1 H1 V120 H0 Z" />
+                        <GeometryDrawing Brush="#04D6E8FF"
+                                         Geometry="M0,24 H120 V25 H0 Z M0,48 H120 V49 H0 Z M0,72 H120 V73 H0 Z M0,96 H120 V97 H0 Z M24,1 H25 V24 H24 Z M24,25 H25 V48 H24 Z M24,49 H25 V72 H24 Z M24,73 H25 V96 H24 Z M24,97 H25 V120 H24 Z M48,1 H49 V24 H48 Z M48,25 H49 V48 H48 Z M48,49 H49 V72 H48 Z M48,73 H49 V96 H48 Z M48,97 H49 V120 H48 Z M72,1 H73 V24 H72 Z M72,25 H73 V48 H72 Z M72,49 H73 V72 H72 Z M72,73 H73 V96 H72 Z M72,97 H73 V120 H72 Z M96,1 H97 V24 H96 Z M96,25 H97 V48 H96 Z M96,49 H97 V72 H96 Z M96,73 H97 V96 H96 Z M96,97 H97 V120 H96 Z" />
+                    </DrawingGroup>
+                </DrawingBrush.Drawing>
+            </DrawingBrush>
+            <!-- A card as a line drawing: the card surface (BgCard) with a 12 px corner mark in each corner. One quarter
+                 tile, mirrored into the other three corners (FlipXY), keeps the marks the same size on any card. -->
+            <DrawingBrush x:Key="CardSurface" TileMode="FlipXY" DestinationRect="0%,0%,50%,50%" Stretch="None"
+                          AlignmentX="Left" AlignmentY="Top">
+                <DrawingBrush.Drawing>
+                    <DrawingGroup>
+                        <GeometryDrawing Brush="#0D2645" Geometry="M0,0 H4000 V4000 H0 Z" />
+                        <GeometryDrawing Brush="#E6EEF4FF" Geometry="M0,0 H12 V2 H0 Z M0,2 H2 V12 H0 Z" />
+                    </DrawingGroup>
+                </DrawingBrush.Drawing>
+            </DrawingBrush>
+
+            <!-- FluentTheme controls: the paper's dark blue on the accent, line-coloured strokes, fields and buttons. -->
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminate" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePointerOver" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePressed" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#0A1F3A" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#80D6E8FF" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#D9EEF4FF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="#80D6E8FF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="#D9EEF4FF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#80D6E8FF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#D9EEF4FF" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#CBDBF3" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="SliderTrackFill" Color="#4DD6E8FF" />
+            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#66D6E8FF" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#081A31" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#081A31" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#081A31" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#80D6E8FF" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#D9EEF4FF" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#A9C0E2" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#A9C0E2" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#8FA9D0" />
+            <SolidColorBrush x:Key="ButtonBackground" Color="#12D6E8FF" />
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#24D6E8FF" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#0AD6E8FF" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#80D6E8FF" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#D9EEF4FF" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#80D6E8FF" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="ToggleButtonBackground" Color="#12D6E8FF" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#24D6E8FF" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#0AD6E8FF" />
+            <SolidColorBrush x:Key="ToggleButtonForeground" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#EEF4FF" />
+            <SolidColorBrush x:Key="ToolTipBackground" Color="#122E52" />
+            <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#4F73A6" />
+            <SolidColorBrush x:Key="ToolTipForeground" Color="#EEF4FF" />
+        </ResourceDictionary>
+
+        <!-- Brutal: charcoal ground, cream edges (#EDE9DD), hard shadows. Signal yellow fills the buttons, the violet-blue
+             accent draws lines and links; both carry near-black ink. -->
+        <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Brutal}">
+            <SolidColorBrush x:Key="BgWindow" Color="#23221F" />
+            <SolidColorBrush x:Key="BgCard" Color="#151514" />
+            <SolidColorBrush x:Key="BgCardAlt" Color="#2E2D29" />
+            <SolidColorBrush x:Key="BgInset" Color="#0E0E0D" />
+            <SolidColorBrush x:Key="Divider" Color="#4A4842" />
+            <SolidColorBrush x:Key="TempCool" Color="#5BE37D" />
+            <SolidColorBrush x:Key="TempWarm" Color="#FFC857" />
+            <SolidColorBrush x:Key="TempHot" Color="#FF7070" />
+            <SolidColorBrush x:Key="TempNone" Color="#A19D93" />
+            <SolidColorBrush x:Key="TextPrimary" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="TextHeading" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#DEDAD0" />
+            <SolidColorBrush x:Key="TextMuted" Color="#BDB9AE" />
+            <SolidColorBrush x:Key="TextFaint" Color="#A19D93" />
+            <SolidColorBrush x:Key="TextFaintest" Color="#75716A" />
+            <SolidColorBrush x:Key="Accent" Color="#9494FF" />
+            <SolidColorBrush x:Key="Success" Color="#5BE37D" />
+            <SolidColorBrush x:Key="Warning" Color="#FFB020" />
+            <SolidColorBrush x:Key="WarningText" Color="#FFC857" />
+            <SolidColorBrush x:Key="DangerBg" Color="#4A1010" />
+            <SolidColorBrush x:Key="DangerText" Color="#FFC9C9" />
+            <SolidColorBrush x:Key="DangerAccent" Color="#FF7070" />
+            <SolidColorBrush x:Key="InfoBg" Color="#25255E" />
+            <SolidColorBrush x:Key="InfoText" Color="#DCDCFF" />
+            <SolidColorBrush x:Key="InfoAccent" Color="#9494FF" />
+            <SolidColorBrush x:Key="WarningBg" Color="#3D2C05" />
+            <SolidColorBrush x:Key="AccentTint" Color="#1A9494FF" />
+            <SolidColorBrush x:Key="ControlHover" Color="#14EDE9DD" />
+            <SolidColorBrush x:Key="ControlTrack" Color="#47EDE9DD" />
+            <!-- Hard offset shadows instead of soft ones: floating bar, selected segment, cards, buttons (cream, so they
+                 show on the dark cards; a pressed button slides into its shadow). -->
+            <BoxShadows x:Key="ShadowLg">9 9 0 0 #000000</BoxShadows>
+            <BoxShadows x:Key="ShadowSm">2 2 0 0 #000000</BoxShadows>
+            <BoxShadows x:Key="CardShadow">6 6 0 0 #000000</BoxShadows>
+            <BoxShadows x:Key="ButtonShadow">3 3 0 0 #EDE9DD</BoxShadows>
+            <BoxShadows x:Key="ButtonShadowPressed">1 1 0 0 #EDE9DD</BoxShadows>
+            <SolidColorBrush x:Key="CardOutline" Color="#EDE9DD" />
+
+            <SolidColorBrush x:Key="AccentFill" Color="#FFD60A" />
+            <SolidColorBrush x:Key="AccentHover" Color="#FFE45C" />
+            <SolidColorBrush x:Key="AccentPressed" Color="#F0C400" />
+            <SolidColorBrush x:Key="OnAccent" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="DangerFill" Color="#FF6464" />
+            <SolidColorBrush x:Key="DangerHover" Color="#FF8585" />
+            <SolidColorBrush x:Key="DangerPressed" Color="#EB4A4A" />
+            <SolidColorBrush x:Key="OnDanger" Color="#0A0A0A" />
+
+            <Color x:Key="GridColor">#3A3934</Color>
+            <Color x:Key="AxisColor">#A19D93</Color>
+            <Color x:Key="HandleColor">#F2EFE6</Color>
+            <Color x:Key="AccentColor">#9494FF</Color>
+            <Color x:Key="AccentShadeColor">#7575F0</Color>
+            <Color x:Key="ClampColor">#4D4D96</Color>
+            <Color x:Key="LiveColor">#FFB020</Color>
+
+            <Color x:Key="IntakeColor">#4CC3FF</Color>
+            <Color x:Key="ExhaustColor">#FF9B3D</Color>
+            <Color x:Key="InternalColor">#9A968C</Color>
+            <SolidColorBrush x:Key="IntakeBrush" Color="{StaticResource IntakeColor}" />
+            <SolidColorBrush x:Key="ExhaustBrush" Color="{StaticResource ExhaustColor}" />
+            <SolidColorBrush x:Key="InternalBrush" Color="{StaticResource InternalColor}" />
+
+            <!-- FluentTheme controls: cream frames 2 px wide, near-black ink on the accent. The switch's on-track is the
+                 button yellow (Layout.axaml); its off-track stays empty inside the cream frame. -->
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminate" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePointerOver" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePressed" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#0A0A0A" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="Transparent" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#14EDE9DD" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="SliderTrackFill" Color="#4DEDE9DD" />
+            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#66EDE9DD" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#0E0E0D" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0E0E0D" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0E0E0D" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#BDB9AE" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#BDB9AE" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#A19D93" />
+            <SolidColorBrush x:Key="ButtonBackground" Color="#151514" />
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#2E2D29" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#0E0E0D" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="ToggleButtonBackground" Color="#151514" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#2E2D29" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#0E0E0D" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="ToggleButtonForeground" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#F2EFE6" />
+            <SolidColorBrush x:Key="ToolTipBackground" Color="#2E2D29" />
+            <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#EDE9DD" />
+            <SolidColorBrush x:Key="ToolTipForeground" Color="#F2EFE6" />
+            <Thickness x:Key="ButtonBorderThemeThickness">2</Thickness>
+            <Thickness x:Key="ToggleSwitchOuterBorderStrokeThickness">2</Thickness>
+        </ResourceDictionary>
+
+        <!-- Cockpit: a navy console. Frames and control fills glow in the sky-blue accent at low strength; the main button
+             is a deep blue under white text with a light frame. -->
+        <ResourceDictionary x:Key="{x:Static svc:ThemeVariantMap.Cockpit}">
+            <SolidColorBrush x:Key="BgWindow" Color="#06121D" />
+            <SolidColorBrush x:Key="BgCard" Color="#0B1D2D" />
+            <SolidColorBrush x:Key="BgCardAlt" Color="#11283D" />
+            <SolidColorBrush x:Key="BgInset" Color="#040D16" />
+            <SolidColorBrush x:Key="Divider" Color="#1C3A55" />
+            <SolidColorBrush x:Key="TempCool" Color="#4ADE80" />
+            <SolidColorBrush x:Key="TempWarm" Color="#FBBF24" />
+            <SolidColorBrush x:Key="TempHot" Color="#FB7185" />
+            <SolidColorBrush x:Key="TempNone" Color="#7593AD" />
+            <SolidColorBrush x:Key="TextPrimary" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="TextHeading" Color="#F4F9FD" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#B7CCDD" />
+            <SolidColorBrush x:Key="TextMuted" Color="#93ADC4" />
+            <SolidColorBrush x:Key="TextFaint" Color="#7593AD" />
+            <SolidColorBrush x:Key="TextFaintest" Color="#4F6B85" />
+            <SolidColorBrush x:Key="Accent" Color="#5CC8FF" />
+            <SolidColorBrush x:Key="Success" Color="#4ADE80" />
+            <SolidColorBrush x:Key="Warning" Color="#FBBF24" />
+            <SolidColorBrush x:Key="WarningText" Color="#FCD34D" />
+            <SolidColorBrush x:Key="DangerBg" Color="#3D0F18" />
+            <SolidColorBrush x:Key="DangerText" Color="#FECDD3" />
+            <SolidColorBrush x:Key="DangerAccent" Color="#FB7185" />
+            <SolidColorBrush x:Key="InfoBg" Color="#0E2E4A" />
+            <SolidColorBrush x:Key="InfoText" Color="#CDE8FF" />
+            <SolidColorBrush x:Key="InfoAccent" Color="#7CC8F5" />
+            <SolidColorBrush x:Key="WarningBg" Color="#3A2A06" />
+            <SolidColorBrush x:Key="AccentTint" Color="#145CC8FF" />
+            <SolidColorBrush x:Key="ControlHover" Color="#1F5CC8FF" />
+            <SolidColorBrush x:Key="ControlTrack" Color="#405CC8FF" />
+            <BoxShadows x:Key="ShadowLg">0 0 0 1 #2B5878, 0 20 50 0 #99000000</BoxShadows>
+            <BoxShadows x:Key="ShadowSm">0 0 0 0 #00000000</BoxShadows>
+            <!-- The glow of the active tab's bar and a switched-on switch; follows a chosen accent (AccentResources). -->
+            <BoxShadows x:Key="AccentGlow">0 0 10 0 #995CC8FF</BoxShadows>
+            <SolidColorBrush x:Key="CardOutline" Color="#1F4462" />
+
+            <SolidColorBrush x:Key="AccentFill" Color="#145C8C" />
+            <SolidColorBrush x:Key="AccentHover" Color="#1A6FA8" />
+            <SolidColorBrush x:Key="AccentPressed" Color="#0F4A72" />
+            <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="DangerFill" Color="#B4233A" />
+            <SolidColorBrush x:Key="DangerHover" Color="#C92E47" />
+            <SolidColorBrush x:Key="DangerPressed" Color="#961C30" />
+            <SolidColorBrush x:Key="OnDanger" Color="#FFFFFF" />
+
+            <Color x:Key="GridColor">#13293D</Color>
+            <Color x:Key="AxisColor">#7593AD</Color>
+            <Color x:Key="HandleColor">#E3EEF7</Color>
+            <Color x:Key="AccentColor">#5CC8FF</Color>
+            <Color x:Key="AccentShadeColor">#38B2F0</Color>
+            <Color x:Key="ClampColor">#2A5F80</Color>
+            <Color x:Key="LiveColor">#FBBF24</Color>
+
+            <Color x:Key="IntakeColor">#5CC8FF</Color>
+            <Color x:Key="ExhaustColor">#FB923C</Color>
+            <Color x:Key="InternalColor">#6B8299</Color>
+            <SolidColorBrush x:Key="IntakeBrush" Color="{StaticResource IntakeColor}" />
+            <SolidColorBrush x:Key="ExhaustBrush" Color="{StaticResource ExhaustColor}" />
+            <SolidColorBrush x:Key="InternalBrush" Color="{StaticResource InternalColor}" />
+
+            <!-- A sheen at the top of the window, a little right of the middle. -->
+            <RadialGradientBrush x:Key="WindowBackdrop" Center="72%,-14%" GradientOrigin="72%,-14%" RadiusX="1100" RadiusY="420">
+                <GradientStop Offset="0" Color="#12395A" />
+                <GradientStop Offset="0.7" Color="#0012395A" />
+            </RadialGradientBrush>
+            <!-- Cards light up from the top edge. -->
+            <LinearGradientBrush x:Key="CardSurface" StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Offset="0" Color="#0D2236" />
+                <GradientStop Offset="0.6" Color="#0B1D2D" />
+            </LinearGradientBrush>
+
+            <!-- FluentTheme controls: sky-blue frames and fills at low strength, the console's navy on the accent. -->
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#06121D" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#06121D" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#06121D" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminate" Color="#06121D" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePointerOver" Color="#06121D" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePressed" Color="#06121D" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#06121D" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#06121D" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#06121D" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#06121D" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver" Color="#06121D" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed" Color="#06121D" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#06121D" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#06121D" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#06121D" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#735CC8FF" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#CC5CC8FF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="#735CC8FF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="#CC5CC8FF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#735CC8FF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#CC5CC8FF" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#93ADC4" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#B7CCDD" />
+            <SolidColorBrush x:Key="SliderTrackFill" Color="#405CC8FF" />
+            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#665CC8FF" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#040D16" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#040D16" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#040D16" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#735CC8FF" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#CC5CC8FF" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#93ADC4" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#93ADC4" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#7593AD" />
+            <SolidColorBrush x:Key="ButtonBackground" Color="#145CC8FF" />
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#295CC8FF" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#0D5CC8FF" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#735CC8FF" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#CC5CC8FF" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#735CC8FF" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#F4F9FD" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="ToggleButtonBackground" Color="#145CC8FF" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#295CC8FF" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#0D5CC8FF" />
+            <SolidColorBrush x:Key="ToggleButtonForeground" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#F4F9FD" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#E3EEF7" />
+            <SolidColorBrush x:Key="ToolTipBackground" Color="#11283D" />
+            <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#2B5878" />
+            <SolidColorBrush x:Key="ToolTipForeground" Color="#E3EEF7" />
         </ResourceDictionary>
 
     </ResourceDictionary.ThemeDictionaries>

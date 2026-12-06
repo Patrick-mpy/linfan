@@ -27,11 +27,14 @@ public sealed class ThemeVariantMapTests
         Assert.Equal(expected, ThemeVariantMap.ToVariant(choice));
     }
 
-    /// <summary>Terminal and high contrast are variants of their own that inherit Dark - what they leave out falls back to it.</summary>
+    /// <summary>The themes beyond light and dark are variants of their own that inherit Dark - what they leave out falls back to it.</summary>
     [Theory]
     [InlineData(ThemeChoice.Terminal, "Terminal")]
     [InlineData(ThemeChoice.HighContrast, "HighContrast")]
-    public void Terminal_and_high_contrast_are_own_variants_inheriting_dark(ThemeChoice choice, string key)
+    [InlineData(ThemeChoice.Blueprint, "Blueprint")]
+    [InlineData(ThemeChoice.Brutal, "Brutal")]
+    [InlineData(ThemeChoice.Cockpit, "Cockpit")]
+    public void Own_themes_are_variants_inheriting_dark(ThemeChoice choice, string key)
     {
         ThemeVariant variant = ThemeVariantMap.ToVariant(choice);
 
@@ -48,6 +51,9 @@ public sealed class ThemeVariantMapTests
         Assert.Equal(2, (int)ThemeChoice.Dark);
         Assert.Equal(3, (int)ThemeChoice.Terminal);
         Assert.Equal(4, (int)ThemeChoice.HighContrast);
+        Assert.Equal(5, (int)ThemeChoice.Blueprint);
+        Assert.Equal(6, (int)ThemeChoice.Brutal);
+        Assert.Equal(7, (int)ThemeChoice.Cockpit);
     }
 
     [Theory]
@@ -55,6 +61,9 @@ public sealed class ThemeVariantMapTests
     [InlineData(ThemeChoice.Dark)]
     [InlineData(ThemeChoice.Terminal)]
     [InlineData(ThemeChoice.HighContrast)]
+    [InlineData(ThemeChoice.Blueprint)]
+    [InlineData(ThemeChoice.Brutal)]
+    [InlineData(ThemeChoice.Cockpit)]
     public void Concrete_names_the_theme_a_variant_shows(ThemeChoice choice) =>
         Assert.Equal(choice, ThemeVariantMap.Concrete(ThemeVariantMap.ToVariant(choice)));
 
@@ -72,6 +81,9 @@ public sealed class ThemeVariantMapTests
         Assert.True(ThemeVariantMap.IsDark(ThemeVariant.Dark));
         Assert.True(ThemeVariantMap.IsDark(ThemeVariantMap.Terminal));
         Assert.True(ThemeVariantMap.IsDark(ThemeVariantMap.HighContrast));
+        Assert.True(ThemeVariantMap.IsDark(ThemeVariantMap.Blueprint));
+        Assert.True(ThemeVariantMap.IsDark(ThemeVariantMap.Brutal));
+        Assert.True(ThemeVariantMap.IsDark(ThemeVariantMap.Cockpit));
         Assert.False(ThemeVariantMap.IsDark(ThemeVariant.Light));
         Assert.False(ThemeVariantMap.IsDark(ThemeVariant.Default));
         Assert.False(ThemeVariantMap.IsDark(null));

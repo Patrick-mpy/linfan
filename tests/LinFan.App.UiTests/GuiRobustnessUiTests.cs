@@ -8,6 +8,7 @@ using LinFan.App.Controllers;
 using LinFan.App.Services;
 using LinFan.App.Views;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.UiTests;
 
@@ -36,7 +37,7 @@ public sealed class GuiRobustnessUiTests : IDisposable
     {
         var settings = new SettingsController(new UiSettingsStore(Path.Combine(_dir, $"ui-{Guid.NewGuid():N}.json")));
         var ctrl = new MainController(monitor, log ?? Log(), pollInterval: TimeSpan.FromMilliseconds(10),
-            settings: settings);
+            settings: settings, autostart: new FakeAutostart());
         _controllers.Add(ctrl);
         return ctrl;
     }
@@ -86,7 +87,7 @@ public sealed class GuiRobustnessUiTests : IDisposable
         GuiErrorLog log = Log();
         var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { Sensors = null! });
         MainController ctrl = Start(monitor, log);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
 
         UiTestHelpers.PumpUntil(() => ctrl.ErrorNotice.Text.Length > 0);
@@ -157,7 +158,7 @@ public sealed class GuiRobustnessUiTests : IDisposable
     {
         var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot());
         MainController ctrl = Start(monitor);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Connected && ctrl.Fans.Count > 0);
 
@@ -200,9 +201,10 @@ public sealed class GuiRobustnessUiTests : IDisposable
             {
                 Fans = new[] { new FanConfig { FanId = "hwmon0/pwm1", Name = fanName, AssignedCurveId = "c1" } },
             },
-            _ => Task.FromResult(true), () => Task.FromResult(true),
+            (_, _) => Task.FromResult(true), _ => Task.FromResult(true),
             new SettingsController(new UiSettingsStore(Path.Combine(Path.GetTempPath(), $"linfan-src-{Guid.NewGuid():N}.json"))),
-            () => Task.FromResult(true), () => { }).BuildBackupJson();
+            _ => Task.FromResult(true), () => { },
+            _ => Task.FromResult(new ConfigAck(ConfigAckKind.Unsupported)), () => { }).BuildBackupJson();
 
     private static Task<BackupImportResult> Import(MainController ctrl, string json) =>
         ctrl.Backup.ImportAsync(ctrl.Backup.ReadImport(json) ?? throw new InvalidOperationException("not importable"));
@@ -279,5 +281,124 @@ public sealed class GuiRobustnessUiTests : IDisposable
         Assert.True(import.IsCompleted, "the import has no verdict");
         Assert.False(import.Result.Success);
         Assert.Contains("nicht bestätigt", ctrl.Backup.Status.Text);
+    }
+
+    // --- A daemon that answers imports and resets (ConfigResults) ------------------------------------------------------
+
+    /// <summary>
+    /// The case the answer exists for: an older backup that only differs in what the daemon normalizes away. The config it
+    /// reports stays the same, yet it says it took the import - imported, and nothing to rebuild.
+    /// </summary>
+    [AvaloniaFact]
+    public void Import_TheServiceConfirms_WithoutAChangeToSee_IsImported()
+    {
+        var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { ConfigResults = [] });
+        MainController ctrl = Start(monitor);
+        UiTestHelpers.PumpUntil(() => ctrl.Connected && ctrl.Editor.IsReady);
+
+        Task<BackupImportResult> import = Import(ctrl, BackupWith("Label As Name"));
+        UiTestHelpers.PumpUntil(() => monitor.ReplaceCalls.Count == 1);
+        string id = Assert.Single(monitor.ConfigRequestIds);
+        TickUnchanged(monitor, () => false, timeoutMs: 100); // ticks without the answer: still waiting
+        Assert.False(import.IsCompleted);
+
+        monitor.Current = monitor.Current with
+        {
+            ConfigResults = [new ConfigResultReading(id, ConfigChangeOutcome.Applied, 0)],
+        };
+        UiTestHelpers.PumpUntil(() => import.IsCompleted);
+
+        Assert.True(import.IsCompleted, "the import has no verdict");
+        Assert.True(import.Result.Success);
+        Assert.Equal("Backup importiert.", ctrl.Backup.Status.Text);
+        Assert.Equal("CPU Fan", Assert.Single(ctrl.Editor.Fans).Name); // the running config, as the daemon reports it
+    }
+
+    /// <summary>A config with the sample's fan under another name - a change someone else made (another GUI, the daemon).</summary>
+    private static AppConfig ForeignChange(MonitorSnapshot snapshot) => snapshot.Config with
+    {
+        Fans = snapshot.Config.Fans.Select(f => f with { Name = "Foreign" }).ToList(),
+    };
+
+    /// <summary>
+    /// Refused past its limits: said at once, not after the grace. The wait ends with it - a change someone else makes
+    /// in what would have been the grace must not rebuild the editor as if it were the import.
+    /// </summary>
+    [AvaloniaFact]
+    public void Import_TheServiceRefuses_IsReportedAtOnce_AndAForeignChangeAfterwardsRebuildsNothing()
+    {
+        var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { ConfigResults = [] });
+        MainController ctrl = Start(monitor);
+        UiTestHelpers.PumpUntil(() => ctrl.Connected && ctrl.Editor.IsReady);
+
+        Task<BackupImportResult> import = Import(ctrl, BackupWith("Too Big"));
+        UiTestHelpers.PumpUntil(() => monitor.ReplaceCalls.Count == 1);
+        monitor.Current = monitor.Current with
+        {
+            ConfigResults = [new ConfigResultReading(Assert.Single(monitor.ConfigRequestIds), ConfigChangeOutcome.OverLimits, 0)],
+        };
+        UiTestHelpers.PumpUntil(() => import.IsCompleted);
+        monitor.Current = monitor.Current with { Config = ForeignChange(monitor.Current) };
+        TickUnchanged(monitor, () => false, timeoutMs: 200);
+
+        Assert.True(import.IsCompleted, "the import has no verdict");
+        Assert.False(import.Result.Success);
+        Assert.StartsWith("Der Hintergrunddienst hat das Backup abgelehnt", ctrl.Backup.Status.Text);
+        Assert.Equal("CPU Fan", Assert.Single(ctrl.Editor.Fans).Name);
+    }
+
+    /// <summary>
+    /// The daemon applies one change per tick, an import after a calibration result or a curve toggle: a changed config
+    /// before the answer is someone else's. It must not take the rebuild meant for the import - the editor would keep
+    /// that state, and its next save would write it over the import.
+    /// </summary>
+    [AvaloniaFact]
+    public void Import_AForeignChangeBeforeTheAnswer_DoesNotTakeTheRebuild()
+    {
+        var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { ConfigResults = [] });
+        MainController ctrl = Start(monitor);
+        UiTestHelpers.PumpUntil(() => ctrl.Connected && ctrl.Editor.IsReady);
+
+        Task<BackupImportResult> import = Import(ctrl, BackupWith("Imported Fan"));
+        UiTestHelpers.PumpUntil(() => monitor.ReplaceCalls.Count == 1);
+        monitor.Current = monitor.Current with { Config = ForeignChange(monitor.Current) };
+        TickUnchanged(monitor, () => false, timeoutMs: 100);
+        Assert.Equal("CPU Fan", Assert.Single(ctrl.Editor.Fans).Name);
+
+        monitor.Current = monitor.Current with
+        {
+            Config = monitor.ReplaceCalls[0],
+            ConfigResults = [new ConfigResultReading(Assert.Single(monitor.ConfigRequestIds), ConfigChangeOutcome.Applied, 0)],
+        };
+        UiTestHelpers.PumpUntil(() => import.IsCompleted);
+
+        Assert.True(import.IsCompleted, "the import has no verdict");
+        Assert.True(import.Result.Success);
+        Assert.Equal("Imported Fan", Assert.Single(ctrl.Editor.Fans).Name);
+    }
+
+    [AvaloniaFact]
+    public void Reset_TheServiceConfirms_IsReported_AndRebuildsTheEditor()
+    {
+        var monitor = new FakeLiveMonitor(UiTestHelpers.SampleSnapshot() with { ConfigResults = [] });
+        MainController ctrl = Start(monitor);
+        UiTestHelpers.PumpUntil(() => ctrl.Connected && ctrl.Editor.IsReady);
+
+        Task<bool> reset = ctrl.Backup.ResetAsync();
+        UiTestHelpers.PumpUntil(() => monitor.ResetCalls == 1);
+        Assert.False(reset.IsCompleted);
+        Assert.Single(ctrl.Editor.Curves);
+
+        monitor.Current = monitor.Current with
+        {
+            Config = AppConfig.Empty with { OnboardingCompleted = true },
+            ConfigResults = [new ConfigResultReading(Assert.Single(monitor.ConfigRequestIds), ConfigChangeOutcome.Applied, 0)],
+        };
+        UiTestHelpers.PumpUntil(() => reset.IsCompleted);
+
+        Assert.True(reset.IsCompleted, "the reset has no verdict");
+        Assert.True(reset.Result);
+        Assert.Equal("Auf Werkszustand zurückgesetzt.", ctrl.Backup.Status.Text);
+        Assert.Empty(ctrl.Editor.Curves); // rebuilt from the factory state
     }
 }

@@ -2,11 +2,17 @@ name: Bug report
 description: Report something that does not work as expected.
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        The [troubleshooting guide](https://github.com/Patrick-mpy/linfan/blob/main/docs/TROUBLESHOOTING.md) covers the
+        most common problems and how to save a diagnosis. A sensor or fan that is missing or cannot be controlled? Please
+        use the **Hardware support** form instead.
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: What did you do, what happened, and what did you expect instead?
+      description: What did you do, what happened, and what did you expect instead? Did it start after an update or new hardware?
     validations:
       required: true
   - type: textarea
@@ -40,7 +46,7 @@ body:
     id: linfan-version
     attributes:
       label: LinFan version
-      placeholder: e.g. 0.5.0 · a1b2c3d (bottom of the settings menu)
+      placeholder: e.g. 0.6.0 · a1b2c3d (Settings › Program)
     validations:
       required: true
   - type: textarea
@@ -49,12 +55,18 @@ body:
       label: Hardware
       description: Mainboard or laptop model, and the sensor chip if you know it (e.g. NCT6797D, ThinkPad EC).
   - type: textarea
+    id: diagnosis
+    attributes:
+      label: Diagnosis
+      description: |
+        Drag the ZIP from Settings › Diagnostics › **Save diagnosis …** in here. User and computer names are replaced,
+        but please look inside first - issues are public.
+  - type: textarea
     id: logs
     attributes:
       label: Logs
       description: |
-        Daemon - Linux: `journalctl -u linfan-daemon` · Windows: `%ProgramData%\linfan\logs\linfan.log` ·
-        macOS: the terminal output of the manually started daemon.
-        App, if it reported an error - Linux/macOS: `~/.config/linfan/logs/gui.log` ·
-        Windows: `%AppData%\linfan\logs\gui.log`.
+        Only if the app cannot reach the service (then the ZIP has no service log) - paste the service's log:
+        Linux `sudo journalctl -u linfan-daemon -b --no-pager` · Windows `%ProgramData%\linfan\logs\linfan.log` ·
+        macOS the terminal output of the daemon. These are not cleaned of names - check them first.
       render: text

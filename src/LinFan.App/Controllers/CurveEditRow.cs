@@ -146,6 +146,9 @@ public partial class CurveEditRow : ObservableObject
     /// </summary>
     [ObservableProperty] private bool _hasDecreasingPercent;
 
+    // The sources' order as loaded: a sensor detected later must not reorder them, or the editor would count it as an edit.
+    private readonly List<string> _loadedSourceOrder;
+
     /// <summary>Aktuell als Quelle ausgewählte Sensoren.</summary>
     public IReadOnlyList<SensorOption> Sources =>
         SensorChecks.Where(c => c.Selected).Select(c => c.Sensor).ToList();
@@ -161,11 +164,13 @@ public partial class CurveEditRow : ObservableObject
     public bool HasMultipleSources => Sources.Count >= 2;
 
     /// <summary>
-    /// True, wenn die Kurve „aktiv" ist: mindestens ein Quell-Sensor UND mindestens ein zugeordneter Lüfter.
-    /// Treibt das grün/grau-Badge im Seitenmenü. Quelländerung notifiziert über <see cref="OnSourceSelectionChanged"/>;
-    /// Zuordnungswechsel notifiziert der Controller über <see cref="NotifyActiveChanged"/>.
+    /// True, wenn die Kurve „aktiv" ist: mindestens ein Quell-Sensor UND mindestens ein zugeordneter Lüfter, den LinFan
+    /// steuert (einen nicht gesteuerten überspringt sie). Treibt das grün/grau-Badge im Seitenmenü. Quelländerung
+    /// notifiziert über <see cref="OnSourceSelectionChanged"/>; Zuordnungs- und Steuerungswechsel notifiziert der
+    /// Controller über <see cref="NotifyActiveChanged"/>.
     /// </summary>
-    public bool IsActive => ProfileIsActive && Sources.Count > 0 && Fans.Any(f => ReferenceEquals(f.Selected, this));
+    public bool IsActive => ProfileIsActive && Sources.Count > 0
+                            && Fans.Any(f => ReferenceEquals(f.Selected, this) && !f.IsUnmanaged);
 
     /// <summary>
     /// Whether the profile this curve belongs to is the one the daemon regulates with. Curves of a profile
@@ -191,7 +196,9 @@ public partial class CurveEditRow : ObservableObject
             ? Localizer.Instance["CurveEditRow.InactiveProfile"]
             : Sources.Count == 0
                 ? Localizer.Instance["CurveEditRow.InactiveNoSource"]
-                : Localizer.Instance["CurveEditRow.InactiveNoFan"];
+                : Fans.Any(f => ReferenceEquals(f.Selected, this))
+                    ? Localizer.Instance["CurveEditRow.InactiveUnmanaged"]
+                    : Localizer.Instance["CurveEditRow.InactiveNoFan"];
 
     /// <summary>The texts built in code follow a language switch (called by the controller).</summary>
     internal void NotifyLanguageChanged()
@@ -201,6 +208,8 @@ public partial class CurveEditRow : ObservableObject
         OnPropertyChanged(nameof(ActivityHint));
         OnPropertyChanged(nameof(LowerLimitLabel));
         OnPropertyChanged(nameof(UpperLimitLabel));
+        foreach (SensorCheck check in UndetectedChecks)
+            check.Sensor.Name = UndetectedName(check.Sensor.Id);
         OnPropertyChanged(nameof(SourceSummary));
         OnPropertyChanged(nameof(Label));
         foreach (PointRow point in Points)
@@ -222,8 +231,10 @@ public partial class CurveEditRow : ObservableObject
 
     // --- Power limits of the assigned fans (the chart's grey bands) ------------------------------
 
-    // Only controllable fans: the daemon applies Min/Max when it writes PWM, a read-only fan never gets either.
-    private IEnumerable<FanAssignRow> LimitingFans => Fans.Where(f => f.CanControl && ReferenceEquals(f.Selected, this));
+    // Only fans the curve drives: the daemon applies Min/Max when it writes PWM - a read-only fan never gets either, and
+    // a fan on hardware auto is skipped.
+    private IEnumerable<FanAssignRow> LimitingFans =>
+        Fans.Where(f => f.IsControlled && ReferenceEquals(f.Selected, this));
 
     // The narrowest limit wins - the one the curve runs into first. Ties keep the first fan.
     private FanAssignRow? LowestFloorFan => LimitingFans.Where(f => f.MinPercent > 0).MaxBy(f => f.MinPercent);
@@ -312,7 +323,8 @@ public partial class CurveEditRow : ObservableObject
         Sensors = sensors;
         Fans = fans ?? new ObservableCollection<FanAssignRow>();
 
-        BuildSensorChecks(new HashSet<string>(sourceIds));
+        _loadedSourceOrder = sourceIds.ToList();
+        BuildSensorChecks(new HashSet<string>(_loadedSourceOrder));
 
         Points.CollectionChanged += OnPointsChanged;
     }
@@ -329,13 +341,24 @@ public partial class CurveEditRow : ObservableObject
     /// Hidden sensors are not offered - unless they are a source of THIS curve: hidden is display-only
     /// (regulation keeps running), so an active source stays visible and removable instead of being
     /// silently dropped on save. Iterates the full list to preserve discovery order.
+    /// A source no sensor is listed for (not detected right now) gets a check of its own, marked as such: a save must not
+    /// drop it - the curve follows it again once the daemon detects the sensor - and the user can still untick it.
+    /// Unticked, it is gone with the next rebuild.
     /// </summary>
     private void BuildSensorChecks(HashSet<string> selected)
     {
         SensorChecks.Clear();
         foreach (SensorOption opt in Sensors.Where(o => o.Visible || selected.Contains(o.Id)))
             SensorChecks.Add(new SensorCheck(opt, selected.Contains(opt.Id)) { SelectionChanged = OnSourceSelectionChanged });
+        var known = Sensors.Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (string id in _loadedSourceOrder.Distinct().Where(id => selected.Contains(id) && !known.Contains(id)))
+            SensorChecks.Add(new SensorCheck(new SensorOption(id, UndetectedName(id)), true) { SelectionChanged = OnSourceSelectionChanged });
     }
+
+    private static string UndetectedName(string id) => Localizer.Instance.Format("CurveEditRow.UndetectedSource", id);
+
+    /// <summary>The checks of sources no listed sensor stands for.</summary>
+    private IEnumerable<SensorCheck> UndetectedChecks => SensorChecks.Where(c => !Sensors.Contains(c.Sensor));
 
     private void OnSourceSelectionChanged()
     {
@@ -522,7 +545,9 @@ public partial class CurveEditRow : ObservableObject
         Id = Id,
         Name = Name,
         Enabled = Enabled,
-        SourceSensorIds = Sources.Select(s => s.Id).ToList(),
+        SourceSensorIds = Sources.Select(s => s.Id)
+            .OrderBy(id => _loadedSourceOrder.IndexOf(id) is >= 0 and int i ? i : int.MaxValue) // stable: new ones keep their order
+            .ToList(),
         Aggregation = Aggregation,
         HysteresisC = (double)Hysteresis,
         SmoothingSeconds = (double)SmoothingSeconds,

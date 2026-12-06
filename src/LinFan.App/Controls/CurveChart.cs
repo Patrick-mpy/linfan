@@ -32,7 +32,7 @@ namespace LinFan.App.Controls;
 /// behaviour (handles must not cross under the pointer); the domain rules (point count, duplicate temperatures)
 /// stay in the controller, which the chart consults only through <c>CanExecute</c>.
 /// </remarks>
-public sealed class CurveChart : Control
+public sealed class CurveChart : ThemedControl
 {
     // Achsenbereich.
     private const double MaxTemp = 100.0;
@@ -40,6 +40,7 @@ public sealed class CurveChart : Control
     private const double HandleRadius = 6.0, HitRadius = 11.0;
     private const double FocusRingRadius = HandleRadius + 4;
     private const double AxisFontSize = 10.5, LabelFontSize = 10.0, LabelGap = 3.0, LabelInset = 4.0;
+    private const double TagClearanceX = 24, TagClearanceY = 16; // tick label to crosshair, below which the tag covers it
     private const double LimitBandOpacity = 0.16, HysteresisBandOpacity = 0.15;
 
     // Theme-abhängige Pinsel: aus den Farb-Tokens (SemanticColors.axaml) aufgelöst, sobald der Chart im
@@ -51,6 +52,7 @@ public sealed class CurveChart : Control
     private IBrush _clampBrush = new SolidColorBrush(Color.Parse("#356C82"));
     private IBrush _handleFill = new SolidColorBrush(Color.Parse("#FAFAFA"));
     private IBrush _liveBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
+    private IBrush _tagFill = new SolidColorBrush(Color.Parse("#16161A")); // backdrop of the crosshair value tags
 
     // Translucent band fills: the axis colour marks the fans' power limits, the live colour the hysteresis.
     private IBrush _limitFill = new SolidColorBrush(Color.Parse("#71717A"), LimitBandOpacity);
@@ -66,6 +68,8 @@ public sealed class CurveChart : Control
     private Pen _livePen = null!;
     private Pen _limitPen = null!;
     private Pen _focusPen = null!;
+    private Pen _crossPen = null!;
+    private Pen _tagPen = null!;
 
     public static readonly StyledProperty<IEnumerable?> PointsProperty =
         AvaloniaProperty.Register<CurveChart, IEnumerable?>(nameof(Points));
@@ -205,6 +209,12 @@ public sealed class CurveChart : Control
     private PointRow? _selected; // target of the keyboard; only drawn as selected while the chart has focus
     private bool _focusedByPointer; // the current focus came from a press, see OnGotFocus
 
+    // Crosshair under the pointer (editable chart only): the last hovered (whole DIP) position inside the plot, or null. The value
+    // tags are built once per changed whole-number value, not per frame.
+    private Point? _hover;
+    private (int Temp, int Pct) _tagValues = (-1, -1);
+    private FormattedText? _tempTag, _pctTag;
+
     static CurveChart()
     {
         AffectsRender<CurveChart>(LiveTemperatureProperty);
@@ -229,47 +239,35 @@ public sealed class CurveChart : Control
         BuildPens(); // Stifte aus den Fallback-Pinseln, damit ein Render vor dem Attach nicht auf null trifft
     }
 
-    // --- Theme-abhängige Pinsel auflösen ---------------------------------------
-
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        ResolveBrushes(); // App-Resourcen sind erst ab hier erreichbar, nicht im ctor
-        ActualThemeVariantChanged += OnThemeChanged;
-        ResourcesChanged += OnResourcesChanged;
         _attached = true;
         Resubscribe(Points); // Abos beim (Wieder-)Anhängen auf die aktuelle Sammlung setzen
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        ActualThemeVariantChanged -= OnThemeChanged;
-        ResourcesChanged -= OnResourcesChanged;
         Resubscribe(null); // Collection-/Punkt-Abos lösen: eine überlebende Sammlung darf den Chart nicht halten
         _attached = false;
         ClearInteraction(); // removals while detached go unnoticed, so do not carry a stale point over
         base.OnDetachedFromVisualTree(e);
     }
 
-    // A chosen accent colour arrives as a resource change, not as a change of the theme variant.
-    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnThemeChanged(sender, EventArgs.Empty);
+    // --- Theme-abhängige Pinsel auflösen ---------------------------------------
 
-    private void OnThemeChanged(object? sender, EventArgs e)
+    protected override void ResolveBrushes()
     {
-        ResolveBrushes();
-        InvalidateVisual();
-    }
-
-    private void ResolveBrushes()
-    {
-        _gridBrush = ResolveBrush("GridColor", _gridBrush);
-        _axisTextBrush = ResolveBrush("AxisColor", _axisTextBrush);
-        _curveBrush = ResolveBrush("AccentColor", _curveBrush);
-        _clampBrush = ResolveBrush("ClampColor", _clampBrush);
-        _handleFill = ResolveBrush("HandleColor", _handleFill);
-        _liveBrush = ResolveBrush("LiveColor", _liveBrush);
-        _limitFill = ResolveBrush("AxisColor", _limitFill, LimitBandOpacity);
-        _hysteresisFill = ResolveBrush("LiveColor", _hysteresisFill, HysteresisBandOpacity);
+        _gridBrush = ColorBrush("GridColor", _gridBrush);
+        _axisTextBrush = ColorBrush("AxisColor", _axisTextBrush);
+        _curveBrush = ColorBrush("AccentColor", _curveBrush);
+        _clampBrush = ColorBrush("ClampColor", _clampBrush);
+        _handleFill = ColorBrush("HandleColor", _handleFill);
+        _liveBrush = ColorBrush("LiveColor", _liveBrush);
+        if (this.TryFindResource("BgCard", ActualThemeVariant, out object? card) && card is IBrush cardBrush)
+            _tagFill = cardBrush;
+        _limitFill = ColorBrush("AxisColor", _limitFill, LimitBandOpacity);
+        _hysteresisFill = ColorBrush("LiveColor", _hysteresisFill, HysteresisBandOpacity);
         BuildPens(); // Stifte an die (neu) aufgelösten Pinsel koppeln - sonst zeigten sie noch auf die alten
     }
 
@@ -283,12 +281,10 @@ public sealed class CurveChart : Control
         _livePen = new Pen(_liveBrush, 1.5, new DashStyle(new double[] { 2, 2 }, 0));
         _limitPen = new Pen(_axisTextBrush, 1, new DashStyle(new double[] { 3, 3 }, 0));
         _focusPen = new Pen(_curveBrush, 1.5);
+        _crossPen = new Pen(_axisTextBrush, 1, new DashStyle(new double[] { 1, 3 }, 0));
+        _tagPen = new Pen(_axisTextBrush, 1);
+        _tagValues = (-1, -1); // the cached tags carry the old brushes
     }
-
-    private IBrush ResolveBrush(string colorKey, IBrush fallback, double opacity = 1.0) =>
-        this.TryFindResource(colorKey, ActualThemeVariant, out object? value) && value is Color c
-            ? new SolidColorBrush(c, opacity)
-            : fallback;
 
     // --- Datenbindung an die veränderliche Punkt-Sammlung ----------------------
     //
@@ -371,6 +367,7 @@ public sealed class CurveChart : Control
     {
         _drag = null;
         _selected = null;
+        _hover = null;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -403,9 +400,10 @@ public sealed class CurveChart : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        Point p = e.GetPosition(this);
+        SetHover(p);
         if (_drag is null) return;
 
-        Point p = e.GetPosition(this);
         // Pointer positions stay on the axis; only the keyboard may keep a point that lies beyond it.
         MovePoint(_drag, Math.Clamp(Math.Round(TempForX(p.X)), 0, MaxTemp), Math.Round(PctForY(p.Y)));
         e.Handled = true; // InvalidateVisual läuft über das PropertyChanged des Punkts
@@ -419,8 +417,27 @@ public sealed class CurveChart : Control
             _drag = null;
             e.Pointer.Capture(null);
             e.Handled = true;
+            SetHover(e.GetPosition(this));
             InvalidateVisual();
         }
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        SetHover(null);
+    }
+
+    /// <summary>Moves the crosshair to <paramref name="pos"/> (hidden outside the plot or when read-only); redraws only on a new position.</summary>
+    private void SetHover(Point? pos)
+    {
+        Point? next = null;
+        if (pos is { } p && !IsReadOnly && PlotRect.Contains(p))
+            next = new Point(Math.Round(p.X), Math.Round(p.Y));
+        if (next == _hover)
+            return;
+        _hover = next;
+        InvalidateVisual();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -597,7 +614,8 @@ public sealed class CurveChart : Control
         if (!IsReadOnly)
             ctx.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
 
-        DrawGrid(ctx);
+        bool crosshair = TryGetCrosshair(out Point at, out double temp, out double pct);
+        DrawGrid(ctx, crosshair ? at : null);
 
         var pts = SortedPoints();
         if (pts.Count == 0)
@@ -616,22 +634,29 @@ public sealed class CurveChart : Control
             DrawCurve(ctx, pts, evaluate);
             DrawLiveMarker(ctx, pts, evaluate);
         }
+        if (crosshair)
+            DrawCrosshairLines(ctx, at); // under the handles and labels
         DrawHandles(ctx);
+        if (crosshair)
+            DrawCrosshairTags(ctx, at, temp, pct);
     }
 
-    private void DrawGrid(DrawingContext ctx)
+    private void DrawGrid(DrawingContext ctx, Point? crosshair)
     {
+        // A tick label next to a crosshair tag would peek out from under it, so it is left out while the tag is near.
         for (int t = 0; t <= MaxTemp; t += 20)
         {
             double x = XForTemp(t);
             ctx.DrawLine(_gridPen, new Point(x, PadTop), new Point(x, Bounds.Height - PadBottom));
-            ctx.DrawText(Text($"{t}°", _axisTextBrush), new Point(x - 8, Bounds.Height - PadBottom + 4));
+            if (crosshair is not { } c || Math.Abs(x - c.X) >= TagClearanceX)
+                ctx.DrawText(Text($"{t}°", _axisTextBrush), new Point(x - 8, Bounds.Height - PadBottom + 4));
         }
         for (int p = 0; p <= 100; p += 20)
         {
             double y = YForPct(p);
             ctx.DrawLine(_gridPen, new Point(PadLeft, y), new Point(Bounds.Width - PadRight, y));
-            ctx.DrawText(Text($"{p}", _axisTextBrush), new Point(4, y - 7));
+            if (crosshair is not { } c || Math.Abs(y - c.Y) >= TagClearanceY)
+                ctx.DrawText(Text($"{p}", _axisTextBrush), new Point(4, y - 7));
         }
     }
 
@@ -725,6 +750,66 @@ public sealed class CurveChart : Control
                 ctx.DrawEllipse(null, _focusPen, c, FocusRingRadius, FocusRingRadius);
             ctx.DrawEllipse(active ? _curveBrush : _handleFill, _handlePen, c, HandleRadius, HandleRadius);
         }
+    }
+
+    /// <summary>
+    /// The crosshair position and its values: the hovered pixel, or - while a handle is dragged - the handle itself,
+    /// so the tags show the value it really has (it may be held back by its neighbours), not where the pointer is.
+    /// </summary>
+    private bool TryGetCrosshair(out Point at, out double temp, out double pct)
+    {
+        at = default;
+        temp = pct = 0;
+        if (IsReadOnly)
+            return false;
+        if (_drag is not null)
+        {
+            at = HandleCenter(_drag);
+            temp = (double)_drag.Temperature;
+            pct = (double)_drag.Percent;
+        }
+        else if (_hover is { } h)
+        {
+            at = h;
+            temp = TempForX(h.X);
+            pct = PctForY(h.Y);
+        }
+        else
+            return false;
+
+        // A handle beyond the axis (the config allows up to 120 °C) has no place on it.
+        Rect plot = PlotRect;
+        return at.X >= plot.Left && at.X <= plot.Right && at.Y >= plot.Top && at.Y <= plot.Bottom;
+    }
+
+    private void DrawCrosshairLines(DrawingContext ctx, Point at)
+    {
+        Rect plot = PlotRect;
+        ctx.DrawLine(_crossPen, new Point(at.X, plot.Top), new Point(at.X, plot.Bottom));
+        ctx.DrawLine(_crossPen, new Point(plot.Left, at.Y), new Point(plot.Right, at.Y));
+    }
+
+    private void DrawCrosshairTags(DrawingContext ctx, Point at, double temp, double pct)
+    {
+        var values = (Temp: (int)Math.Round(temp), Pct: (int)Math.Round(pct));
+        if (values != _tagValues || _tempTag is null || _pctTag is null)
+        {
+            _tagValues = values;
+            _tempTag = Text(string.Create(CultureInfo.InvariantCulture, $"{values.Temp}°"), _handleFill);
+            _pctTag = Text(string.Create(CultureInfo.InvariantCulture, $"{values.Pct}%"), _handleFill);
+        }
+
+        // The tags sit in the axis margins and stay inside the control.
+        Rect plot = PlotRect;
+        const double padX = 3, padY = 1, gap = 2;
+        double w = _tempTag.Width + 2 * padX, hgt = _tempTag.Height + 2 * padY;
+        var xTag = new Rect(Math.Clamp(at.X - w / 2, 0, Math.Max(0, Bounds.Width - w)), plot.Bottom + gap, w, hgt);
+        w = _pctTag.Width + 2 * padX;
+        var yTag = new Rect(Math.Max(0, plot.Left - gap - w), Math.Clamp(at.Y - hgt / 2, 0, Math.Max(0, Bounds.Height - hgt)), w, hgt);
+        ctx.DrawRectangle(_tagFill, _tagPen, xTag, 3, 3);
+        ctx.DrawText(_tempTag, new Point(xTag.X + padX, xTag.Y + padY));
+        ctx.DrawRectangle(_tagFill, _tagPen, yTag, 3, 3);
+        ctx.DrawText(_pctTag, new Point(yTag.X + padX, yTag.Y + padY));
     }
 
     private void DrawLiveMarker(DrawingContext ctx, List<(double T, double P)> pts, Func<Curve, double, double> evaluate)

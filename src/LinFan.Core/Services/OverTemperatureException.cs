@@ -2,14 +2,14 @@
 
 namespace LinFan.Core.Services;
 
-/// <summary>Wird ausgelöst, wenn ein PWM-Vorgang (z. B. Kalibrierung) wegen Übertemperatur abbricht.</summary>
+/// <summary>Thrown when a PWM operation (a calibration, say) aborts because of over-temperature.</summary>
 public sealed class OverTemperatureException : Exception
 {
     public double TemperatureC { get; }
     public double LimitC { get; }
 
     public OverTemperatureException(double temperatureC, double limitC)
-        : base($"Übertemperatur {temperatureC:0.0} °C ≥ {limitC:0.0} °C - Fail-Safe ausgelöst.")
+        : base($"Over-temperature {temperatureC:0.0} °C ≥ {limitC:0.0} °C - fail-safe triggered.")
     {
         TemperatureC = temperatureC;
         LimitC = limitC;

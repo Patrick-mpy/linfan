@@ -116,6 +116,18 @@ public class FanLocationDialogSmokeTests
         Assert.False(Named<Button>(dialog, "NudgeButton").IsEffectivelyVisible);
     }
 
+    /// <summary>Opening the dialog on an exhaust position leaves it as it is: the direction switch writes no „intake" back.</summary>
+    [AvaloniaFact]
+    public void Opening_KeepsAnExhaustPosition()
+    {
+        var dialog = Show(Manual(new(), new()), FanLocation.CaseRearExhaust);
+        var pick = (LocationPickController)dialog.DataContext!;
+
+        Assert.Equal(FanLocation.CaseRearExhaust, pick.Selected);
+        Assert.False(pick.Changed);
+        Assert.Equal(1, Named<ListBox>(dialog, "DirectionSwitch").SelectedIndex);
+    }
+
     [AvaloniaFact]
     public void DirectionSwitch_OnlyForCaseEdges()
     {

@@ -199,11 +199,12 @@ public partial class CurveEditorController
     {
         SelectedCurveFans.Clear();
         if (SelectedCurve is { } curve)
-            // Only fans the curve can drive (a read-only fan ignores every curve) and only visible ones - unless they
-            // already follow this curve: such an assignment stays visible and removable (hidden is display only, the
-            // regulation keeps running). A fan unticked here stays in the list until the next rebuild - the untick
-            // comes from this list's own check box, and rebuilding now would tear the item away mid binding write.
-            foreach (FanAssignRow fan in Fans.Where(f => (f.Visible && f.CanControl) || ReferenceEquals(f.Selected, curve)))
+            // Only fans the curve can drive: controllable (a read-only fan ignores every curve) and controlled by LinFan -
+            // unless they already follow this curve: such an assignment stays saved, visible and removable (the curve
+            // skips a fan on hardware auto, see SelectedCurveUnmanagedText). A fan unticked here stays in the list until
+            // the next rebuild - the untick comes from this list's own check box, and rebuilding now would tear the item
+            // away mid binding write.
+            foreach (FanAssignRow fan in Fans.Where(f => f.IsControlled || ReferenceEquals(f.Selected, curve)))
                 SelectedCurveFans.Add(new FanCurveCheck(fan, curve));
         RebuildSelectedCurveFanGroups();
     }
@@ -217,10 +218,14 @@ public partial class CurveEditorController
             .ThenBy(c => c.Fan.Name, StringComparer.OrdinalIgnoreCase);
         foreach (IGrouping<string, FanCurveCheck> grp in ordered.GroupBy(c => c.Fan.GroupKey, StringComparer.OrdinalIgnoreCase))
             SelectedCurveFanGroups.Add(new FanCheckGroup(grp.Key, grp.ToList(), RecordStep));
-        OnPropertyChanged(nameof(SelectedCurveFanCount));
+        NotifySelectedCurveFanTexts();
     }
 
-    /// <summary>„2 Lüfter gewählt" - how many of the listed fans follow the selected curve (subtitle of the fan blocks).</summary>
+    /// <summary>
+    /// „2 Lüfter gewählt" - how many of the listed fans are ticked for the selected curve (subtitle of the fan blocks), as
+    /// the block headers count them. A ticked fan on hardware auto counts too; <see cref="SelectedCurveUnmanagedText"/>
+    /// says that the curve skips it.
+    /// </summary>
     public string SelectedCurveFanCount
     {
         get
@@ -232,30 +237,76 @@ public partial class CurveEditorController
         }
     }
 
+    /// <summary>
+    /// „„X" läuft gerade auf Hardware-Auto. Die Kurve überspringt ihn." - the fans still assigned to the selected curve that
+    /// LinFan does not control; empty while there are none.
+    /// </summary>
+    public string SelectedCurveUnmanagedText
+    {
+        get
+        {
+            if (SelectedCurve is not { } curve)
+                return "";
+            List<string> names = Fans.Where(f => f.IsUnmanaged && ReferenceEquals(f.Selected, curve))
+                .Select(f => Localizer.Instance.Format("CurveEditorCtrl.QuotedFan", f.DisplayName))
+                .ToList();
+            return names.Count switch
+            {
+                0 => "",
+                1 => Localizer.Instance.Format("CurveEditorCtrl.UnmanagedFan", names[0]),
+                _ => Localizer.Instance.Format("CurveEditorCtrl.UnmanagedFans", string.Join(", ", names)),
+            };
+        }
+    }
+
+    public bool HasSelectedCurveUnmanaged => SelectedCurveUnmanagedText.Length > 0;
+
+    private void NotifySelectedCurveFanTexts()
+    {
+        OnPropertyChanged(nameof(SelectedCurveFanCount));
+        OnPropertyChanged(nameof(SelectedCurveUnmanagedText));
+        OnPropertyChanged(nameof(HasSelectedCurveUnmanaged));
+    }
+
     /// <summary>An assignment changed somewhere: headers, checks and move hints of the fan blocks follow it.</summary>
     private void RefreshSelectedCurveFanStates()
     {
         foreach (FanCheckGroup group in SelectedCurveFanGroups)
             group.Refresh();
-        OnPropertyChanged(nameof(SelectedCurveFanCount));
+        NotifySelectedCurveFanTexts();
     }
 
     /// <summary>
     /// A fan row changed: a config field marks the editor dirty; the assignment re-reads the curves' active badges and
-    /// limits, the position re-sorts the settings sections and the curve's fan blocks, the visibility the filtered lists.
-    /// The selection is view state and only updates the bulk bar.
+    /// limits, the position re-sorts the settings sections and the curve's fan blocks, control (<see cref="FanAssignRow.Visible"/>)
+    /// moves the row to or from „Nicht gesteuert" and changes what the curves drive. The selection is view state and only
+    /// updates the bulk bar.
     /// </summary>
     private void OnFanRowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // Unabhängige Dirty-Prüfung (NICHT an die Seiteneffekt-Kette hängen): alle in FanConfig persistierten
-        // Felder. Live-/View-Properties (LiveRpm, Kalibrier-/Identify-Status, ShowAdvanced, MinPercent/MaxPercent
-        // = Spiegel von MinPwm/MaxPwm) bewusst ausgenommen, sonst kehrt die Pro-Tick-Serialisierung zurück.
+        // A dirty check of its own (not part of the side-effect chain below): every field FanConfig persists. Live and view
+        // properties (LiveRpm, calibration/identify state, ShowAdvanced, MinPercent/MaxPercent mirroring MinPwm/MaxPwm) are
+        // left out on purpose - otherwise the per-tick serialization would come back.
         if (e.PropertyName is nameof(FanAssignRow.Name) or nameof(FanAssignRow.Selected)
             or nameof(FanAssignRow.Location) or nameof(FanAssignRow.Visible)
-            or nameof(FanAssignRow.MinPwm) or nameof(FanAssignRow.MaxPwm))
+            or nameof(FanAssignRow.MinPwm) or nameof(FanAssignRow.MaxPwm) or nameof(FanAssignRow.IsPump)
+            or nameof(FanAssignRow.StopAtZero))
             MarkDirty();
         if (e.PropertyName == nameof(FanAssignRow.Name))
             RefreshDefaultFanNames(); // a name typed in one row can take the number another row's placeholder showed
+        if (e.PropertyName == nameof(FanAssignRow.PumpMarkingUnsaved))
+            RefreshDeviceActionsBlocked();
+        if (e.PropertyName is nameof(FanAssignRow.StopAtZero) or nameof(FanAssignRow.StopEligible))
+            RefreshSilentStopSections();
+        if (e.PropertyName == nameof(FanAssignRow.IsControlled) && sender is FanAssignRow changed)
+            DropFromCalibrationRun(changed);
+        if (e.PropertyName == nameof(FanAssignRow.SpeedSeen) && sender is FanAssignRow turned)
+        {
+            // It turned: its menus no longer offer „Nicht angeschlossen".
+            RefreshPositionMenu(turned);
+            if (turned.IsSelected)
+                RefreshBulkPositionMenu();
+        }
 
         // The selection of the settings list is view state, never an edit.
         if (e.PropertyName == nameof(FanAssignRow.IsSelected))
@@ -273,12 +324,21 @@ public partial class CurveEditorController
         {
             foreach (CurveEditRow curve in Curves)
                 curve.NotifyLimitsChanged(); // the chart's limit bands and their captions
+            NotifySelectedCurveFanTexts(); // the hint names the fans
         }
         else if (e.PropertyName == nameof(FanAssignRow.Visible))
         {
-            RebuildFilteredFans(); // with hidden ones not shown, the toggled row has to go (or come back) right away
-            NotifyHiddenFans();
-            RebuildSelectedCurveFans(); // der Auge-Toggle (Geräte-Tab) wirkt sofort auf die Kurven-Zuordnungsliste
+            RebuildFanSections(); // the row moves to or from „Nicht gesteuert"
+            // A switch turned off by hand: the block opens to show where the fan went. Undo, discard and bulk steps run
+            // without history and open it themselves where they mean to.
+            if (_nonEditDepth == 0 && sender is FanAssignRow { Visible: false })
+                OpenUnmanagedSection();
+            RebuildSelectedCurveFans(); // the curve's fan list follows right away
+            RefreshCurveActivity(); // a curve whose fans on hardware auto drives nothing
+        }
+        else if (e.PropertyName == nameof(FanAssignRow.IsPump))
+        {
+            RefreshFanSelection(); // the bulk switch leaves pumps out
         }
 
         // Position ändert die Bündelung der Kurven-Zuordnung → Gruppen-Header nachziehen.
@@ -296,10 +356,13 @@ public partial class CurveEditorController
             foreach (FanAssignRow row in Fans)
                 row.RefreshTach();
 
-        // Settings › Airflow: an assignment changes the proposal, a position the schema and the balance, the
-        // visibility both (hidden fans stay out), a name the labels, a stored calibration the balance's basis.
+        // Settings › Airflow: an assignment changes the proposal, a position the schema and the balance, control both
+        // (a fan on hardware auto keeps blowing but gets no proposal), a name the labels, a stored calibration the
+        // balance's basis; a fan turning on an output marked as not connected raises a notice.
         if (e.PropertyName is nameof(FanAssignRow.Selected) or nameof(FanAssignRow.Location)
-            or nameof(FanAssignRow.Visible) or nameof(FanAssignRow.DisplayName) or nameof(FanAssignRow.MaxRpm))
+            or nameof(FanAssignRow.Visible) or nameof(FanAssignRow.DisplayName) or nameof(FanAssignRow.MaxRpm)
+            or nameof(FanAssignRow.StopAtZero) or nameof(FanAssignRow.StopEligible) // the proposal's silent stop
+            || e.PropertyName == nameof(FanAssignRow.HasTurned) && sender is FanAssignRow { TurnsOnEmptyMark: true })
             RefreshAirflow();
     }
 

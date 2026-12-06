@@ -17,7 +17,12 @@ namespace LinFan.App.Services;
 /// not report it.</param>
 /// <param name="CalibrationMismatch">How the fan's speed disagrees with its stored calibration; <c>null</c> = it fits,
 /// cannot be judged (yet), or a daemon or finding this GUI does not know.</param>
+/// <param name="PairedTachometer">The backend's pairing, also when another fan is coupled to it and it does not count
+/// (then <paramref name="Tachometer"/> is <c>null</c>); <c>null</c> = none, or a daemon that does not report it.</param>
+/// <param name="SilentStop">What the silent stop does to the fan beyond its control state; <c>null</c> = nothing, or a
+/// daemon or phase this GUI does not know.</param>
 public sealed record FanReading(
     string Id, string Name, double? Rpm, byte Pwm, bool CanControl, bool ManualOverride = false,
     FanControlState? ControlState = null, string? ControlCurveId = null, FanReadOnlyReason? ReadOnlyReason = null,
-    string? Tachometer = null, CalibrationMismatch? CalibrationMismatch = null);
+    string? Tachometer = null, CalibrationMismatch? CalibrationMismatch = null, string? PairedTachometer = null,
+    SilentStopPhase? SilentStop = null);

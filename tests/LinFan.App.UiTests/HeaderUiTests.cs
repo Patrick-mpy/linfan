@@ -77,7 +77,7 @@ public class HeaderUiTests
         var monitor = new FakeLiveMonitor(snapshot ?? Snapshot());
         var ctrl = UiTestHelpers.NewController(monitor, pollInterval: poll);
         // Tall enough that the floating unsaved-changes bar covers nothing a test clicks.
-        var window = new MainWindow { DataContext = ctrl, Width = width, Height = 800 };
+        var window = new MainWindow(ctrl) { Width = width, Height = 800 };
         window.Show();
         UiTestHelpers.PumpUntil(() => ctrl.Editor.IsReady && ctrl.HasLiveData);
         return (ctrl, window, monitor);
@@ -239,7 +239,7 @@ public class HeaderUiTests
     {
         var monitor = new FakeLiveMonitor(MonitorSnapshot.Unavailable("Verbinde …", ConnectionProblem.Connecting));
         var ctrl = UiTestHelpers.NewController(monitor);
-        var window = new MainWindow { DataContext = ctrl };
+        var window = new MainWindow(ctrl);
         window.Show();
         Dispatcher.UIThread.RunJobs();
 

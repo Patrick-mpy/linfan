@@ -39,16 +39,26 @@ public sealed class PositionMenuTests
     }
 
     [Fact]
+    public void TheMotherboard_ClosesTheCoolers()
+    {
+        List<MenuChoice> menu = PositionMenu.Build(FanLocation.Motherboard, _ => { }, CaseType.Tower);
+
+        Assert.Equal(new[] { "Kühler", "CPU-Kühler", "GPU-Kühler", "Radiator (AIO/Custom)", "Mainboard (Onboard-Lüfter)" },
+            menu.Take(5).Select(m => m.Header));
+        Assert.True(menu.Single(m => m.Header == "Mainboard (Onboard-Lüfter)").IsCurrent);
+    }
+
+    [Fact]
     public void ALaptop_NamesItsBlowersAndVents_UsualDirectionFirst()
     {
         List<MenuChoice> menu = PositionMenu.Build(FanLocation.CaseTopIntake, _ => { }, CaseType.Laptop);
 
         Assert.Equal(new[]
         {
-            "Lüfter", "CPU-Lüfter", "GPU-Lüfter",
+            "Lüfter", "CPU-Lüfter", "GPU-Lüfter", "CPU & GPU", // „Sonstige" is the assistant's „Beides" in a laptop
             "Laptop · Öffnungen", "Unterseite · Einlass", "Tastatur · Einlass", "Hinten · Auslass", "Seite · Auslass",
             "Laptop · umgekehrt", "Unterseite · Auslass", "Tastatur · Auslass", "Hinten · Einlass", "Seite · Einlass",
-            "Sonstiges", "Sonstige", "Ohne Position",
+            "Sonstiges", "Nicht angeschlossen", "Ohne Position",
         }, menu.Select(m => m.Header));
         MenuChoice keyboard = menu.Single(m => m.Header == "Tastatur · Einlass");
         Assert.True(keyboard.IsCurrent);

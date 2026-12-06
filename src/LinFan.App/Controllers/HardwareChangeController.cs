@@ -35,7 +35,6 @@ public sealed partial class HardwareChangeController : ObservableObject
     private readonly Action? _onClosed;
     private readonly HashSet<string> _kept = new(StringComparer.Ordinal);       // missing devices the user chose to keep
     private readonly HashSet<string> _resyncKeys = new(StringComparer.Ordinal); // sent changes the editor rebuilds for
-    private MonitorSnapshot? _last;
     private bool _closeRequested;
 
     /// <param name="sendAccept">Sends <c>acceptHardware</c> (key, reset sensor names); whether it went out.</param>
@@ -70,6 +69,14 @@ public sealed partial class HardwareChangeController : ObservableObject
     /// <summary>The daemon is out of reach: the cards show the last report, every action is locked.</summary>
     [ObservableProperty] private bool _isOffline;
 
+    /// <summary>Why the daemon is out of reach (<see cref="ConnectionProblem.None"/> while connected).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OfflineText))]
+    private ConnectionProblem _offlineProblem;
+
+    /// <summary>The banner while <see cref="IsOffline"/>.</summary>
+    public string OfflineText => DeviceActionBlock.Offline(OfflineProblem);
+
     /// <summary>A card's action needs an answer first - the view asks and hands a „yes" to <see cref="ConfirmedAsync"/>.</summary>
     public event EventHandler<HardwareConfirmRequest>? ConfirmationRequested;
 
@@ -77,11 +84,11 @@ public sealed partial class HardwareChangeController : ObservableObject
     public event EventHandler? CloseRequested;
 
     /// <summary>Follows a snapshot (every tick, also offline).</summary>
-    public void Apply(MonitorSnapshot snapshot)
+    /// <param name="fresh">A new daemon tick - only those count down a sent action's grace.</param>
+    public void Apply(MonitorSnapshot snapshot, bool fresh)
     {
-        bool fresh = !ReferenceEquals(snapshot, _last);
-        _last = snapshot;
         IsOffline = !snapshot.Connected;
+        OfflineProblem = snapshot.Problem;
         if (!snapshot.Connected)
         {
             // Frozen as last seen. A sent action can no longer be confirmed - its card offers the actions again once
@@ -89,6 +96,7 @@ public sealed partial class HardwareChangeController : ObservableObject
             foreach (HardwareChangeCard card in Cards)
             {
                 card.IsOffline = true;
+                card.OfflineProblem = snapshot.Problem;
                 if (card.IsPending)
                     card.EndPending("");
             }
@@ -154,6 +162,8 @@ public sealed partial class HardwareChangeController : ObservableObject
         string message = l[card.IsMissing ? "HardwareDialog.ForgetMissingMessage"
             : card.HasFans ? "HardwareDialog.ForgetReplacedMessage"
             : "HardwareDialog.ForgetReplacedSensorsMessage"];
+        if (card.HasPumpWarning)
+            message += "\n\n" + card.PumpWarning; // asked again where the user confirms: the pump can stop
         if (_hasUnsavedChanges())
             message += "\n\n" + l["HardwareDialog.DiscardsUnsaved"];
         ConfirmationRequested?.Invoke(this, new HardwareConfirmRequest(card, Forget: true, ResetSensorNames: false,

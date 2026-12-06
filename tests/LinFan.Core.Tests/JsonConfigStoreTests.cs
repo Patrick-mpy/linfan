@@ -132,6 +132,30 @@ public sealed class JsonConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void Load_AFileFromBeforeTheSilentStop_ReadsItOff_WithoutStopEvidence_AsAnOldCalibration()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path_, """
+            { "fans": [ { "fanId": "nct/pwm1", "calibration": { "startPwm": 64, "minRpm": 800, "maxRpm": 1200 } } ] }
+            """);
+        var store = new JsonConfigStore(Path_);
+
+        FanConfig old = Assert.Single(store.Load().Fans);
+        Assert.False(old.StopAtZero);
+        Assert.Null(old.Calibration!.StopPwm);
+        Assert.Equal(0, old.Calibration.Revision);
+
+        store.Save(AppConfig.Empty with
+        {
+            Fans = [old with { StopAtZero = true, Calibration = old.Calibration with { StopPwm = 3, Revision = 1 } }],
+        });
+        FanConfig reloaded = Assert.Single(store.Load().Fans);
+        Assert.True(reloaded.StopAtZero);
+        Assert.Equal((byte?)3, reloaded.Calibration!.StopPwm);
+        Assert.Equal(1, reloaded.Calibration.Revision);
+    }
+
+    [Fact]
     public void SetAside_MovesTheFileOutOfTheWay_SoTheNextLoadStartsFresh()
     {
         var store = new JsonConfigStore(Path_);

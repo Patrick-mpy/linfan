@@ -489,6 +489,66 @@ public class CurveChartInteractionTests
         Assert.Empty(Bands(chart));
     }
 
+    // --- crosshair ---------------------------------------------------------------
+
+    [AvaloniaFact]
+    public void Hover_InThePlot_DrawsTwoValueTags_AndLeavingItRemovesThem()
+    {
+        var (window, chart, _) = Show(Points((20, 30), (80, 90)));
+        int idle = TextRuns(chart);
+
+        window.MouseMove(At(chart, window, 50, 50)); // between the ticks, so none of their labels makes room
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(idle + 2, TextRuns(chart));
+
+        window.MouseMove(chart.TranslatePoint(new Point(PadLeft - 10, PadTop + 40), window)!.Value); // in the axis margin
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(idle, TextRuns(chart));
+    }
+
+    [AvaloniaFact]
+    public void Hover_ReadOnlyChart_DrawsNoCrosshair()
+    {
+        var (window, chart, _) = Show(Points((20, 30), (80, 90)));
+        chart.IsReadOnly = true;
+        int idle = TextRuns(chart);
+
+        window.MouseMove(At(chart, window, 50, 60));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(idle, TextRuns(chart));
+    }
+
+    [AvaloniaFact]
+    public void Hover_DoesNotChangeHandleHitTesting()
+    {
+        var added = new List<ChartPoint>();
+        var (window, chart, points) = Show(Points((20, 30), (80, 90)));
+        chart.AddPointCommand = new RelayCommand<ChartPoint>(added.Add);
+        window.MouseMove(At(chart, window, 50, 50));
+
+        DoubleClick(window, At(chart, window, 50, 50));
+        DoubleClick(window, At(chart, window, 80, 90));
+        Drag(window, At(chart, window, 80, 90), At(chart, window, 70, 80));
+
+        Assert.Equal(new[] { new ChartPoint(50, 50) }, added); // the empty plot adds, a handle does not
+        Assert.Equal((70m, 80m), (points[1].Temperature, points[1].Percent));
+    }
+
+    [AvaloniaFact]
+    public void Hover_AtTheCorners_KeepsTheTagsInsideTheControl()
+    {
+        var (window, chart, _) = Show(Points((20, 30), (80, 90)));
+        foreach ((double t, double p) in new[] { (0.0, 0.0), (100.0, 0.0), (0.0, 100.0), (100.0, 100.0) })
+        {
+            window.MouseMove(At(chart, window, t, p));
+            Dispatcher.UIThread.RunJobs();
+            Rect all = new(chart.Bounds.Size);
+            foreach (GeometryDrawing d in Record(chart).OfType<GeometryDrawing>().Where(d => d.Brush is not null && d.Geometry is not null))
+                Assert.True(all.Inflate(0.5).Contains(d.Geometry!.Bounds), $"{d.Geometry.Bounds} leaves {all}");
+        }
+    }
+
     // --- helpers ---------------------------------------------------------------
 
     private static ObservableCollection<PointRow> Points(params (decimal T, decimal P)[] points) =>

@@ -14,10 +14,11 @@ internal sealed class ManualClock : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => _now;
 
-    // The monotonic clock moves with Advance as well - code that measures elapsed time reads this one.
-    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    // The monotonic clock moves with Advance as well - code that measures elapsed time reads this one. In microseconds,
+    // not in TimeSpan ticks: code that mixes its timestamps up with ticks fails here, as it would on a real clock.
+    public override long TimestampFrequency => 1_000_000;
 
-    public override long GetTimestamp() => _now.UtcTicks;
+    public override long GetTimestamp() => _now.UtcTicks / 10;
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
@@ -35,7 +36,9 @@ internal sealed class ManualClock : TimeProvider
             _now = next.DueAt!.Value;
             next.Fire();
         }
-        _now = target;
+        // A timer's callback may have advanced the clock past the target itself - time never runs back.
+        if (target > _now)
+            _now = target;
     }
 
     public void AdvanceMs(int milliseconds) => Advance(TimeSpan.FromMilliseconds(milliseconds));

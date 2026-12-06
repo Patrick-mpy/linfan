@@ -32,3 +32,6 @@ sudo rm -rf "$PREFIX"
 sudo systemctl daemon-reload
 
 echo "Removed. Configuration stays under $CONFIG_DIR (if desired: sudo rm -rf $CONFIG_DIR)."
+if [ -f /etc/modules-load.d/linfan.conf ]; then
+  echo "The sensor chip driver keeps loading at boot (/etc/modules-load.d/linfan.conf; if undesired: sudo rm it)."
+fi

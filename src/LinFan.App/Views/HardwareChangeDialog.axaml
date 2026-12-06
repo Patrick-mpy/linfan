@@ -14,14 +14,14 @@
         <StackPanel Grid.Row="0" Spacing="2">
             <TextBlock Text="{l:Tr HardwareDialog.Heading}" FontSize="15" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" />
-            <TextBlock Text="{l:Tr HardwareDialog.Hint}" Foreground="{DynamicResource TextFaint}" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Classes="hint" Text="{l:Tr HardwareDialog.Hint}" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="{StaticResource SpacingMd}">
                 <!-- Offline the cards show the last report and nothing can be sent. -->
                 <Border Name="OfflineNote" Classes="banner warning" Margin="0" IsVisible="{Binding IsOffline}">
-                    <TextBlock Classes="bannerText" Text="{l:Tr FanSections.BlockedOffline}" />
+                    <TextBlock Classes="bannerText" Text="{Binding OfflineText}" />
                 </Border>
 
                 <ItemsControl Name="CardList" ItemsSource="{Binding Cards}">
@@ -35,10 +35,7 @@
                             <Border Classes="block" AutomationProperties.Name="{Binding AccessibleName}">
                                 <StackPanel Spacing="{StaticResource SpacingMd}">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                        <StackPanel Grid.Column="0" Spacing="2">
-                                            <TextBlock Classes="blockTitle" Text="{Binding Title}" />
-                                            <TextBlock Classes="blockSub" Text="{Binding Summary}" />
-                                        </StackPanel>
+                                        <ctrl:BlockHeader Grid.Column="0" Title="{Binding Title}" Sub="{Binding Summary}" />
                                         <ctrl:StatusChip Grid.Column="1" VerticalAlignment="Top" Text="{Binding KindLabel}" Tone="{Binding KindTone}" />
                                     </Grid>
 
@@ -100,6 +97,14 @@
                                     <CheckBox Name="ResetSensorNamesCheck" IsVisible="{Binding CanResetSensorNames}"
                                               IsChecked="{Binding ResetSensorNames}" Content="{l:Tr HardwareDialog.ResetSensorNames}"
                                               ToolTip.Tip="{l:Tr HardwareDialog.ResetSensorNamesTooltip}" />
+
+                                    <!-- Removing a pump's entry drops its marking: said before the buttons that remove it. -->
+                                    <Border Name="PumpWarning" Classes="banner warning" Margin="0" IsVisible="{Binding HasPumpWarning}">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingMd}">
+                                            <PathIcon Grid.Column="0" Classes="bannerIcon" Data="{StaticResource IconAlert}" />
+                                            <TextBlock Grid.Column="1" Classes="bannerText" Text="{Binding PumpWarning}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
 
                                     <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="12" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextMuted}" AutomationProperties.LiveSetting="Polite" />

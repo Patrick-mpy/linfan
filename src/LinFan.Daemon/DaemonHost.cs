@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.ServiceProcess;
 using LinFan.Core.Abstractions;
 using LinFan.Core.Services;
 using LinFan.Ipc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 
@@ -49,7 +52,7 @@ internal static class DaemonHost
         {
             // A backend that cannot start (driver or hardware library failing) ends with an exit code like a failed
             // start below, not with an unhandled exception and its core dump. No fan was written yet.
-            Console.Error.WriteLine($"LinFan: Hardware-Backend nicht startbar: {ex.Message}");
+            Console.Error.WriteLine($"LinFan: the hardware backend cannot start: {ex.Message}");
             return 1;
         }
 
@@ -59,6 +62,13 @@ internal static class DaemonHost
         // schreibt). Zusätzlich zu den Default-Providern (Console/EventLog); über LINFAN_LOG abschaltbar.
         if (FileLoggerProvider.ResolveLogPath() is { } logPath)
             builder.Logging.AddProvider(new FileLoggerProvider(logPath));
+
+        // The GUI's live log. Debug passes the host's filter for this provider alone: it keeps debug records only while
+        // the user has switched them on, and they never reach the file or the journal.
+        var logStream = new LogStreamProvider();
+        builder.Logging.AddProvider(logStream);
+        builder.Logging.AddFilter<LogStreamProvider>(null, LogLevel.Debug);
+        builder.Services.AddSingleton(logStream);
 
         // The console logger queues records for a writer thread; once the queue is full it would block the caller -
         // the control loop logs every tick, and a stalled stdout (journald backed up) must not stall the watchdog.
@@ -99,10 +109,21 @@ internal static class DaemonHost
         host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LinFan.Startup")
             .LogInformation("LinFan {Version}", BuildVersion.Current);
         LogStartupDiagnostics(host, sensors);
-        // Asked here, not from the exception: whether the host rethrows a failed start or ends normally depends on how
-        // it runs ExecuteAsync.
+        // The outcome is asked here, not from an exception: the host (Hosting 10 and later) runs all of ExecuteAsync in the
+        // background, so a failed start or loop ends the run normally instead of throwing out of RunAsync.
         ControlLoopService loop = host.Services.GetServices<IHostedService>().OfType<ControlLoopService>().Single();
-        int exitCode = 0;
+        // A stop the host starts itself is reported to the service manager as a clean SERVICE_STOPPED carrying the
+        // service's exit code - only a non-zero one lets the failure actions restart it (failureflag, Install-LinFan.ps1).
+        // Stopping fires before the lifetime reports the stop. Set only here: a stop the service manager asks for must
+        // report 0, or failureflag would count every Stop-Service as a failure - and at this point its loop has not
+        // ended yet, so it reads as no failure.
+        lifetime.ApplicationStopping.Register(() =>
+        {
+            int code = ExitCodeFor(loop, hostFailed: false);
+            if (code != 0 && OperatingSystem.IsWindows() && host.Services.GetService<IHostLifetime>() is ServiceBase service)
+                service.ExitCode = code;
+        });
+        bool hostFailed = false;
         try
         {
             await host.RunAsync().ConfigureAwait(false);
@@ -113,13 +134,29 @@ internal static class DaemonHost
         }
         catch (Exception ex)
         {
-            // A start that fails (another daemon holds the endpoint, an unusable socket path) has been logged by the
-            // loop and the host. End with an exit code: an unhandled exception would abort with a core dump.
+            // The host itself failed to start or stop (the loop's own failures end the run normally, see above). End with
+            // an exit code: an unhandled exception would abort with a core dump.
             Console.Error.WriteLine($"LinFan: {ex.Message}");
-            exitCode = 1;
+            hostFailed = true;
         }
-        return loop.AnotherDaemonHoldsTheEndpoint ? AnotherDaemonExitCode : exitCode;
+        return ExitCodeFor(loop, hostFailed);
     }
+
+    private static int ExitCodeFor(ControlLoopService loop, bool hostFailed) =>
+        ExitCodeOf(loop.RestartToTakeOver, loop.AnotherDaemonHoldsTheEndpoint, loop.Failed || hostFailed);
+
+    /// <summary>
+    /// The exit code of a run, most specific first: a restart to take over (4), another daemon holding the endpoint (3),
+    /// a failure (1); 0 only for a run that ended because it was asked to.
+    /// </summary>
+    internal static int ExitCodeOf(bool restartToTakeOver, bool anotherDaemonHoldsTheEndpoint, bool failed) =>
+        restartToTakeOver ? RestartToTakeOverExitCode
+        : anotherDaemonHoldsTheEndpoint ? AnotherDaemonExitCode
+        : failed ? FailureExitCode
+        : 0;
+
+    /// <summary>Exit code of a daemon whose start or control loop failed: the service manager starts it again.</summary>
+    internal const int FailureExitCode = 1;
 
     /// <summary>
     /// Exit code of a daemon that ended because another one holds the IPC endpoint. The systemd units name it in
@@ -128,9 +165,21 @@ internal static class DaemonHost
     internal const int AnotherDaemonExitCode = 3;
 
     /// <summary>
-    /// Meldet eine etwaige Backend-Start-Diagnose (z. B. „nur GPU-Sensoren" → Treiber-Konflikt) ins Log -
-    /// über <see cref="AddWindowsService"/> landet das im Windows-Event-Log, sonst auf journald/stderr.
-    /// Opt-in per Pattern-Match, damit keine Plattform-Logik in den neutralen Daemon leckt.
+    /// Exit code of the Windows service after it waited for another daemon to end (see <see cref="EndpointHolderWait"/>):
+    /// non-zero, so the service manager's failure actions start it again - freshly, to take over the fans.
+    /// </summary>
+    internal const int RestartToTakeOverExitCode = 4;
+
+    /// <summary>
+    /// Exit code of the Windows service ended by <see cref="LoopHangWatchdog"/> because its control loop hung. The service
+    /// manager sees a crash either way and restarts it.
+    /// </summary>
+    internal const int LoopHangExitCode = 5;
+
+    /// <summary>
+    /// Logs the backend's start diagnosis, if any (e.g. PawnIO missing, only GPU sensors found) - through
+    /// <see cref="AddWindowsService"/> it lands in the Windows event log, otherwise in journald/stderr. Opt-in by pattern
+    /// match, so no platform logic leaks into the neutral daemon.
     /// </summary>
     private static void LogStartupDiagnostics(IHost host, ISensorBackend sensors)
     {
@@ -147,24 +196,56 @@ internal static class DaemonHost
     }
 
     /// <summary>
-    /// Registriert Backend, ConfigStore, IPC-Server und den <see cref="ControlLoopService"/>.
-    /// Eigene Methode, damit ein Test die DI-Verdrahtung prüfen kann (insbesondere, dass
-    /// <see cref="IIpcServer"/> auflösbar ist) - ohne den Host tatsächlich zu starten.
+    /// Registers the backend, config store, IPC server and the <see cref="ControlLoopService"/>. A method of its own so a
+    /// test can check the wiring (that <see cref="IIpcServer"/> resolves, say) without starting the host.
     /// </summary>
-    internal static void ConfigureServices(IServiceCollection services, ISensorBackend sensors, IFanController fans)
+    /// <param name="asWindowsService">Test seam: whether this process runs under the Windows service manager (default: asks).</param>
+    internal static void ConfigureServices(
+        IServiceCollection services, ISensorBackend sensors, IFanController fans, bool? asWindowsService = null)
     {
-        services.AddSingleton(sensors);                       // Backend (Lesen)
+        services.AddSingleton(sensors);                       // backend (reading)
 
-        // Backend (Steuern) thread-sicher kapseln: Regel-Loop und Kalibrierung laufen auf verschiedenen
-        // Threads. Über die DI-Factory, damit der Wrapper einen ILogger für die Write-Latenz-Messung bekommt
-        // (fehlt die Bindung - z. B. im Verdrahtungs-Test - fällt er auf NullLogger zurück).
+        // The backend (control) wrapped thread-safe: the control loop and calibration run on different threads.
+        // Through the DI factory, so the wrapper gets an ILogger for its write latency measurement (without that
+        // binding - in the wiring test, say - it falls back to NullLogger).
+        // The pump guard sits directly on the backend, inside the wrapper: the wrapper's own type checks
+        // (IManualWriteLatch, the stalled-gate test) must still find their wrapper, and every writer - loop,
+        // calibration, identification, coupling - passes the guard.
+        var pumpGuard = PumpGuardFanController.Wrap(fans);
+        services.AddSingleton(pumpGuard);
         services.AddSingleton<IFanController>(sp =>
-            new SynchronizedFanController(fans, sp.GetService<ILogger<SynchronizedFanController>>()));
+            new SynchronizedFanController(pumpGuard, sp.GetService<ILogger<SynchronizedFanController>>()));
         services.AddSingleton<IConfigStore>(new JsonConfigStore());
-        // Logger durchreichen: der privilegierte IPC-Server braucht eine Audit-/Fehler-Spur (DoS-/
-        // Fehlkommando-Diagnose). Ohne Bindung (Verdrahtungs-Test) fällt er auf NullLogger zurück.
-        services.AddSingleton(sp => new IpcServer(log: sp.GetService<ILogger<IpcServer>>())); // Unix-Socket-Server (vom Host disposed)
-        services.AddSingleton<IIpcServer>(sp => sp.GetRequiredService<IpcServer>()); // dieselbe Instanz hinter dem Interface
+        // The logger passed on: the privileged IPC server needs an audit and error trail (diagnosing DoS or bad
+        // commands). Without the binding (wiring test) it falls back to NullLogger.
+        services.AddSingleton(sp => new IpcServer(log: sp.GetService<ILogger<IpcServer>>())); // IPC server (disposed by the host)
+        services.AddSingleton<IIpcServer>(sp => sp.GetRequiredService<IpcServer>()); // the same instance behind the interface
+        if (EndpointHolderWait.ForThisProcess() is { } holderWait)
+            services.AddSingleton(holderWait);
+        // Only the service: on Linux the unit's WatchdogSec= does this, and a daemon started by hand has someone watching.
+        // Windows checked first, so the test seam cannot bind kernel32 on another platform.
+        if (OperatingSystem.IsWindows() && (asWindowsService ?? WindowsServiceHelpers.IsWindowsService()))
+        {
+            AddLoopHangWatchdog(services);
+            if (fans is ISystemShutdownNotice notice)
+                AddSystemShutdownLifetime(services, notice);
+        }
         services.AddHostedService<ControlLoopService>();
     }
+
+    /// <summary>
+    /// Replaces the lifetime <c>AddWindowsService</c> registered (the last <see cref="IHostLifetime"/> wins). The notice
+    /// goes to the raw backend: the wrappers around it only pass writes on.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static void AddSystemShutdownLifetime(IServiceCollection services, ISystemShutdownNotice notice) =>
+        services.AddSingleton<IHostLifetime>(sp => ActivatorUtilities.CreateInstance<SystemShutdownServiceLifetime>(sp, notice));
+
+    /// <summary>
+    /// Over the same wrapper the loop writes through, so its latch and pump guard apply to the watchdog's restore.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static void AddLoopHangWatchdog(IServiceCollection services) =>
+        services.AddSingleton<ILoopHeartbeat>(sp => LoopHangWatchdog.ForWindowsService(
+            sp.GetRequiredService<IFanController>(), sp.GetService<ILogger<LoopHangWatchdog>>()));
 }

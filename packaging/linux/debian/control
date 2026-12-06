@@ -4,8 +4,9 @@ Architecture: amd64
 Maintainer: LinFan <ci@linfan.local>
 Section: utils
 Priority: optional
-Depends: libc6
-Recommends: libfontconfig1, libx11-6, libice6, libsm6
+Depends: libc6 (>= 2.27)
+Recommends: libfontconfig1, libx11-6, libice6, libsm6,
+ libicu78 | libicu77 | libicu76 | libicu75 | libicu74 | libicu72 | libicu71 | libicu70 | libicu67 | libicu66 | libicu63 | libicu60
 Description: Cross-platform fan control (systemd daemon + Avalonia GUI)
  LinFan drives fan curves from temperature sensors via a privileged systemd
  daemon; the unprivileged GUI connects over a local socket. This package ships

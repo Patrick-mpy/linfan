@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LinFan.App.Controllers;
@@ -54,6 +57,8 @@ internal sealed class FakeLiveMonitor : ILiveMonitor, ICommandSink
     public List<(string curveId, bool enabled)> CurveEnabledCalls { get; } = new();
     public List<AppConfig> ReplaceCalls { get; } = new();
     public int ResetCalls { get; private set; }
+    /// <summary>The request ids of the imports and resets sent, in order.</summary>
+    public List<string> ConfigRequestIds { get; } = new();
     public List<string> TachMappingCalls { get; } = new();
     public int CancelTachMappingCalls { get; private set; }
     public List<(string fanId, string? sensorId)> SetTachometerCalls { get; } = new();
@@ -70,8 +75,18 @@ internal sealed class FakeLiveMonitor : ILiveMonitor, ICommandSink
             _snapshot = _snapshot with { Config = config };
         return Task.FromResult(true);
     }
-    public Task<bool> SendReplaceConfigAsync(AppConfig config) { ReplaceCalls.Add(config); return Task.FromResult(true); }
-    public Task<bool> SendResetConfigAsync() { ResetCalls++; return Task.FromResult(true); }
+    public Task<bool> SendReplaceConfigAsync(AppConfig config, string requestId)
+    {
+        ReplaceCalls.Add(config);
+        ConfigRequestIds.Add(requestId);
+        return Task.FromResult(true);
+    }
+    public Task<bool> SendResetConfigAsync(string requestId)
+    {
+        ResetCalls++;
+        ConfigRequestIds.Add(requestId);
+        return Task.FromResult(true);
+    }
     public Task SendManualPwmAsync(string fanId, byte pwm) { ManualCalls.Add((fanId, pwm)); return Task.CompletedTask; }
     public Task SendFanAutoAsync(string fanId) { AutoCalls.Add(fanId); return Task.CompletedTask; }
     public Task SendStartCalibrationAsync(string fanId) { CalibrateCalls.Add(fanId); return Task.CompletedTask; }
@@ -96,6 +111,18 @@ internal sealed class FakeLiveMonitor : ILiveMonitor, ICommandSink
     public List<string> ForgetHardwareCalls { get; } = new();
     public Task<bool> SendAcceptHardwareAsync(string key, bool resetSensorNames) { AcceptHardwareCalls.Add((key, resetSensorNames)); return Task.FromResult(true); }
     public Task<bool> SendForgetHardwareAsync(string key) { ForgetHardwareCalls.Add(key); return Task.FromResult(true); }
+    public List<string> AcknowledgePumpStopCalls { get; } = new();
+    public Task SendAcknowledgePumpStopAsync(string fanId) { AcknowledgePumpStopCalls.Add(fanId); return Task.CompletedTask; }
+    public List<int> FailSafeTempCalls { get; } = new();
+    public Task<bool> SendFailSafeTempAsync(int celsius) { FailSafeTempCalls.Add(celsius); return Task.FromResult(true); }
+    public List<bool> VerboseLogCalls { get; } = new();
+    public Task<bool> SendVerboseLogAsync(bool on) { VerboseLogCalls.Add(on); return Task.FromResult(true); }
+    public List<bool> PlausibilityTraceCalls { get; } = new();
+    public Task<bool> SendPlausibilityTraceAsync(bool on) { PlausibilityTraceCalls.Add(on); return Task.FromResult(true); }
+    /// <summary>What asking the fake service for its log file comes to; by default it cannot, like an older
+    /// one.</summary>
+    public ServiceLogReading ServiceLog { get; set; } = ServiceLogReading.NotSupported;
+    public Task<ServiceLogReading> RequestServiceLogAsync() => Task.FromResult(ServiceLog);
 }
 
 internal static class UiTestHelpers
@@ -107,10 +134,13 @@ internal static class UiTestHelpers
     /// </summary>
     public static MainController NewController(ILiveMonitor monitor, ICommandSink? sink = null,
         TimeSpan? pollInterval = null, SettingsController? settings = null, IReconnectable? reconnect = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, IAutostart? autostart = null, LogBook? logBook = null,
+        ISensorDriverLoader? driverLoader = null)
     {
         var log = new GuiErrorLog(Path.Combine(Path.GetTempPath(), "linfan-uitests", $"{Guid.NewGuid():N}", "gui.log"));
-        var ctrl = new MainController(monitor, log, sink, pollInterval, settings, reconnect, clock);
+        // Never the session's own login entry.
+        var ctrl = new MainController(monitor, log, sink, pollInterval, settings, reconnect, clock,
+            autostart ?? new FakeAutostart(), logBook ?? new LogBook(), driverLoader);
         ctrl.ErrorNotice.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(TransientStatus.Text) || ctrl.ErrorNotice.Text.Length == 0)
@@ -156,6 +186,28 @@ internal static class UiTestHelpers
         Panel p => p.Children.OfType<TextBlock>().Select(t => t.Text).FirstOrDefault(),
         _ => null,
     };
+
+    /// <summary>
+    /// Theme/SemanticColors.axaml as the app merged it - the themes' own colours, whatever accent override is on screen
+    /// (an override never carries a status colour such as TempCool).
+    /// </summary>
+    public static IResourceDictionary SemanticColors() => Application.Current!.Resources.MergedDictionaries
+        .Select(d => d is ResourceInclude include ? include.Loaded : d)
+        .OfType<IResourceDictionary>()
+        .Single(d => d.ThemeDictionaries.TryGetValue(ThemeVariantMap.Terminal, out IThemeVariantProvider? terminal)
+            && ((IResourceDictionary)terminal).ContainsKey("TempCool"));
+
+    /// <summary>A theme's own colour (a colour or a solid brush) - resolved, so a key it inherits from dark comes too.</summary>
+    public static Color OwnColour(string key, ThemeVariant variant)
+    {
+        Assert.True(SemanticColors().TryGetResource(key, variant, out object? value), $"{key} missing in {variant}.");
+        return value switch
+        {
+            Color c => c,
+            ISolidColorBrush b => b.Color,
+            _ => throw new InvalidOperationException($"{key} in {variant} is a {value?.GetType().Name}, no plain colour."),
+        };
+    }
 
     /// <summary>Ein „verbundener" Snapshot mit kleiner, vollständiger Config (Sensor/Lüfter/Kurve/Profil).</summary>
     /// <summary>

@@ -87,10 +87,15 @@ public sealed record IpcCurvePoint(double TemperatureC, double Percent);
 /// überschreibt (manuelles Zuordnen / Auto-Kopplung). Wie <paramref name="Calibration"/> daemon-verwaltet:
 /// nur Daemon → GUI gespiegelt (Merge bewahrt), außer bei <c>ReplaceConfig</c> (Restore). <c>null</c> =
 /// keine Übersteuerung bzw. ältere Gegenstelle kennt das Feld nicht.</param>
+/// <param name="IsPump">The channel drives a water pump (see <c>FanConfig.IsPump</c>). <c>null</c> = a peer that predates
+/// the field sends nothing: the daemon keeps what it has, so an older GUI's save never switches the pump protection off.</param>
 /// <param name="BaseMinPwm">GUI → daemon in <c>SaveConfig</c> only: the <paramref name="MinPwm"/> the sender's state
 /// started from. Where the sent value still equals it, the user did not change it and the daemon keeps its own - a
 /// calibration result that landed after the sender built its config must not be overwritten with the old start point.
 /// <c>null</c> = no base (older GUI): the sent value wins. Ignored by <c>ReplaceConfig</c>.</param>
+/// <param name="StopAtZero">A curve at 0 % may stop the fan (silent stop, see <c>FanConfig.StopAtZero</c>). <c>null</c> = a
+/// peer that predates the field: a merge keeps the daemon's value, a replace (import) takes <c>false</c>. The GUI always
+/// sends it.</param>
 public sealed record IpcFanAssignment(
     string FanId,
     string Name,
@@ -101,7 +106,9 @@ public sealed record IpcFanAssignment(
     bool Hidden = false,
     IpcFanCalibration? Calibration = null,
     string? RpmSource = null,
-    int? BaseMinPwm = null);
+    int? BaseMinPwm = null,
+    bool? IsPump = null,
+    bool? StopAtZero = null);
 
 /// <summary>
 /// Persistiertes Kalibrier-Ergebnis eines Lüfters über die IPC-Grenze: Anlaufpunkt (<paramref name="StartPwm"/>)
@@ -112,13 +119,21 @@ public sealed record IpcFanAssignment(
 /// export and its import keep them. <c>null</c> from a peer that predates them, or for a calibration that never recorded a
 /// sensor: an import then stores no sensor and an empty series.
 /// </para>
+/// <para>
+/// <paramref name="StopPwm"/> is the PWM the calibration saw the fan stand still at (<c>FanCalibration.StopPwm</c>), the
+/// only evidence that makes a silent stop possible; <c>null</c> = none, or a peer that predates it. A value outside
+/// 0..255 reads as none. <paramref name="Revision"/> says how the calibration was measured
+/// (<c>CalibrationService.CurrentRevision</c>); <c>null</c> = a peer that predates it, read as 0 (an old calibration).
+/// </para>
 /// </summary>
 public sealed record IpcFanCalibration(
     int StartPwm,
     int MinRpm,
     int MaxRpm,
     string? Tachometer = null,
-    IReadOnlyList<IpcCalibrationSample>? Samples = null);
+    IReadOnlyList<IpcCalibrationSample>? Samples = null,
+    int? StopPwm = null,
+    int? Revision = null);
 
 /// <summary>One calibration sample: at raw PWM <paramref name="Pwm"/> (0..255) the fan turned at <paramref name="Rpm"/>.</summary>
 public sealed record IpcCalibrationSample(int Pwm, int Rpm);

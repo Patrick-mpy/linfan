@@ -70,6 +70,20 @@ public class ControlLoopTests
     }
 
     [Fact]
+    public void Tick_GibtSeineMesswerteMit_AuchImFailSafeTick()
+    {
+        var hw = Hw(55);
+        var loop = new ControlLoop(hw, hw, dryRun: true);
+
+        Assert.Equal(55, loop.Tick(ConfigWith()).Readings["t"]);
+
+        hw.Values["t"] = 95;
+        ControlTick tripped = loop.Tick(ConfigWith());
+        Assert.True(tripped.FailSafeTriggered);
+        Assert.Equal(95, tripped.Readings["t"]);
+    }
+
+    [Fact]
     public void Tick_DryRun_ComputesPwm_DoesNotWrite()
     {
         var hw = Hw(55);                                   // Mitte 30..80 → 50 % → pwm 128
@@ -103,6 +117,22 @@ public class ControlLoopTests
 
         Assert.Equal(FanActionKind.Held, Assert.Single(tick.Actions).Kind);
         Assert.Single(hw.Writes);                          // kein zweiter Write
+    }
+
+    /// <summary>A fan whose hardware came back holds nothing the loop knows of: inside the band it is written again.</summary>
+    [Fact]
+    public void ChannelAppeared_WritesTheFanAgain_InsideTheHysteresisBand()
+    {
+        var hw = Hw(55);
+        var loop = new ControlLoop(hw, hw, dryRun: false);
+        loop.Tick(ConfigWith(hysteresis: 5));
+        hw.Values["t"] = 57;
+
+        loop.ChannelAppeared("f", stateUnknown: true);
+        var tick = loop.Tick(ConfigWith(hysteresis: 5));
+
+        Assert.Equal(FanActionKind.Applied, Assert.Single(tick.Actions).Kind);
+        Assert.Equal(2, hw.Writes.Count);
     }
 
     [Fact]

@@ -64,7 +64,7 @@ public class SynchronizedFanControllerTests
         }
 
         Assert.Equal(1, inner.RestoreCount);
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("am Gate vorbei"));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("written past the gate"));
 
         inner.Release.Set(); // den hängenden Write auflösen, damit der Hintergrund-Thread sauber endet
         wedged.Join(TimeSpan.FromSeconds(5));
@@ -93,8 +93,8 @@ public class SynchronizedFanControllerTests
         sut.SetPwm(new FanId("fan0"), 200);
 
         Assert.Equal(("fan0", (byte)200), Assert.Single(inner.Writes));
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Langsamer Hardware-Write"));
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("Max-Hardware-Write-Latenz"));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Slow hardware write"));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("max hardware write latency"));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public class SynchronizedFanControllerTests
         inner.Problems = [];
         sut.RestoreDefaults();
         sut.RestoreDefaults();
-        Assert.Single(log.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("wieder auf Hardware-Auto"));
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("back on hardware auto"));
 
         inner.Problems = ["thinkpad/pwm1: weder Hardware-Auto (EIO) noch Volllast (EIO) setzbar."];
         sut.RestoreDefaults();

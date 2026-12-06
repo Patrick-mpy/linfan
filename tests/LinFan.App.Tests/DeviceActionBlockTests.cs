@@ -45,11 +45,25 @@ public sealed class DeviceActionBlockTests
     public void TheCalibrateReason_NamesTheSharedLockFirst_ThenTheMissingSensor()
     {
         MonitorSnapshot snapshot = Snap(Version, Rpm("hwmon0/fan1"));
-        string offline = DeviceActionBlock.Reason(connected: false, dryRun: false, busy: false);
+        string offline = DeviceActionBlock.Reason(ConnectionProblem.Unreachable, dryRun: false, busy: false);
 
         Assert.Equal(offline, DeviceActionBlock.CalibrateReason(offline, snapshot, Fan(null)));
-        Assert.Equal("Gesperrt - dieser Lüfter hat keinen eigenen, erkannten Drehzahl-Sensor zum Messen. Zuerst einen Tacho koppeln.",
+        Assert.Equal("Gesperrt, weil dieser Lüfter keinen eigenen erkannten Drehzahl-Sensor zum Messen hat. Kopple zuerst einen Tacho.",
             DeviceActionBlock.CalibrateReason("", snapshot, Fan(null)));
         Assert.Equal("", DeviceActionBlock.CalibrateReason("", snapshot, Fan("hwmon0/fan1")));
+    }
+
+    /// <summary>
+    /// Data this GUI cannot read is not an unreachable service: the lock says so, since the cause is elsewhere (another
+    /// version). The connection comes first, before a dry run or a running action.
+    /// </summary>
+    [Theory]
+    [InlineData(ConnectionProblem.Unreachable, "Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.")]
+    [InlineData(ConnectionProblem.AccessDenied, "Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.")]
+    [InlineData(ConnectionProblem.UnreadableData, "Gesperrt, weil der Hintergrunddienst Daten sendet, die diese App nicht lesen kann.")]
+    public void TheLock_WithoutLiveData_NamesWhyThereIsNone(ConnectionProblem problem, string expected)
+    {
+        Assert.Equal(expected, DeviceActionBlock.Reason(problem, dryRun: true, busy: true));
+        Assert.Equal("", DeviceActionBlock.Reason(ConnectionProblem.None, dryRun: false, busy: false));
     }
 }

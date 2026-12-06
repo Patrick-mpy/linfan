@@ -4,21 +4,37 @@
         xmlns:ctrl="clr-namespace:LinFan.App.Controls"
         xmlns:conv="using:LinFan.App.Converters"
         xmlns:acv="using:Avalonia.Data.Converters"
-        xmlns:sys="using:System"
         xmlns:l="clr-namespace:LinFan.App.Localization"
         x:Class="LinFan.App.Views.OnboardingWindow"
         x:DataType="c:OnboardingController"
         Title="{l:Tr Onboarding.WindowTitle}"
         Icon="/Assets/icon.png"
-        Width="560" Height="520"
-        MinWidth="420" MinHeight="400"
+        Width="880" Height="780"
+        MinWidth="560" MinHeight="520"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
         Background="{DynamicResource BgWindow}">
 
     <Window.Styles>
-        <!-- Step indicator: done and current steps fill their bar with the accent, the current label is the
-             brightest and semibold; steps still ahead stay neutral. -->
+        <!-- Step indicator, which is also the navigation: done and current steps fill their bar with the accent, the
+             current label is the brightest and semibold; steps still ahead stay neutral. -->
+        <!-- The calibration card's pump notes keep their slot when hidden (see there). -->
+        <Style Selector="TextBlock.pumpNote">
+            <Setter Property="Opacity" Value="0" />
+        </Style>
+        <Style Selector="TextBlock.pumpNote.shown">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Button.wzStep">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0,0,0,2" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Button.wzStep /template/ ContentPresenter, Button.wzStep:pointerover /template/ ContentPresenter, Button.wzStep:pressed /template/ ContentPresenter, Button.wzStep:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
         <Style Selector="Border.stepBar">
             <Setter Property="Height" Value="4" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusXxs}" />
@@ -39,435 +55,611 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <Style Selector="Button.wzStep:pointerover TextBlock.stepLabel">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        </Style>
+
+        <Style Selector="TextBlock.wzTitle">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        </Style>
+
+        <!-- The fan list: one selection, the fan the schema and the detail area show. -->
+        <Style Selector="ListBox.wzFans">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="ListBox.wzFans ListBoxItem">
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style Selector="ListBox.wzFans ListBoxItem /template/ ContentPresenter">
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
+        </Style>
+        <!-- Fan list and detail: a column beside the schema; without one (laptop) they share the whole width. The same for
+             the airflow notices beside the balance. Columns by style only - a local Grid.Column would beat the wide one. -->
+        <Style Selector="ctrl|FlexRow.wzSide, Border.wzHints">
+            <Setter Property="Grid.Column" Value="1" />
+        </Style>
+        <Style Selector="ctrl|FlexRow.wzSide.wide, Border.wzHints.wide">
+            <Setter Property="Grid.Column" Value="0" />
+            <Setter Property="Grid.ColumnSpan" Value="2" />
+        </Style>
+
+        <!-- Done tiles: a click leads back to the step. -->
+        <Style Selector="Button.wzTile">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="12,10" />
+        </Style>
     </Window.Styles>
 
     <Grid RowDefinitions="Auto,*,Auto" Margin="28">
 
-        <!-- Step indicator (not on the welcome page, which is not one of the four steps) -->
-        <ItemsControl Grid.Row="0" ItemsSource="{Binding Steps}"
-                      IsVisible="{Binding ShowStepper}" Margin="0,0,0,18">
+        <!-- Step indicator (not on the welcome page, which is not one of the three steps) -->
+        <ItemsControl Grid.Row="0" ItemsSource="{Binding Steps}" IsVisible="{Binding ShowStepper}" Margin="0,0,0,18"
+                      AutomationProperties.Name="{l:Tr Onboarding.StepsName}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                    <UniformGrid Columns="4" ColumnSpacing="{StaticResource SpacingSm}" />
+                    <UniformGrid Columns="3" ColumnSpacing="{StaticResource SpacingSm}" />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="c:OnboardingStepItem">
-                    <StackPanel Spacing="{StaticResource SpacingXs}"
-                                Classes.done="{Binding IsDone}" Classes.current="{Binding IsCurrent}">
-                        <Border Classes="stepBar" />
-                        <TextBlock Classes="stepLabel" Text="{Binding Label}" />
-                    </StackPanel>
+                    <Button Classes="wzStep" Command="{Binding Go}" CommandParameter="{Binding Step}" IsEnabled="{Binding IsEnabled}"
+                            ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True" AutomationProperties.Name="{Binding Label}">
+                        <StackPanel Spacing="{StaticResource SpacingXs}" Classes.done="{Binding IsDone}" Classes.current="{Binding IsCurrent}">
+                            <Border Classes="stepBar" />
+                            <TextBlock Classes="stepLabel" Text="{Binding Label}" />
+                        </StackPanel>
+                    </Button>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- Schrittinhalt -->
         <Panel Grid.Row="1">
 
-            <!-- Step 0: welcome. Scrollable like the other steps: the window is fixed (CanResize=False), so a
-                 longer translation must not push the text under the footer. -->
+            <!-- Welcome. Scrollable like the other steps: the window is fixed (CanResize=False), so a longer translation
+                 must not push the text under the footer. -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                      ConverterParameter=Welcome}">
-                <StackPanel Spacing="{StaticResource SpacingXl}">
-                    <!-- The mark only, not the wordmark: the title below already says "LinFan".
-                         Mark and title are centred; the body text stays left-aligned for readability. -->
+                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Welcome}">
+                <StackPanel Spacing="{StaticResource SpacingXl}" MaxWidth="560" Margin="0,40,0,0">
+                    <!-- The mark only, not the wordmark: the title below already says "LinFan". -->
                     <ctrl:BrandMark Height="56" HorizontalAlignment="Center" />
                     <TextBlock Text="{l:Tr Onboarding.WelcomeTitle}" FontSize="22" FontWeight="SemiBold"
-                               HorizontalAlignment="Center" TextAlignment="Center"
-                               Foreground="{DynamicResource TextPrimary}" />
-                    <!-- Only when the daemon set an unusable configuration aside: otherwise it seems to have vanished. -->
+                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
                     <Border Classes="banner warning" Margin="0" IsVisible="{Binding HasConfigSetAsideNote}">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingMd}">
-                            <PathIcon Grid.Column="0" Classes="bannerIcon" Data="{StaticResource IconAlertCircle}" />
-                            <TextBlock Grid.Column="1" Classes="bannerText" Text="{Binding ConfigSetAsideNote}" />
-                        </Grid>
+                        <TextBlock Text="{Binding ConfigSetAsideNote}" TextWrapping="Wrap" FontSize="12" />
                     </Border>
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" FontSize="13"
                                Text="{l:Tr Onboarding.WelcomeIntro}" />
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" FontSize="12"
-                               Text="{l:Tr Onboarding.WelcomeSteps}" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="12"
-                               Text="{l:Tr Onboarding.WelcomeSkipHint}" />
+                               Text="{Binding WelcomeStepsText}" />
+                    <!-- The mainboard's sensors are missing: fixed here, before the fans step lists the fans - until the user
+                         leaves this page the lists hold no draft and take the fans a loaded driver brings. -->
+                    <Panel Name="WelcomeSensorDriver" IsVisible="{Binding SensorDriver.ShowCard, FallbackValue=False}">
+                        <ctrl:SensorDriverCard DataContext="{Binding SensorDriver}" />
+                    </Panel>
+                    <!-- PawnIO needs a restart, which ends this run: say how to come back for the mainboard fans. -->
+                    <TextBlock Name="WelcomeRestartAssistant" Text="{l:Tr SensorDriver.RestartAssistant}" TextWrapping="Wrap"
+                               FontSize="12" Foreground="{DynamicResource TextMuted}">
+                        <TextBlock.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="SensorDriver.ShowCard" FallbackValue="False" />
+                                <Binding Path="SensorDriver.NeedsInstall" FallbackValue="False" />
+                            </MultiBinding>
+                        </TextBlock.IsVisible>
+                    </TextBlock>
+                    <!-- After a load the card goes with the hint; until the user leaves this page it says what came of it. -->
+                    <StackPanel Name="WelcomeDriverFound" Orientation="Horizontal" Spacing="{StaticResource SpacingSm}"
+                                IsVisible="{Binding DriverFound}">
+                        <PathIcon Data="{StaticResource IconCheckCircle}" Width="15" Height="15" Foreground="{DynamicResource Success}"
+                                  VerticalAlignment="Center" />
+                        <TextBlock Text="{l:Tr SensorDriver.Found}" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <!-- The case type first: it decides what the fans step asks (a laptop: what each fan cools, no schema). -->
+                    <StackPanel Spacing="{StaticResource SpacingSm}">
+                        <TextBlock Classes="blockTitle" Text="{l:Tr Onboarding.DeviceTitle}" />
+                        <ListBox Name="CaseTypeSwitch" Classes="seg" ctrl:AlwaysSelected.IsEnabled="True" AutoScrollToSelectedItem="False"
+                                 HorizontalAlignment="Left" ItemsSource="{Binding CaseTypeOptions}" SelectedItem="{Binding SelectedCaseTypeOption}"
+                                 AutomationProperties.Name="{l:Tr Onboarding.DeviceTitle}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="c:CaseTypeOption">
+                                    <TextBlock Text="{Binding Display}" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="{l:Tr Onboarding.DeviceHint}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextFaint}" />
+                    </StackPanel>
+                    <TextBlock Classes="hint" Text="{l:Tr Onboarding.WelcomeSkipHint}" />
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Step 1: calibration. In a ScrollViewer like the devices/profile steps: the window is fixed
-                 (CanResize=False), and as soon as the progress card grows a headline plus a bar, the content
-                 outgrows its row - without a scroll area it would push over the footer. -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                      ConverterParameter=Calibration}">
-                <StackPanel Spacing="{StaticResource SpacingXl}">
-                    <TextBlock Text="{l:Tr Onboarding.CalibrationTitle}" FontSize="18" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimary}" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" FontSize="12"
-                               Text="{l:Tr Onboarding.CalibrationIntro}" />
+            <!-- Fans: calibrate and place them in one step. While the calibration measures a fan, it is selected - a click
+                 in the schema places it. The case and the fan list give up height until the step fits (code-behind: FitFansStep). -->
+            <ScrollViewer Name="FansScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Fans}">
+                <StackPanel Spacing="{StaticResource SpacingMd}" Margin="0,0,6,0">
+                    <TextBlock Classes="wzTitle" Text="{l:Tr Onboarding.FansTitle}" />
 
-                    <!-- Lüfter-Liste -->
-                    <Border CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource BgCard}" Padding="12">
-                        <StackPanel Spacing="{StaticResource SpacingXs}">
-                            <TextBlock Text="{l:Tr Onboarding.ControllableFansLabel}" Foreground="{DynamicResource TextFaint}" FontSize="11"
-                                       Margin="0,0,0,4" />
-                            <ItemsControl ItemsSource="{Binding ControllableFans}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="c:OnboardingFanRow">
-                                        <Grid ColumnDefinitions="16,*,Auto" Margin="0,2" ColumnSpacing="{StaticResource SpacingSm}">
-                                            <!-- Pro-Lüfter-Status: koppeln (Wind) bzw. kalibrieren (Fan) läuft, Häkchen fertig,
-                                                 Alert für kein-Tacho (gedämpft) / uneindeutig (Warnung) / Fehler. Feste Spaltenbreite → kein Springen. -->
-                                            <Panel Grid.Column="0" VerticalAlignment="Center">
-                                                <PathIcon Data="{StaticResource IconWind}" Width="13" Height="13" Foreground="{DynamicResource Accent}"
-                                                          IsVisible="{Binding CalibrationState, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Coupling}" />
-                                                <PathIcon Data="{StaticResource IconFan}" Width="13" Height="13" Foreground="{DynamicResource Accent}"
-                                                          IsVisible="{Binding CalibrationState, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Running}" />
-                                                <PathIcon Data="{StaticResource IconCheckCircle}" Width="13" Height="13" Foreground="{DynamicResource Success}"
-                                                          IsVisible="{Binding CalibrationState, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Done}" />
-                                                <PathIcon Data="{StaticResource IconAlertCircle}" Width="13" Height="13" Foreground="{DynamicResource TextFaint}"
-                                                          IsVisible="{Binding CalibrationState, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=NoTacho}" />
-                                                <PathIcon Data="{StaticResource IconAlertCircle}" Width="13" Height="13" Foreground="{DynamicResource WarningText}"
-                                                          IsVisible="{Binding CalibrationState, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Ambiguous}" />
-                                                <PathIcon Data="{StaticResource IconAlertCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerAccent}"
-                                                          IsVisible="{Binding CalibrationState, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Failed}" />
-                                            </Panel>
-                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Foreground="{DynamicResource TextSecondary}"
-                                                       FontSize="12" VerticalAlignment="Center" />
-                                            <!-- Pro-Lüfter-Ergebnis (koppeln…/kalibrieren…/kein Tacho/nicht eindeutig/fertig) - bleibt nach der Sequenz stehen. -->
-                                            <TextBlock Grid.Column="2" Text="{Binding CalibrationStateText}" Foreground="{DynamicResource TextFaint}"
-                                                       FontSize="11" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Text="{l:Tr Onboarding.NoControllableFans}"
-                                       IsVisible="{Binding !HasControllableFans}"
-                                       Foreground="{DynamicResource TextFaintest}" FontSize="12" />
+                    <!-- Calibration: start, running (with the question where the measured fan sits), result. -->
+                    <Border Classes="block">
+                        <StackPanel Spacing="{StaticResource SpacingSm}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SpacingSm}">
+                                <Panel Grid.Column="0" VerticalAlignment="Center">
+                                    <PathIcon Data="{StaticResource IconFan}" Width="15" Height="15" Foreground="{DynamicResource Accent}"
+                                              IsVisible="{Binding CalibrationCard, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='Idle,Running'}" />
+                                    <PathIcon Data="{StaticResource IconCheckCircle}" Width="15" Height="15" Foreground="{DynamicResource Success}"
+                                              IsVisible="{Binding CalibrationCard, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Finished}" />
+                                    <PathIcon Data="{StaticResource IconAlert}" Width="15" Height="15" Foreground="{DynamicResource WarningText}"
+                                              IsVisible="{Binding CalibrationCard, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Stopped}" />
+                                </Panel>
+                                <WrapPanel Grid.Column="1" ItemSpacing="8" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CalibrationTitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Text="{Binding CalibrationProgress}" FontSize="11" Foreground="{DynamicResource TextFaint}"
+                                               IsVisible="{Binding IsCalibrating}" VerticalAlignment="Center" />
+                                </WrapPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource SpacingSm}" VerticalAlignment="Center">
+                                    <Button Classes="primary" Content="{l:Tr Onboarding.CalibrateButton}" Command="{Binding CalibrateAllCommand}"
+                                            IsVisible="{Binding CanStartCalibration}" ToolTip.Tip="{Binding CalibrateTooltip}" ToolTip.ShowOnDisabled="True" />
+                                    <Button Content="{l:Tr Onboarding.RecalibrateButton}" Command="{Binding CalibrateAllCommand}"
+                                            IsVisible="{Binding CanRecalibrate}" ToolTip.Tip="{Binding CalibrateTooltip}" ToolTip.ShowOnDisabled="True" />
+                                    <Button Content="{l:Tr Onboarding.StopCalibration}" Command="{Binding StopCalibrationCommand}"
+                                            IsVisible="{Binding IsCalibrating}" />
+                                </StackPanel>
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding CalibrationOverallProgress}" Height="4" MinHeight="4"
+                                         IsVisible="{Binding IsCalibrating}" />
+                            <TextBlock Text="{Binding CalibrationQuestion}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource InfoText}"
+                                       IsVisible="{Binding IsCalibrating}" />
+                            <!-- The text, then its notes as lines of their own (no gap: the step has to fit without scrolling) -
+                                 mark the pump before the first run, or the run stops it for a moment like a fan; and while the lock
+                                 is the pump marking's, its reason (a pump is marked then, so the first note is gone), which the
+                                 button's tooltip alone would hide. The pump switch makes them come and go, so before the first run
+                                 they share one slot that keeps its height (hidden, not gone): a card that grew or shrank would move
+                                 the switch away under the pointer, and a second click would hit the switch that slid in under it.
+                                 After a run the slot is there only while a note shows (ShowsPumpNoteSlot). -->
+                            <StackPanel IsVisible="{Binding !IsCalibrating}">
+                                <TextBlock Text="{Binding CalibrationText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextMuted}" />
+                                <Panel Name="CalibrationPumpNotes" IsVisible="{Binding ShowsPumpNoteSlot}">
+                                    <TextBlock Name="CalibrationPumpHint" Classes="hint pumpNote" Text="{l:Tr OnboardingCtrl.CalibrationPumpFirst}"
+                                               Foreground="{DynamicResource InfoText}" Classes.shown="{Binding ShowCalibrationPumpHint}" />
+                                    <TextBlock Name="CalibrationPumpLock" Classes="hint pumpNote" Text="{l:Tr Onboarding.BlockedPumpPending}"
+                                               Foreground="{DynamicResource InfoText}" Classes.shown="{Binding ShowsPumpLockPending}" />
+                                    <TextBlock Name="CalibrationPumpFailed" Classes="hint pumpNote" Text="{l:Tr Onboarding.PumpSaveFailed}"
+                                               Foreground="{DynamicResource InfoText}" Classes.shown="{Binding PumpLockFailed}" />
+                                </Panel>
+                            </StackPanel>
+                            <!-- How long it takes: before the start and while it runs, not beside a locked button - but through
+                                 the pump marking's short lock, so the card keeps its height (see above). -->
+                            <TextBlock Classes="hint" Text="{l:Tr Onboarding.CalibrationDuration}" IsVisible="{Binding ShowCalibrationDuration}" />
+                            <TextBlock Classes="hint" Text="{l:Tr Onboarding.CalibrationDryRun}" IsVisible="{Binding IsDryRun}" />
+                            <TextBlock Classes="hint" Text="{l:Tr Onboarding.NoControllableFans}" IsVisible="{Binding !HasControllableFans}" />
                             <TextBlock Text="{l:Tr Overview.HintDriverLocked}" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource WarningText}" IsVisible="{Binding DriverLocked}" />
                         </StackPanel>
                     </Border>
 
-                    <!-- Fortschritts-/Status-Anzeige. Sichtbar, sobald eine Meldung vorliegt: während der Sequenz zeigt
-                         CalibrationProgress den Live-Detailtext (immer gesetzt), danach das Ergebnis. Kopfzeile + Balken
-                         nur während der laufenden Kalibrierung. -->
-                    <Border CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource InfoBg}" Padding="12"
-                            IsVisible="{Binding CalibrationProgress, Converter={x:Static acv:StringConverters.IsNotNullOrEmpty}}">
-                        <ctrl:CalibrationCard Headline="{Binding CalibrationHeadline}"
-                                              Detail="{Binding CalibrationProgress}"
-                                              Progress="{Binding CalibrationOverallProgress}"
-                                              ShowProgress="{Binding IsCalibrating}" />
-                    </Border>
+                    <Grid ColumnDefinitions="*,236" ColumnSpacing="{StaticResource SpacingLg}">
+                        <!-- The case schema: a click on a zone puts the selected fan there, in the edge's usual direction. A laptop
+                             has none - its fans only say what they cool. -->
+                        <StackPanel Grid.Column="0" Spacing="{StaticResource SpacingSm}" IsVisible="{Binding !IsLaptop}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBlock Classes="blockTitle" Text="{l:Tr Onboarding.CaseTitle}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{l:Tr Onboarding.CaseHint}" FontSize="11" Foreground="{DynamicResource TextFaint}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <!-- The type is chosen on the welcome page; here it is named, with the way back. -->
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource SpacingXs}" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CaseTypeLabel}" FontSize="12" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
+                                    <Button Name="CaseTypeChange" Classes="link" Content="{l:Tr Onboarding.CaseTypeChange}"
+                                            Command="{Binding GoToStepCommand}" CommandParameter="{x:Static c:OnboardingStep.Welcome}"
+                                            ToolTip.Tip="{l:Tr Onboarding.CaseTypeChangeTooltip}" />
+                                </StackPanel>
+                            </Grid>
+                            <ctrl:CaseSchemaView Name="FansSchema" IsPicker="True" CaseHeight="380" CaseType="{Binding CaseType}" Caption="{Binding CaseCaption}"
+                                                 Zones="{Binding SchemaZones}" Tray="{Binding SchemaTray}"
+                                                 AutomationProperties.Name="{Binding SchemaName}" />
+                        </StackPanel>
 
-                    <TextBlock Text="{l:Tr Onboarding.CalibrationDryRun}" TextWrapping="Wrap" FontSize="12"
-                               Foreground="{DynamicResource TextFaint}" IsVisible="{Binding IsDryRun}" />
-                    <!-- Hidden (not just disabled) during a run: the fixed window then needs the room for the fan list
-                         and the progress card. Back aborts a running sequence. -->
-                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingMd}"
-                                IsVisible="{Binding !IsCalibrating}">
-                        <Button Content="{l:Tr Onboarding.CalibrateButton}"
-                                Command="{Binding CalibrateAllCommand}" />
-                        <Button Content="{l:Tr Onboarding.SkipCalibration}"
-                                Command="{Binding SkipCalibrationCommand}" />
-                    </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- Schritt 2: Geräte (Positionen + Sensor-Sichtbarkeit) -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                      ConverterParameter=Devices}">
-                <StackPanel Spacing="{StaticResource SpacingXl}">
-                    <TextBlock Text="{l:Tr Onboarding.DevicesTitle}" FontSize="18" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimary}" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" FontSize="12"
-                               Text="{l:Tr Onboarding.DevicesIntro}" />
-
-                    <!-- Fan names and positions (optional) -->
-                    <StackPanel Spacing="{StaticResource SpacingSm}">
-                        <TextBlock Text="{l:Tr Onboarding.FanPositionsLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
-                        <Border CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource BgCard}" Padding="12">
-                            <ItemsControl ItemsSource="{Binding Fans}">
-                                <ItemsControl.ItemTemplate>
+                        <!-- Every fan with its calibration state; a click selects it for the schema. Below: the selected fan - in a
+                             laptop, with the schema gone, beside the list across the whole width (wzSide.wide). -->
+                        <ctrl:FlexRow Name="FansSide" Classes="wzSide" Classes.wide="{Binding IsLaptop}"
+                                      Spacing="{StaticResource SpacingLg}" RowSpacing="{StaticResource SpacingMd}">
+                            <ListBox Name="FanList" Classes="wzFans" ctrl:FlexRow.Basis="220" ctrl:FlexRow.Grow="1"
+                                     ItemsSource="{Binding Fans}" SelectedItem="{Binding SelectedFan}"
+                                     AutomationProperties.Name="{l:Tr Onboarding.FanListName}">
+                                <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="c:OnboardingFanRow">
-                                        <StackPanel Margin="0,3" Spacing="{StaticResource SpacingXs}">
-                                            <Grid ColumnDefinitions="*,Auto,Auto">
-                                                <!-- Name like in the settings: an empty field is saved as its placeholder („Lüfter N"),
-                                                     the hardware address below tells the fans apart. -->
-                                                <StackPanel Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center">
-                                                    <TextBox Classes="ghost" Text="{Binding Name}" PlaceholderText="{Binding DefaultName}"
-                                                             MaxLength="{Binding MaxNameLength}"
-                                                             FontSize="12" Foreground="{DynamicResource TextSecondary}" />
-                                                    <TextBlock Text="{Binding FanId}" Foreground="{DynamicResource TextFaintest}" FontSize="10"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               ToolTip.Tip="{l:Tr MainWindow.HardwareAddressTooltip}" />
-                                                </StackPanel>
-                                                <!-- Identifizieren: kurz auf 100 %, andere gedrosselt - nur für steuerbare Lüfter. -->
-                                                <Button Grid.Column="1" Command="{Binding IdentifyCommand}" IsVisible="{Binding CanControl}"
-                                                        Margin="0,0,8,0" ToolTip.ShowOnDisabled="True"
-                                                        ToolTip.Tip="{Binding IdentifyTooltip}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
-                                                        <PathIcon Data="{StaticResource IconFan}" Width="13" Height="13" />
-                                                        <TextBlock Text="{l:Tr Onboarding.IdentifyButton}" />
-                                                    </StackPanel>
-                                                </Button>
-                                                <!-- Öffnet das Positions-Modal mit interaktiver Gehäuse-Vorschau; zeigt die aktuelle Wahl. -->
-                                                <Button Grid.Column="2" Click="OnPickLocation" MinWidth="190"
-                                                        HorizontalContentAlignment="Stretch"
-                                                        ToolTip.Tip="{l:Tr Onboarding.PickLocationTooltip}">
-                                                    <Grid ColumnDefinitions="*,Auto">
-                                                        <TextBlock Grid.Column="0" Text="{Binding Location.Display}"
-                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                        <PathIcon Grid.Column="1" Data="{StaticResource IconChevronDown}" Width="11" Height="11"
-                                                                  Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                                    </Grid>
-                                                </Button>
-                                            </Grid>
-                                            <!-- Temporäre Manuell-Steuerung (nur steuerbare Lüfter): hilft, den Lüfter physisch zuzuordnen.
-                                                 Beim Verlassen des Geräte-Schritts setzt der Controller sie auf Auto/Kurve zurück. -->
-                                            <StackPanel IsVisible="{Binding CanControl}" Spacing="{StaticResource SpacingXs}" Margin="0,0,0,2">
-                                                <CheckBox IsChecked="{Binding Manual.IsActive}" Content="{l:Tr Onboarding.ManualControlLabel}" FontSize="12"
-                                                          ToolTip.Tip="{l:Tr Onboarding.ManualControlTooltip}" />
-                                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource SpacingSm}"
-                                                      IsVisible="{Binding Manual.IsActive}">
-                                                    <Slider Grid.Column="0" Value="{Binding Manual.Percent}" Minimum="0" Maximum="100"
-                                                            TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding Manual.Percent, StringFormat='{}{0:0} %'}"
-                                                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
-                                                               MinWidth="40" TextAlignment="Right" />
-                                                    <TextBlock Grid.Column="2" Text="{Binding Manual.LiveRpm}" Foreground="{DynamicResource Accent}"
-                                                               VerticalAlignment="Center" FontSize="11" MinWidth="64" TextAlignment="Right" />
-                                                </Grid>
-                                            </StackPanel>
-                                        </StackPanel>
+                                        <Grid ColumnDefinitions="16,*,Auto" ColumnSpacing="{StaticResource SpacingSm}" ToolTip.Tip="{Binding StatusText}">
+                                            <Panel Grid.Column="0" VerticalAlignment="Center">
+                                                <PathIcon Data="{StaticResource IconFan}" Width="13" Height="13" Foreground="{DynamicResource TextFaintest}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='ReadOnly,Uncalibrated'}" />
+                                                <PathIcon Data="{StaticResource IconFanOff}" Width="13" Height="13" Foreground="{DynamicResource TextFaintest}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=LeftAlone}" />
+                                                <PathIcon Data="{StaticResource IconWind}" Width="13" Height="13" Foreground="{DynamicResource Accent}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Coupling}" />
+                                                <PathIcon Data="{StaticResource IconFan}" Width="13" Height="13" Foreground="{DynamicResource Accent}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Running}" />
+                                                <PathIcon Data="{StaticResource IconCheckCircle}" Width="13" Height="13" Foreground="{DynamicResource Success}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Done}" />
+                                                <PathIcon Data="{StaticResource IconAlertCircle}" Width="13" Height="13" Foreground="{DynamicResource TextFaint}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=NoTacho}" />
+                                                <PathIcon Data="{StaticResource IconAlertCircle}" Width="13" Height="13" Foreground="{DynamicResource WarningText}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Ambiguous}" />
+                                                <PathIcon Data="{StaticResource IconAlertCircle}" Width="13" Height="13" Foreground="{DynamicResource DangerAccent}"
+                                                          IsVisible="{Binding Status, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Failed}" />
+                                            </Panel>
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Live.LiveRpm}" FontSize="11" Foreground="{DynamicResource TextFaint}"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
-                    </StackPanel>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
-                    <!-- Sensor visibility, grouped: each sensor's own group, else the suggested one -->
-                    <StackPanel Spacing="{StaticResource SpacingSm}">
-                        <TextBlock Text="{l:Tr Onboarding.SensorsLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="11"
-                                   Text="{l:Tr Onboarding.SensorsHint}" />
-                        <!-- Only when something was suggested: on a re-run every sensor may already have its group. -->
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingXs}"
-                              IsVisible="{Binding HasSuggestedGroups}">
-                            <PathIcon Data="{StaticResource IconSparkle}" Width="13" Height="13"
-                                      Foreground="{DynamicResource InfoAccent}" VerticalAlignment="Top" Margin="0,1,0,0" />
-                            <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="{DynamicResource InfoText}" FontSize="11"
-                                       Text="{l:Tr Onboarding.SensorGroupsHint}" />
-                        </Grid>
-                        <Border CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource BgCard}" Padding="12">
-                            <ItemsControl ItemsSource="{Binding TemperatureSensorGroups}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Spacing="{StaticResource SpacingMd}" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="c:OnboardingSensorGroup">
-                                        <StackPanel>
-                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}" Margin="2,0,0,2">
-                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextMuted}"
-                                                           FontSize="11" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding CountText}" Foreground="{DynamicResource TextFaint}" FontSize="11" />
-                                            </StackPanel>
-                                            <ItemsControl ItemsSource="{Binding Sensors}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="c:SensorOption">
-                                                        <CheckBox IsChecked="{Binding Visible, Mode=TwoWay}" Margin="0,1">
-                                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
-                                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextSecondary}"
-                                                                           FontSize="12" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{Binding LiveValue}" Foreground="{DynamicResource TextFaint}"
-                                                                           FontSize="11" VerticalAlignment="Center" />
-                                                            </StackPanel>
-                                                        </CheckBox>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
+                            <!-- The selected fan: name, whether LinFan controls it, position (the way by keyboard) and direction - in a
+                                 laptop what it cools -, calibrate it alone, identify. -->
+                            <Border Classes="block" IsVisible="{Binding HasSelectedFan}" Padding="12" VerticalAlignment="Top"
+                                    ctrl:FlexRow.Basis="220" ctrl:FlexRow.Grow="1">
+                                <StackPanel Spacing="{StaticResource SpacingSm}" DataContext="{Binding SelectedFan}" x:DataType="c:OnboardingFanRow">
+                                    <StackPanel>
+                                        <TextBlock Text="{l:Tr Onboarding.FanNameField}" FontSize="12" Foreground="{DynamicResource TextFaint}" Margin="0,0,0,4" />
+                                        <!-- Like the settings: an empty field is saved as its placeholder ("Fan N"). A plain field: the label names it. -->
+                                        <TextBox Text="{Binding Name}" PlaceholderText="{Binding DefaultName}"
+                                                 MaxLength="{Binding MaxNameLength}" FontSize="13" FontWeight="SemiBold"
+                                                 AutomationProperties.Name="{l:Tr Onboarding.FanNameFieldName}" />
+                                        <TextBlock Text="{Binding FanId}" Foreground="{DynamicResource TextFaintest}" FontSize="10"
+                                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{l:Tr MainWindow.HardwareAddressTooltip}" />
+                                    </StackPanel>
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap">
+                                        <Run Text="{Binding StatusText}" />
+                                        <Run Text=" · " />
+                                        <Run Text="{Binding Live.LiveRpm}" />
+                                    </TextBlock>
+                                    <TextBlock Classes="hint" Text="{Binding AutoMarkedNote}" TextWrapping="Wrap"
+                                               IsVisible="{Binding IsAutoMarked}" />
+                                    <!-- Whether LinFan controls it, and whether it is a water pump: the marking is saved at once, so no
+                                         calibration runs the pump out. Both switches in one tight block - the step has to fit
+                                         without scrolling. -->
+                                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource SpacingSm}"
+                                          RowSpacing="{StaticResource SpacingXs}" IsVisible="{Binding CanControl}">
+                                        <ToggleSwitch Name="ControlSwitch" IsChecked="{Binding IsManaged}" IsEnabled="{Binding CanToggleManaged}"
+                                                      OnContent="{x:Null}" OffContent="{x:Null}" MinWidth="0" MinHeight="0" Height="24"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip.Tip="{Binding ControlTooltip}" ToolTip.ShowOnDisabled="True"
+                                                      AutomationProperties.Name="{Binding ControlName}" />
+                                        <TextBlock Grid.Column="1" Text="{l:Tr Onboarding.ControlLabel}" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                        <ToggleSwitch Name="PumpSwitch" Grid.Row="1" IsChecked="{Binding IsPump}" IsEnabled="{Binding CanTogglePump}"
+                                                      OnContent="{x:Null}" OffContent="{x:Null}" MinWidth="0" MinHeight="0" Height="24"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip.Tip="{Binding PumpTooltip}" ToolTip.ShowOnDisabled="True"
+                                                      AutomationProperties.Name="{Binding PumpName}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{l:Tr Onboarding.PumpLabel}" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                                                   ToolTip.Tip="{Binding PumpTooltip}" />
+                                    </Grid>
+                                    <!-- „Bei 0 % anhalten": preset after the calibration, locked with its reason where the fan cannot stop. -->
+                                    <StackPanel Spacing="4" IsVisible="{Binding ShowsStopAtZero}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
+                                            <ToggleSwitch Name="SilentStopSwitch" IsChecked="{Binding StopAtZero}" IsEnabled="{Binding CanToggleStopAtZero}"
+                                                          OnContent="{x:Null}" OffContent="{x:Null}" MinWidth="0" VerticalAlignment="Center"
+                                                          ToolTip.Tip="{l:Tr SilentStop.Tooltip}" ToolTip.ShowOnDisabled="True"
+                                                          AutomationProperties.Name="{Binding StopAtZeroName}" />
+                                            <TextBlock Text="{l:Tr SilentStop.Label}" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                                                       VerticalAlignment="Center" ToolTip.Tip="{l:Tr SilentStop.Tooltip}" />
                                         </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
-                    </StackPanel>
+                                        <TextBlock Classes="hint" Text="{Binding StopAtZeroNote}" TextWrapping="Wrap" IsVisible="{Binding HasStopAtZeroNote}" />
+                                    </StackPanel>
+                                    <TextBlock Classes="hint" Text="{l:Tr SilentStop.ReasonOutdated}" TextWrapping="Wrap" IsVisible="{Binding ShowsOutdatedNote}" />
+                                    <StackPanel Spacing="4" IsVisible="{Binding $parent[Window].((c:OnboardingController)DataContext).IsLaptop}">
+                                        <TextBlock Text="{l:Tr Onboarding.CoolsLabel}" FontSize="12" Foreground="{DynamicResource TextFaint}" />
+                                        <ListBox Name="CoolsSwitch" Classes="seg" ctrl:AlwaysSelected.IsEnabled="True" AutoScrollToSelectedItem="False"
+                                                 HorizontalAlignment="Left"
+                                                 SelectedIndex="{Binding $parent[Window].((c:OnboardingController)DataContext).SelectedCoolsIndex}"
+                                                 AutomationProperties.Name="{l:Tr Onboarding.CoolsName}">
+                                            <ListBoxItem Content="{l:Tr Onboarding.CoolsCpu}" />
+                                            <ListBoxItem Content="{l:Tr Onboarding.CoolsGpu}" />
+                                            <ListBoxItem Content="{l:Tr Onboarding.CoolsBoth}" />
+                                        </ListBox>
+                                    </StackPanel>
+                                    <ctrl:ChoiceChip Name="PositionChip" HorizontalAlignment="Left" MaxWidth="210"
+                                                     IsVisible="{Binding !$parent[Window].((c:OnboardingController)DataContext).IsLaptop}"
+                                                     Label="{l:Tr Onboarding.PositionChip}" ValueMaxWidth="140"
+                                                     Value="{Binding $parent[Window].((c:OnboardingController)DataContext).SelectedLocationLabel}"
+                                                     Items="{Binding $parent[Window].((c:OnboardingController)DataContext).PositionMenu}"
+                                                     ItemTheme="{StaticResource DetailMenuItem}" ToolTip.Tip="{l:Tr Onboarding.PositionChipTooltip}"
+                                                     AutomationProperties.Name="{Binding $parent[Window].((c:OnboardingController)DataContext).SelectedLocationLabel}" />
+                                    <ListBox Name="DirectionSwitch" Classes="seg" ctrl:AlwaysSelected.IsEnabled="True" AutoScrollToSelectedItem="False"
+                                             HorizontalAlignment="Left" SelectedIndex="{Binding DirectionIndex}"
+                                             IsVisible="{Binding $parent[Window].((c:OnboardingController)DataContext).SelectedCanFlip}"
+                                             AutomationProperties.Name="{l:Tr FanLocationDialog.Direction}">
+                                        <ListBoxItem Content="{l:Tr FanLocation.Intake}" />
+                                        <ListBoxItem Content="{l:Tr FanLocation.Exhaust}" />
+                                    </ListBox>
+                                    <WrapPanel ItemSpacing="{StaticResource SpacingSm}" LineSpacing="{StaticResource SpacingSm}" IsVisible="{Binding CanControl}">
+                                        <Button Name="CalibrateFanButton" Command="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedCommand}"
+                                                Content="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedLabel}"
+                                                ToolTip.Tip="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedTooltip}"
+                                                ToolTip.ShowOnDisabled="True" />
+                                        <Button Command="{Binding IdentifyCommand}" ToolTip.Tip="{Binding IdentifyTooltip}" ToolTip.ShowOnDisabled="True">
+                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
+                                                <PathIcon Data="{StaticResource IconFan}" Width="13" Height="13" />
+                                                <TextBlock Text="{l:Tr Onboarding.IdentifyButton}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </ctrl:FlexRow>
+                    </Grid>
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Schritt 3: Profil wählen -->
+            <!-- Airflow & profile: balance, notices and schema as under Settings › Airflow, then the profile. A fan or a notice
+                 leads back to the fans step. -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                      ConverterParameter=ChooseProfile}">
-                <StackPanel Spacing="{StaticResource SpacingXl}">
-                    <TextBlock Text="{l:Tr Onboarding.ProfileTitle}" FontSize="18" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimary}" />
-
-                    <!-- Primär-Sensor (nur im Fallback ohne Airflow-Positionen) -->
-                    <StackPanel Spacing="{StaticResource SpacingXs}" IsVisible="{Binding !UseAirflowProfiles}">
-                        <TextBlock Text="{l:Tr Onboarding.PrimarySensorLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="11"
-                                   Text="{l:Tr Onboarding.PrimarySensorHint}" />
-                        <!-- Quiet choice chip: the sensor and its live value; the menu groups the sensors like the devices step. -->
-                        <Button Classes="chip" Name="PrimarySensorChip" Padding="10,5" HorizontalAlignment="Left"
-                                AutomationProperties.Name="{Binding PrimarySensorChipName}">
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <TextBlock Text="{Binding SelectedPrimarySensor.Name}" FontSize="13" MaxWidth="320"
-                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                           IsVisible="{Binding SelectedPrimarySensor, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                <TextBlock Text="{Binding SelectedPrimarySensor.LiveValue}" FontSize="13" Foreground="{DynamicResource TextFaint}"
-                                           VerticalAlignment="Center"
-                                           IsVisible="{Binding SelectedPrimarySensor, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                <TextBlock Text="{l:Tr Onboarding.PrimarySensorNone}" FontSize="13" Foreground="{DynamicResource TextMuted}"
-                                           VerticalAlignment="Center"
-                                           IsVisible="{Binding SelectedPrimarySensor, Converter={x:Static ObjectConverters.IsNull}}" />
-                                <PathIcon Data="{StaticResource IconChevronDown}" Width="10" Height="10"
-                                          Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <Button.Flyout>
-                                <MenuFlyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="choiceMenu"
-                                            ItemsSource="{Binding PrimarySensorMenu}"
-                                            ItemContainerTheme="{StaticResource DetailMenuItem}" />
-                            </Button.Flyout>
-                        </Button>
+                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Airflow}">
+                <StackPanel Spacing="14" Margin="0,0,6,0">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="wzTitle" Text="{Binding AirflowTitle}" />
+                        <TextBlock Text="{Binding AirflowIntro}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextMuted}" />
                     </StackPanel>
 
-                    <!-- Airflow-Modus: die Profile entstehen aus den Einbau-Positionen (Rollen-Kurven je Lüfter) -->
-                    <StackPanel Spacing="{StaticResource SpacingSm}" IsVisible="{Binding UseAirflowProfiles}">
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" FontSize="12"
-                                   Text="{l:Tr Onboarding.AirflowProfilesIntro}" />
-                        <TextBlock Text="{Binding AirflowPressureText}" Foreground="{DynamicResource InfoText}"
-                                   FontSize="12" TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{Binding AirflowHints}">
+                    <StackPanel Spacing="14" IsVisible="{Binding UseAirflowProfiles}">
+                        <!-- A laptop has no balance (its fans blow straight out); its notices - a missing CPU sensor - stay. -->
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                            <Border Grid.Column="0" Classes="block" VerticalAlignment="Top" IsVisible="{Binding !IsLaptop}">
+                                <ctrl:AirflowBalanceCard DataContext="{Binding AirflowBalance}" />
+                            </Border>
+                            <Border Classes="block wzHints" Classes.wide="{Binding IsLaptop}" VerticalAlignment="Top"
+                                    IsVisible="{Binding HasAirflowHints}" AutomationProperties.Name="{l:Tr Airflow.HintsName}">
+                                <ctrl:AirflowHintList Hints="{Binding AirflowHints}" />
+                            </Border>
+                        </Grid>
+
+                        <StackPanel Spacing="{StaticResource SpacingSm}" IsVisible="{Binding !IsLaptop}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Classes="blockTitle" Text="{l:Tr Onboarding.CaseTitle}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding CaseTypeLabel}" FontSize="12" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ctrl:CaseSchemaView Zones="{Binding AirflowZones}" Tray="{Binding AirflowTray}" CaseHeight="380"
+                                                 CaseType="{Binding CaseType}" Caption="{Binding CaseCaption}"
+                                                 AutomationProperties.Name="{l:Tr Airflow.CaseName}" />
+                        </StackPanel>
+
+                        <!-- Profile: all three come from the positions; the choice is the one LinFan starts with. -->
+                        <Border Classes="block">
+                            <StackPanel Spacing="{StaticResource SpacingMd}">
+                                <WrapPanel ItemSpacing="12" LineSpacing="8">
+                                    <TextBlock Classes="blockTitle" Text="{l:Tr Onboarding.ProfileTitle}" VerticalAlignment="Center" />
+                                    <ListBox Name="ProfileSwitch" Classes="seg" ctrl:AlwaysSelected.IsEnabled="True" AutoScrollToSelectedItem="False"
+                                             ItemsSource="{Binding ProfileOptions}" SelectedItem="{Binding SelectedProfile}"
+                                             AutomationProperties.Name="{l:Tr Onboarding.ProfileTitle}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="c:ProfileOption">
+                                                <TextBlock Text="{Binding DisplayName}" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock Text="{Binding SelectedProfileDescription}" FontSize="12" Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </WrapPanel>
+                                <WrapPanel ItemSpacing="12" LineSpacing="6">
+                                    <TextBlock Text="{l:Tr Airflow.AggregationLabel}" FontSize="12" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
+                                    <ListBox Name="AggregationSwitch" Classes="seg" ctrl:AlwaysSelected.IsEnabled="True" AutoScrollToSelectedItem="False"
+                                             ItemsSource="{Binding AirflowAggregationOptions}" SelectedItem="{Binding SelectedAirflowAggregation}"
+                                             AutomationProperties.Name="{l:Tr Airflow.AggregationLabel}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="c:AirflowAggregationOption">
+                                                <TextBlock Text="{Binding Display}" ToolTip.Tip="{Binding Hint}" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock Text="{Binding SelectedAirflowAggregation.Summary}" FontSize="12" Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </WrapPanel>
+                                <TextBlock Text="{l:Tr Onboarding.ProfileRolesHint}" FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap" />
+                                <ctrl:AirflowRoleList Roles="{Binding AirflowRoles}" MinTileWidth="200" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Without positions: one sensor drives every fan. -->
+                    <StackPanel Spacing="14" IsVisible="{Binding !UseAirflowProfiles}">
+                        <Border Classes="block">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <PathIcon Grid.Column="0" Data="{StaticResource IconInfo}" Width="14" Height="14"
+                                          Foreground="{DynamicResource InfoAccent}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{l:Tr Onboarding.PositionsHint}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Content="{l:Tr Airflow.ToFans}" Command="{Binding GoToStepCommand}"
+                                        CommandParameter="{x:Static c:OnboardingStep.Fans}" FontSize="12" Padding="8,3" MinHeight="0" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Spacing="{StaticResource SpacingXs}">
+                            <TextBlock Text="{l:Tr Onboarding.PrimarySensorLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="11"
+                                       Text="{l:Tr Onboarding.PrimarySensorHint}" />
+                            <!-- Quiet choice chip: the sensor and its live value; the menu groups the sensors by group. -->
+                            <Button Classes="chip" Name="PrimarySensorChip" Padding="10,5" HorizontalAlignment="Left"
+                                    AutomationProperties.Name="{Binding PrimarySensorChipName}">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <TextBlock Text="{Binding SelectedPrimarySensor.Name}" FontSize="13" MaxWidth="320"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               IsVisible="{Binding SelectedPrimarySensor, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <TextBlock Text="{Binding SelectedPrimarySensor.LiveValue}" FontSize="13" Foreground="{DynamicResource TextFaint}"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding SelectedPrimarySensor, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <TextBlock Text="{l:Tr Onboarding.PrimarySensorNone}" FontSize="13" Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding SelectedPrimarySensor, Converter={x:Static ObjectConverters.IsNull}}" />
+                                    <PathIcon Data="{StaticResource IconChevronDown}" Width="10" Height="10"
+                                              Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="choiceMenu"
+                                                ItemsSource="{Binding PrimarySensorMenu}"
+                                                ItemContainerTheme="{StaticResource DetailMenuItem}" />
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource SpacingXs}">
+                            <TextBlock Text="{l:Tr Onboarding.FanProfileLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
+                            <ListBox Name="ProfileList" ItemsSource="{Binding ProfileOptions}" SelectedItem="{Binding SelectedProfile}"
+                                     Background="Transparent" BorderThickness="0">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="c:ProfileOption">
+                                        <StackPanel Spacing="{StaticResource SpacingXxs}" Margin="0,2">
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{DynamicResource TextHeading}" />
+                                            <TextBlock Text="{Binding Description}" Foreground="{DynamicResource TextFaint}" FontSize="11" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </StackPanel>
+                    <!-- The fail-safe limit: a first run starts from the one suggested for the CPU; sent with "Finish". Not offered
+                         offline, in a dry run or to a service that cannot take it (ShowFailSafe). -->
+                    <Border Classes="block" Name="FailSafeBlock" IsVisible="{Binding ShowFailSafe}">
+                        <StackPanel Spacing="{StaticResource SpacingMd}">
+                            <WrapPanel ItemSpacing="10" LineSpacing="6">
+                                <TextBlock Classes="blockTitle" Text="{l:Tr Program.LimitTitle}" VerticalAlignment="Center" />
+                                <ctrl:StatusChip Text="{Binding FailSafeChipText}" Tone="{Binding FailSafeChipTone}" />
+                            </WrapPanel>
+                            <TextBlock Classes="blockSub" Text="{l:Tr Program.LimitDesc}" TextWrapping="Wrap" />
+                            <Grid ColumnDefinitions="*,64,Auto" ColumnSpacing="12">
+                                <Slider Grid.Column="0" Name="FailSafeSlider" TickFrequency="1"
+                                        Minimum="{x:Static c:ProgramController.MinLimitC}" Maximum="{Binding FailSafeMax}"
+                                        IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5" Value="{Binding FailSafeLimit}"
+                                        AutomationProperties.Name="{l:Tr Program.LimitSliderName}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding FailSafeLimitText}" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextHeading}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Command="{Binding ResetFailSafeCommand}" Content="{Binding FailSafeResetLabel}"
+                                        ToolTip.Tip="{l:Tr Program.LimitSuggestedTooltip}" VerticalAlignment="Center" />
+                            </Grid>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingSm}">
+                                <PathIcon Grid.Column="0" Data="{StaticResource IconThermometer}" Width="13" Height="13"
+                                          Foreground="{DynamicResource TextFaint}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding FailSafeReason}" FontSize="12" Foreground="{DynamicResource TextMuted}"
+                                           TextWrapping="Wrap" />
+                            </Grid>
+                            <TextBlock Text="{Binding FailSafeWarning}" FontSize="12" Foreground="{DynamicResource WarningText}" TextWrapping="Wrap"
+                                       IsVisible="{Binding FailSafeWarning, Converter={x:Static acv:StringConverters.IsNotNullOrEmpty}}" />
+                            <TextBlock Text="{Binding FailSafeChangeNote}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"
+                                       IsVisible="{Binding FailSafeChangeNote, Converter={x:Static acv:StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Done: what was set up as tiles (a click leads back to the step), the theme, what comes next. -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Done}">
+                <StackPanel Spacing="18" Margin="0,0,6,0">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <PathIcon Grid.Column="0" Data="{StaticResource IconCheckCircle}" Width="30" Height="30"
+                                  Foreground="{DynamicResource Success}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Classes="wzTitle" Text="{l:Tr Onboarding.DoneTitle}" />
+                            <TextBlock Text="{Binding DoneLead}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Spacing="{StaticResource SpacingSm}">
+                        <ItemsControl ItemsSource="{Binding DoneTiles}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="{Binding DoneTiles.Count}" ColumnSpacing="{StaticResource SpacingSm}" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="sys:String">
-                                    <TextBlock Text="{Binding}" Foreground="{DynamicResource WarningText}" FontSize="11"
-                                               TextWrapping="Wrap" Margin="0,1" />
+                                <DataTemplate x:DataType="c:OnboardingDoneTile">
+                                    <Button Classes="wzTile" Command="{Binding Go}" ToolTip.Tip="{l:Tr Onboarding.DoneTileTooltip}">
+                                        <StackPanel Spacing="4">
+                                            <PathIcon Data="{Binding IconKey, Converter={x:Static conv:ResourceKeyConverter.Instance}}" Width="15" Height="15"
+                                                      HorizontalAlignment="Left" Foreground="{DynamicResource Accent}" />
+                                            <TextBlock Text="{Binding Value}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource TextFaint}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{l:Tr Onboarding.AirflowFansLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
-                        <Border CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource BgCard}" Padding="12">
-                            <ItemsControl ItemsSource="{Binding AirflowSummary}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="c:AirflowSuggestionRow">
-                                        <Grid ColumnDefinitions="*,Auto" Margin="0,2" ToolTip.Tip="{Binding Reason}">
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
-                                                <TextBlock Text="{Binding FanName}" Foreground="{DynamicResource TextSecondary}"
-                                                           FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding LocationDisplay}" Foreground="{DynamicResource TextFaint}"
-                                                           FontSize="11" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding CurveName}" Foreground="{DynamicResource Accent}"
-                                                       FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
+                        <TextBlock Text="{Binding DoneLeftAloneText}" FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasLeftAlone}" />
+                        <TextBlock Text="{Binding DoneNotConnectedText}" FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasDoneNotConnected}" />
+                        <!-- Intended behaviour, not a footnote: the fans standing still later should not surprise. -->
+                        <TextBlock Text="{Binding DoneSilentStopText}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasDoneSilentStop}" />
                     </StackPanel>
 
-                    <!-- Profil-Auswahl (Einzelauswahl via ListBox) -->
-                    <StackPanel Spacing="{StaticResource SpacingXs}">
-                        <TextBlock Text="{l:Tr Onboarding.FanProfileLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12"
-                                   Margin="0,6,0,0" />
-                        <ListBox ItemsSource="{Binding ProfileOptions}"
-                                 SelectedItem="{Binding SelectedProfile}"
-                                 Background="Transparent" BorderThickness="0">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="c:ProfileOption">
-                                    <StackPanel Spacing="{StaticResource SpacingXxs}" Margin="0,2">
-                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextHeading}" />
-                                        <TextBlock Text="{Binding Description}" Foreground="{DynamicResource TextFaint}"
-                                                   FontSize="11" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                    <!-- The theme as under Settings › Darstellung; the choice applies right away, here too. -->
+                    <StackPanel Spacing="{StaticResource SpacingSm}" IsVisible="{Binding HasAppearance}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Classes="blockTitle" Text="{l:Tr Onboarding.ThemeTitle}" />
+                            <TextBlock Grid.Column="1" Text="{l:Tr Onboarding.ThemeHint}" FontSize="11" Foreground="{DynamicResource TextFaint}"
+                                       VerticalAlignment="Bottom" />
+                        </Grid>
+                        <ctrl:ThemePicker DataContext="{Binding Appearance}" MinTileWidth="150" PreviewHeight="58" />
                     </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
 
-            <!-- Step 4: done (reachable only through a successful Finish - the receipt page). Scrollable since the
-                 step indicator above now takes part of the fixed window's height. -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                      ConverterParameter=Done}">
-                <StackPanel Spacing="{StaticResource SpacingXl}">
-                    <TextBlock Text="{l:Tr Onboarding.DoneTitle}" FontSize="18" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimary}" />
-
-                    <!-- Was wurde eingerichtet -->
-                    <Border CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource BgCard}" Padding="12">
-                        <StackPanel Spacing="{StaticResource SpacingXs}">
-                            <TextBlock Text="{Binding DoneCalibrationSummary}" Foreground="{DynamicResource TextSecondary}"
-                                       FontSize="12" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding DonePositionsSummary}" Foreground="{DynamicResource TextSecondary}"
-                                       FontSize="12" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding DoneProfileSummary}" Foreground="{DynamicResource TextSecondary}"
-                                       FontSize="12" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" FontSize="13"
-                               Text="{l:Tr Onboarding.DoneIntro}" />
-                    <StackPanel Spacing="{StaticResource SpacingSm}">
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="12"
-                                   Text="{l:Tr Onboarding.DoneOverview}" />
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="12"
-                                   Text="{l:Tr Onboarding.DoneCurves}" />
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="12"
-                                   Text="{l:Tr Onboarding.DoneSettings}" />
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="blockTitle" Text="{l:Tr Onboarding.NextTitle}" />
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                            <PathIcon Grid.Row="0" Data="{StaticResource IconGauge}" Width="16" Height="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Top" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" TextWrapping="Wrap" FontSize="12">
+                                <Run Text="{l:Tr Onboarding.NextOverviewTitle}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{l:Tr Onboarding.NextOverview}" Foreground="{DynamicResource TextMuted}" />
+                            </TextBlock>
+                            <PathIcon Grid.Row="1" Data="{StaticResource IconChartLine}" Width="16" Height="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Top" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" FontSize="12">
+                                <Run Text="{l:Tr Onboarding.NextCurvesTitle}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{l:Tr Onboarding.NextCurves}" Foreground="{DynamicResource TextMuted}" />
+                            </TextBlock>
+                            <PathIcon Grid.Row="2" Data="{StaticResource IconCog}" Width="16" Height="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Top" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" FontSize="12">
+                                <Run Text="{l:Tr Onboarding.NextSettingsTitle}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{l:Tr Onboarding.NextSettings}" Foreground="{DynamicResource TextMuted}" />
+                            </TextBlock>
+                            <PathIcon Grid.Row="3" Data="{StaticResource IconThermometer}" Width="16" Height="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Top" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" TextWrapping="Wrap" FontSize="12">
+                                <Run Text="{l:Tr Onboarding.NextSensorsTitle}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{l:Tr Onboarding.NextSensors}" Foreground="{DynamicResource TextMuted}" />
+                            </TextBlock>
+                        </Grid>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 
         </Panel>
 
-        <!-- Navigations-Leiste -->
-        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="0,20,0,0">
+        <!-- Navigation: locked while the calibration runs (its card has „Abbrechen"). -->
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="0,18,0,0">
 
-            <!-- Überspringen (global - nicht auf Done, dort ist die Config bereits gespeichert) -->
+            <!-- Skip (not on Done, the config is saved there) -->
             <Button Grid.Column="0" Content="{l:Tr Onboarding.SkipWizard}"
                     Command="{Binding SkipCommand}"
                     Foreground="{DynamicResource TextFaint}"
-                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                ConverterParameter='Welcome,Calibration,Devices,ChooseProfile'}" />
+                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='Welcome,Fans,Airflow'}" />
 
-            <!-- Statusmeldung Mitte (nur bei nicht-leerer Meldung) -->
             <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" Foreground="{DynamicResource DangerAccent}"
                        FontSize="11" VerticalAlignment="Center" Margin="8,0" TextWrapping="Wrap"
                        IsVisible="{Binding StatusMessage, Converter={x:Static acv:StringConverters.IsNotNullOrEmpty}}" />
 
-            <!-- Zurück (alle Schritte außer Welcome und Done - auf Done ist bereits gespeichert) -->
-            <Button Grid.Column="2" Content="{l:Tr Onboarding.Back}"
-                    Command="{Binding BackCommand}"
-                    Margin="0,0,8,0"
-                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                ConverterParameter='Calibration,Devices,ChooseProfile'}" />
+            <Button Grid.Column="2" Content="{l:Tr Onboarding.Back}" Command="{Binding BackCommand}" Margin="0,0,8,0"
+                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='Fans,Airflow,Done'}" />
 
-            <!-- Weiter (Welcome + Calibration + Devices) -->
-            <Button Grid.Column="3" Classes="primary" Content="{l:Tr Onboarding.Next}"
-                    Command="{Binding NextCommand}"
-                    Margin="0,0,8,0"
-                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                ConverterParameter='Welcome,Calibration,Devices'}" />
+            <Button Grid.Column="3" Classes="primary" Content="{l:Tr Onboarding.Next}" Command="{Binding NextCommand}" Margin="0,0,8,0"
+                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='Welcome,Fans'}" />
 
-            <!-- Fertigstellen (nur ChooseProfile - speichert und wechselt zur Done-Seite) -->
-            <Button Grid.Column="4" Classes="primary" Content="{l:Tr Onboarding.Finish}"
-                    Command="{Binding FinishCommand}"
+            <Button Grid.Column="4" Classes="primary" Content="{l:Tr Onboarding.Finish}" Command="{Binding FinishCommand}"
                     IsEnabled="{Binding CanFinish}"
-                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                ConverterParameter=ChooseProfile}" />
+                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Airflow}" />
 
-            <!-- Schließen (nur Done - Config ist gespeichert) -->
-            <Button Grid.Column="5" Classes="primary" Content="{l:Tr Onboarding.Close}"
-                    Command="{Binding CloseCommand}"
-                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance},
-                                ConverterParameter=Done}" />
-
+            <Button Grid.Column="5" Classes="primary" Content="{l:Tr Onboarding.Close}" Command="{Binding CloseCommand}"
+                    IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Done}" />
         </Grid>
     </Grid>
 </Window>

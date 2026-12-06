@@ -80,7 +80,7 @@ public sealed class JsonConfigStore : IConfigStore
         long length = stream.Length;
         if (length > MaxLoadBytes)
             throw new InvalidOperationException(
-                $"Konfiguration unter {ConfigPath} ist mit {length} Bytes zu groß (max. {MaxLoadBytes}).");
+                $"Config at {ConfigPath} is too large at {length} bytes (max. {MaxLoadBytes}).");
 
         AppConfig config;
         try
@@ -93,7 +93,7 @@ public sealed class JsonConfigStore : IConfigStore
         catch (JsonException ex)
         {
             throw new InvalidOperationException(
-                $"Konfiguration unter {ConfigPath} ist beschädigt: {ex.Message}", ex);
+                $"Config at {ConfigPath} is damaged: {ex.Message}", ex);
         }
 
         NarrowToOwnerOnly(stream.SafeFileHandle);
@@ -138,7 +138,7 @@ public sealed class JsonConfigStore : IConfigStore
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(config, Options);
         if (json.Length > MaxSaveBytes)
             throw new InvalidOperationException(
-                $"Konfiguration mit {json.Length} Bytes zu groß (max. {MaxSaveBytes}) - nicht gespeichert.");
+                $"Config too large at {json.Length} bytes (max. {MaxSaveBytes}) - not saved.");
 
         // A fresh, unpredictable temp name created exclusively: CreateNew refuses anything already there - a symlink
         // a user planted in a config folder they own included (a root daemon run with the user's HOME; /etc/linfan is

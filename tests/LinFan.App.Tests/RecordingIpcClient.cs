@@ -44,8 +44,14 @@ internal sealed class RecordingIpcClient(bool reachable = true) : IIpcClient
         await Task.Delay(Timeout.Infinite, ct);
     }
 
+    /// <summary>
+    /// Records the commands the monitor sends for its callers; the log stream it asks for on every connect is protocol,
+    /// not one of them.
+    /// </summary>
     public Task SendCommandAsync(IpcCommand command, CancellationToken ct = default)
     {
+        if (command.Command == IpcCommand.LogStream)
+            return Task.CompletedTask;
         lock (Sent)
             Sent.Add(command);
         return Task.CompletedTask;

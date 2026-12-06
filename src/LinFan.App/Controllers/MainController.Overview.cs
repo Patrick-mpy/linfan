@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
+using LinFan.Core.Services;
 
 namespace LinFan.App.Controllers;
 
@@ -21,14 +23,18 @@ public partial class MainController
     private string _loopsSignature = "";
     private string _visibleFansSignature = "";
     private MonitorSnapshot? _lastLive;
+    private IReadOnlySet<string>? _hintsNearLimit; // of the last snapshot, for a rebuild between ticks
     private DateTimeOffset _lastLiveAt;
     private bool _hintsConnected;
 
     /// <summary>One row per curve of the running profile that has a sensor and a fan.</summary>
     public ObservableCollection<LoopRow> Loops { get; } = new();
 
-    /// <summary>The hints behind the status tile, heaviest first.</summary>
+    /// <summary>The overview's hints, heaviest first - the hint strip below the tiles.</summary>
     public ObservableCollection<OverviewHint> Hints { get; } = new();
+
+    /// <summary>The hints after the first: the strip lists them below it while <see cref="IsHintsOpen"/>.</summary>
+    public ObservableCollection<OverviewHint> MoreHints { get; } = new();
 
     /// <summary>Asks the view to scroll to a section (pure UI, done in the code-behind).</summary>
     public event EventHandler<OverviewSection>? OverviewScrollRequested;
@@ -49,16 +55,59 @@ public partial class MainController
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusIsNotice), nameof(StatusIsCritical))]
-    private OverviewStatus _overviewStatus = new(OverviewLevel.Ok, "", "", null);
+    private OverviewStatus _overviewStatus = new(OverviewLevel.Ok, "", "");
 
     public bool StatusIsNotice => OverviewStatus.Level == OverviewLevel.Notice;
     public bool StatusIsCritical => OverviewStatus.Level == OverviewLevel.Critical;
 
-    /// <summary>The hottest-sensor, fans and profile tiles and the section captions.</summary>
+    /// <summary>The hottest-sensor, average and fans tiles, the running profile's name and the section captions.</summary>
     [ObservableProperty] private OverviewTiles _tiles = OverviewTiles.Empty;
 
-    /// <summary>The hint list below the tiles is open (only possible while there are hints).</summary>
+    /// <summary>The heaviest hint: it always stands on top of the strip, with its action.</summary>
+    [ObservableProperty] private OverviewHint? _firstHint;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHints), nameof(HasMoreHints))]
+    private int _hintCount;
+
+    /// <summary>The hints after the first are listed too (only possible from two hints on).</summary>
     [ObservableProperty] private bool _isHintsOpen;
+
+    /// <summary>The "+N" button's tooltip: show the other hints, or hide them again.</summary>
+    [ObservableProperty] private string _toggleHintsTooltip = "";
+
+    /// <summary>The "+N" button's accessible name: its visible text first, so voice control finds it by what it shows.</summary>
+    [ObservableProperty] private string _toggleHintsName = "";
+
+    /// <summary>Without hints the strip says that temperatures and fans are within range.</summary>
+    public bool HasHints => HintCount > 0;
+
+    /// <summary>From two hints on the strip offers the rest ("+N").</summary>
+    public bool HasMoreHints => HintCount > 1;
+
+    /// <summary>"+2 more" on the button that lists the other hints.</summary>
+    [ObservableProperty] private string _moreHintsText = "";
+
+    /// <summary>
+    /// The strip without hints: within range - or, without a single readable sensor, that LinFan finds none (then
+    /// "within range" would claim what nothing measures).
+    /// </summary>
+    [ObservableProperty] private string _noHintsText = "";
+
+    /// <summary>The strip without hints has a readable sensor behind it: a check mark, else the info shape.</summary>
+    [ObservableProperty] private bool _noHintsAllGood = true;
+
+    partial void OnIsHintsOpenChanged(bool value) => RefreshToggleHintsTooltip();
+
+    /// <summary>With every hint rebuild too, so the texts follow the count and a language switch.</summary>
+    private void RefreshToggleHintsTooltip()
+    {
+        Localizer l = Localizer.Instance;
+        int more = Math.Max(0, HintCount - 1);
+        MoreHintsText = more == 1 ? l["Overview.MoreHintOne"] : l.Format("Overview.MoreHints", more);
+        ToggleHintsTooltip = l[IsHintsOpen ? "Overview.HideMoreHints" : "Overview.ShowMoreHints"];
+        ToggleHintsName = $"{MoreHintsText} - {ToggleHintsTooltip}";
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowNoLoops))]
@@ -69,7 +118,16 @@ public partial class MainController
     [RelayCommand(CanExecute = nameof(CanToggleHints))]
     private void ToggleHints() => IsHintsOpen = !IsHintsOpen;
 
-    private bool CanToggleHints() => Hints.Count > 0;
+    private bool CanToggleHints() => HasMoreHints;
+
+    /// <summary>The status tile: opens the rest of the hints (when there is a rest) and brings the strip into view.</summary>
+    [RelayCommand]
+    private void ShowHints()
+    {
+        if (HasMoreHints)
+            IsHintsOpen = true;
+        OverviewScrollRequested?.Invoke(this, OverviewSection.Hints);
+    }
 
     [RelayCommand]
     private void ShowTemperatures() => OverviewScrollRequested?.Invoke(this, OverviewSection.Temperatures);
@@ -77,7 +135,7 @@ public partial class MainController
     [RelayCommand]
     private void ShowFans() => OverviewScrollRequested?.Invoke(this, OverviewSection.Fans);
 
-    /// <summary>The profile tile: the running profile in the curves tab's profile pane.</summary>
+    /// <summary>The profile menu's "Edit profiles …": the running profile in the curves tab's profile pane.</summary>
     [RelayCommand]
     private void OpenRunningProfile()
     {
@@ -130,14 +188,8 @@ public partial class MainController
     }
 
     /// <summary>Recomputes the overview from the last connected snapshot (every tick, connected or not).</summary>
-    private void ApplyOverview(MonitorSnapshot snapshot)
+    private void ApplyOverview(MonitorSnapshot snapshot, bool fresh)
     {
-        if (snapshot.Connected)
-        {
-            _lastLive = snapshot;
-            _lastLiveAt = _clock.GetLocalNow();
-            HasLiveData = true;
-        }
         if (_lastLive is not { } live)
             return;
 
@@ -150,26 +202,34 @@ public partial class MainController
         foreach (LoopRow loop in Loops)
         {
             bool daemonEnabled = live.Config.Curves.FirstOrDefault(c => c.Id == loop.Curve.Id)?.Enabled ?? loop.Curve.Enabled;
-            loop.Refresh(canToggle: Connected, daemonEnabled);
+            loop.Refresh(canToggle: Connected, daemonEnabled, fresh: fresh && snapshot.Connected);
         }
         foreach (SensorGroup tile in SensorGroups)
             tile.Refresh();
         ApplyHints(live);
-        Tiles = OverviewTiles.Build(live, Connected, Editor.HasUnsavedChanges);
+        Tiles = OverviewTiles.Build(live, Connected);
+        NoHintsAllGood = Tiles.HasReadableSensor;
+        NoHintsText = Localizer.Instance[NoHintsAllGood ? "Overview.NoHints" : "Overview.NoSensorsFound"];
     }
 
     private void ApplyFanControl(MonitorSnapshot live)
     {
-        string blocked = DeviceActionBlock.Reason(Connected, live.DryRun, DeviceActionBlock.Busy(live));
+        string blocked = DeviceActionBlock.Reason(Connection.Problem, live.DryRun, DeviceActionBlock.Busy(live),
+            Editor.HasUnsavedPumpMarking);
         foreach (FanReading reading in live.Fans)
         {
             if (!_fanRows.TryGetValue(reading.Id, out FanRow? row))
                 continue;
+            row.PumpPending = Editor.Fans.FirstOrDefault(f => f.FanId == reading.Id)?.PumpMarkingUnsaved == true;
+            row.PumpMarkingUnsaved = Editor.HasUnsavedPumpMarking;
             row.Control = FanControlResolver.Resolve(reading, live, Connected);
+            row.PumpHeld = Connected && !live.DryRun && live.LatchedPumps?.Contains(reading.Id) == true;
             row.OverriddenCurveName = FanControlResolver.AssignedCurve(reading.Id, live.Config) is { Enabled: true } curve
                 ? curve.Name
                 : null;
             row.IsOffline = !Connected;
+            if (row.PumpPending)
+                row.LetGo(); // every tick: a let-go that got lost, or a manual state a snapshot brought back
             row.IsDryRun = live.DryRun;
             row.CalibrateBlockedReason = DeviceActionBlock.CalibrateReason(blocked, live, reading);
             row.RefreshTexts();
@@ -178,13 +238,74 @@ public partial class MainController
 
     private void ApplyHints(MonitorSnapshot live)
     {
-        OverviewHints.Sync(Hints, OverviewHints.Build(live, Connection.Problem));
+        _hintsNearLimit = _nearLimit.Update(live, Connection.Problem == ConnectionProblem.None);
+        RebuildHints(live);
+    }
+
+    /// <summary>
+    /// The sensor driver card changed what the overview should say (hidden, shown again, a load gave up): the hints follow
+    /// at once, from the last snapshot and its near-limit set - not with the next tick. A change while a snapshot is being
+    /// applied is left to that snapshot's own pass.
+    /// </summary>
+    private void OnSensorDriverChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SensorDriverController.NeedsSetup) && !_applying && _lastLive is { } live)
+            RebuildHints(live);
+    }
+
+    // The calibration revision whose "recalibrate" hint the user hid (UiSettings.DismissedCalibrationRevision), read once.
+    private int? _dismissedCalibrationRevision;
+    private bool _dismissedCalibrationRevisionRead;
+
+    private int? DismissedCalibrationRevision
+    {
+        get
+        {
+            if (!_dismissedCalibrationRevisionRead)
+            {
+                _dismissedCalibrationRevision = Settings.Store.Load().DismissedCalibrationRevision;
+                _dismissedCalibrationRevisionRead = true;
+            }
+            return _dismissedCalibrationRevision;
+        }
+    }
+
+    /// <summary>
+    /// Settings › Diagnostics: the user hid the hint to recalibrate, and fans with an outdated calibration are still there -
+    /// the way back (<see cref="ShowCalibrationHintAgainCommand"/>).
+    /// </summary>
+    [ObservableProperty] private bool _calibrationHintHidden;
+
+    [RelayCommand]
+    private void ShowCalibrationHintAgain() => SetDismissedCalibrationRevision(null);
+
+    private void SetDismissedCalibrationRevision(int? revision)
+    {
+        _dismissedCalibrationRevision = revision;
+        _dismissedCalibrationRevisionRead = true;
+        Settings.Store.Update(s => s with { DismissedCalibrationRevision = revision });
+        if (_lastLive is { } live)
+            RebuildHints(live);
+    }
+
+    private void RebuildHints(MonitorSnapshot live)
+    {
+        int? dismissedRevision = DismissedCalibrationRevision;
+        // This GUI's run of several fans counts between two of them too, when the service reports none running.
+        bool calibrating = Editor.IsCalibratingFans || OverviewHints.CalibrationRunning(live);
+        OverviewHints.Sync(Hints, OverviewHints.Build(live, Connection.Problem, _hintsNearLimit, Editor.HasUnsavedPumpMarking,
+            SensorDriver.NeedsSetup, dismissedRevision, live.CalibrationRevision, calibrating));
+        // Like the hint it brings back: not while a calibration runs.
+        CalibrationHintHidden = Connected && !calibrating && live.CalibrationRevision is { } current
+                                && dismissedRevision >= current && OverviewHints.OutdatedCalibrations(live, current) > 0;
         foreach (OverviewHint hint in Hints)
         {
             if (hint.Command is null)
             {
                 OverviewHint bound = hint;
-                hint.Command = new RelayCommand(() => ActOnHint(bound), () => !bound.NeedsDaemon || Connected);
+                hint.Command = new RelayCommand(() => ActOnHint(bound, bound.Action), () => !bound.NeedsDaemon || Connected);
+                hint.SecondCommand = new RelayCommand(() => ActOnHint(bound, bound.SecondAction));
+                hint.DismissCommand = new RelayCommand(() => DismissHint(bound));
             }
             else if (_hintsConnected != Connected)
             {
@@ -192,16 +313,28 @@ public partial class MainController
             }
         }
         _hintsConnected = Connected;
+        FirstHint = Hints.Count > 0 ? Hints[0] : null;
+        FilteredListView.Reorder(MoreHints, Hints.Skip(1).ToList());
+        HintCount = Hints.Count;
         ToggleHintsCommand.NotifyCanExecuteChanged();
-        if (Hints.Count == 0)
+        if (Hints.Count < 2)
             IsHintsOpen = false;
-        OverviewStatus = OverviewStatus.From(Hints);
+        RefreshToggleHintsTooltip();
+        OverviewStatus = OverviewStatus.From(Hints, OverviewStatus.ServiceLine(Connection.Problem, live.DryRun, live.FailSafe,
+            live.Fans.Any(f => f.ControlState is FanControlState.Curve or FanControlState.Stopped)));
         ApplyNavBadge();
     }
 
-    private void ActOnHint(OverviewHint hint)
+    /// <summary>„Don't show again" on a hint that offers it.</summary>
+    private void DismissHint(OverviewHint hint)
     {
-        switch (hint.Action)
+        if (hint.Key == OverviewHints.CalibrationOutdatedKey && _lastLive?.CalibrationRevision is { } current)
+            SetDismissedCalibrationRevision(current);
+    }
+
+    private void ActOnHint(OverviewHint hint, HintAction action)
+    {
+        switch (action)
         {
             case HintAction.ShowTemperatureGroup:
                 string key = hint.Target ?? "";
@@ -220,6 +353,9 @@ public partial class MainController
             case HintAction.OpenCurve when hint.Target is { } curveId:
                 EditCurve(curveId);
                 break;
+            case HintAction.RecalibrateOutdated:
+                ShowFansAndCalibrateOutdated();
+                break;
             case HintAction.ShowFans:
                 OverviewScrollRequested?.Invoke(this, OverviewSection.Fans);
                 break;
@@ -230,21 +366,35 @@ public partial class MainController
             case HintAction.ReviewHardware:
                 ReviewHardwareChanges();
                 break;
+            case HintAction.OpenFanSettings when hint.Target is { } fanId:
+                OpenSettings();
+                Settings.OpenSection(SettingsSection.Fans);
+                if (Editor.Fans.FirstOrDefault(f => f.FanId == fanId) is { } settingsRow)
+                    settingsRow.ShowAdvanced = true; // the pump switch and the speed sensor live there
+                break;
+            case HintAction.OpenSensorDriver:
+                OpenSettings();
+                Settings.OpenSection(SettingsSection.Diagnostics);
+                break;
+            case HintAction.AcknowledgePumpStop when Connected && hint.Target is { } fanId && _sink is not null:
+                _ = _sink.SendAcknowledgePumpStopAsync(fanId);
+                break;
         }
     }
 
     /// <summary>
     /// Brings the control loops in line with the daemon's set (<c>Editor.LiveCurves</c> + the config's assignments) - not
     /// the editor: another profile may be open there, and even the running one may carry unsaved edits that regulate
-    /// nothing yet. Every fan the curve drives counts, hidden ones too. Rows are kept per curve id and re-pointed at the
-    /// rebuilt curve, so a toggle (which rebuilds the set once the daemon confirms it) does not take the focus away.
+    /// nothing yet. A fan LinFan does not control (<see cref="FanConfig.Hidden"/>) is skipped by its curve and does not
+    /// count. Rows are kept per curve id and re-pointed at the rebuilt curve, so a toggle (which rebuilds the set once the
+    /// daemon confirms it) does not take the focus away.
     /// </summary>
     private void RebuildLoopsIfChanged(MonitorSnapshot live)
     {
         var fansByCurve = new Dictionary<string, List<FanRow>>(StringComparer.Ordinal);
         foreach (FanConfig fan in live.Config.Fans)
         {
-            if (fan.AssignedCurveId is not { } curveId || _fanRows.GetValueOrDefault(fan.FanId) is not { } row)
+            if (FanControlScope.IsLeftAlone(fan) || fan.AssignedCurveId is not { } curveId || _fanRows.GetValueOrDefault(fan.FanId) is not { } row)
                 continue;
             if (!fansByCurve.TryGetValue(curveId, out List<FanRow>? list))
                 fansByCurve[curveId] = list = new List<FanRow>();
@@ -283,19 +433,7 @@ public partial class MainController
                         () => EditCurve(curveId)));
                 }
             }
-            for (int i = Loops.Count - 1; i >= 0; i--)
-            {
-                if (!target.Contains(Loops[i]))
-                    Loops.RemoveAt(i);
-            }
-            for (int i = 0; i < target.Count; i++)
-            {
-                int at = Loops.IndexOf(target[i]);
-                if (at < 0)
-                    Loops.Insert(i, target[i]);
-                else if (at != i)
-                    Loops.Move(at, i);
-            }
+            FilteredListView.Reorder(Loops, target);
             HasLoops = Loops.Count > 0;
             foreach (string stale in _loopHistory.Keys.Where(id => Editor.LiveCurves.All(c => c.Id != id)).ToList())
                 _loopHistory.Remove(stale);

@@ -18,13 +18,18 @@ public sealed partial class LocationPickController : ObservableObject
 {
     private readonly CaseFan _self;
     private readonly IReadOnlyList<CaseFan> _others;
+    private readonly bool _offerNotConnected;
 
     /// <param name="others">The other visible fans - shown dimmed in their zones, and as occupancy in the menu.</param>
+    /// <param name="offerNotConnected">Offer „Nicht angeschlossen": the fan read no speed so far.</param>
+    /// <param name="manualMinimum">Lowest percent the manual slider offers - a pump's floor, 0 for a fan.</param>
     public LocationPickController(string fanId, string fanName, FanLocation current, CaseType caseType, ManualControl manual,
-                                  IReadOnlyList<CaseFan> others)
+                                  IReadOnlyList<CaseFan> others, bool offerNotConnected = true, int manualMinimum = 0)
     {
+        ManualMinimum = manualMinimum;
         _self = new CaseFan(fanId, fanName, current, manual);
         _others = others;
+        _offerNotConnected = offerNotConnected;
         FanName = fanName;
         Original = current;
         OriginalCaseType = caseType;
@@ -69,6 +74,9 @@ public sealed partial class LocationPickController : ObservableObject
     private CaseType OriginalCaseType { get; }
 
     public ManualControl Manual { get; }
+
+    /// <summary>Lowest percent the manual slider offers: the daemon never writes a pump below its floor.</summary>
+    public int ManualMinimum { get; }
 
     /// <summary>„Position von „CPU"".</summary>
     public string Heading => Localizer.Instance.Format("FanLocationDialog.HeadingFor", FanName);
@@ -169,10 +177,13 @@ public sealed partial class LocationPickController : ObservableObject
     private void Rebuild()
     {
         IReadOnlyList<CaseZone> zones = CaseSchema.Build(_others, CaseType, Selected, _self, Pick,
-            Localizer.Instance["FanLocationDialog.TagNew"], Localizer.Instance["FanLocationDialog.TagUnchanged"]);
+            Localizer.Instance["FanLocationDialog.TagNew"], Localizer.Instance["FanLocationDialog.TagUnchanged"],
+            _offerNotConnected);
         Zones = zones.Where(z => !z.IsTray).ToList();
         Tray = zones.Where(z => z.IsTray).ToList();
-        PositionMenu = Controllers.PositionMenu.Build(Selected, loc => Selected = loc, CaseType, Occupancy);
+        // A fan marked before keeps the way back to its mark, as the schema keeps its zone.
+        PositionMenu = Controllers.PositionMenu.Build(Selected, loc => Selected = loc, CaseType, Occupancy,
+            _offerNotConnected || Original == FanLocation.NotConnected);
         CaseTypeMenu = CaseTypeText.Menu(CaseType, t => CaseType = t);
     }
 

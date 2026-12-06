@@ -7,14 +7,15 @@ namespace LinFan.App.Services;
 /// <summary>
 /// Derives the accent colours of each theme from the user's choice (<see cref="AccentChoice"/>). Every theme gets a
 /// readable variant of the same colour: lines and text reach <see cref="MinContrast"/> against the theme's surfaces
-/// (<see cref="Backgrounds"/>), and so does the text on a filled button. Light, Dark and Terminal need 4.5:1, high
-/// contrast 7:1.
+/// (<see cref="Backgrounds"/>), and so does the text on a filled button. High contrast needs 7:1, every other theme
+/// 4.5:1.
 /// <para>
 /// A preset is a colour ladder (300 … 800, Tailwind): each theme takes the first sufficient step from where its own
-/// accent sits (light: from 600 darker, dark and terminal: from 400 lighter, high contrast: from 300 lighter) and
-/// computes on past the end of the ladder. A colour of the user's own is lightened or darkened until it reads
-/// (<see cref="IsAdjusted"/>). Light and dark fill their buttons with a saturated step under white text; terminal and
-/// high contrast fill them with the bright accent itself under dark text.
+/// accent sits (light: from 600 darker, dark, terminal, brutal and cockpit: from 400 lighter, high contrast and
+/// blueprint: from 300 lighter) and computes on past the end of the ladder. A colour of the user's own is lightened or
+/// darkened until it reads (<see cref="IsAdjusted"/>). Light, dark and cockpit fill their buttons with a saturated step
+/// under white text; terminal, high contrast, blueprint and brutal fill them with the bright accent itself under dark
+/// text.
 /// </para>
 /// <para>
 /// The surface and standard colours repeat Theme/SemanticColors.axaml (BgWindow, BgCard, BgCardAlt, OnAccent,
@@ -58,6 +59,17 @@ public static class AccentPalette
 
     private static readonly Rule HighContrastRule = new(
         [Hex("#000000"), Hex("#000000"), Hex("#121212")], 7, 0, true, Hex("#000000"), 0x26, Hex("#3FE0FF"));
+
+    private static readonly Rule BlueprintRule = new(
+        [Hex("#0A1F3A"), Hex("#0D2645"), Hex("#122E52")], 4.5, 0, true, Hex("#0A1F3A"), 0x14, Hex("#8ECFFF"));
+
+    // Brutal's own buttons are signal yellow (AccentFill in SemanticColors.axaml) under its violet-blue line accent; a
+    // chosen colour fills them with itself under the dark ink, like terminal.
+    private static readonly Rule BrutalRule = new(
+        [Hex("#23221F"), Hex("#151514"), Hex("#2E2D29")], 4.5, 1, true, Hex("#0A0A0A"), 0x1A, Hex("#9494FF"));
+
+    private static readonly Rule CockpitRule = new(
+        [Hex("#06121D"), Hex("#0B1D2D"), Hex("#11283D")], 4.5, 1, false, White, 0x14, Hex("#5CC8FF"));
 
     /// <summary>The presets as ladders 300, 400, 500, 600, 700, 800 (Tailwind).</summary>
     private static readonly IReadOnlyDictionary<AccentChoice, Color[]> Ladders = new Dictionary<AccentChoice, Color[]>
@@ -110,8 +122,8 @@ public static class AccentPalette
 
     /// <summary>
     /// Whether a colour of the user's own had to be lightened or darkened to read as a line in the theme. The button
-    /// fill does not count: where the line reads, so does the text on it (light, terminal, high contrast), and the dark
-    /// theme fills with a deeper variant under white text by design - no line colour could carry white text there.
+    /// fill does not count: where the line reads, so does the text on it (the themes with dark ink), and dark and cockpit
+    /// fill with a deeper variant under white text by design - no line colour could carry white text there.
     /// </summary>
     public static bool IsAdjusted(ThemeChoice theme, Color custom)
     {
@@ -211,6 +223,9 @@ public static class AccentPalette
         ThemeChoice.Dark => DarkRule,
         ThemeChoice.Terminal => TerminalRule,
         ThemeChoice.HighContrast => HighContrastRule,
+        ThemeChoice.Blueprint => BlueprintRule,
+        ThemeChoice.Brutal => BrutalRule,
+        ThemeChoice.Cockpit => CockpitRule,
         _ => throw new ArgumentOutOfRangeException(nameof(theme), theme, "A concrete theme is needed, not System."),
     };
 

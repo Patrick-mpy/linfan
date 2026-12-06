@@ -216,7 +216,7 @@ public sealed class CurveEditorGroupsTests
         Assert.True(added.IsEmpty);
         Assert.True(added.IsHighlighted);
         Assert.False(Section(ctrl, "Neue Gruppe 2").IsHighlighted); // only the latest one
-        Assert.Equal("Gruppe „Neue Gruppe 3“ angelegt - Namen direkt im Gruppenkopf ändern.", ctrl.Status.Text);
+        Assert.Equal("Gruppe „Neue Gruppe 3“ angelegt. Den Namen änderst du direkt im Gruppenkopf.", ctrl.Status.Text);
 
         clock.AdvanceMs(3500);
         Assert.False(added.IsHighlighted);
@@ -337,7 +337,7 @@ public sealed class CurveEditorGroupsTests
         Assert.Equal("", Sensor(ctrl, Cpu).Group);
         Assert.Equal(new[] { "Zone", "Mainboard" }, ctrl.SensorGroups);
         Assert.Contains(ctrl.SensorGroupSections.Last().Rows, r => r.Id == Cpu);
-        Assert.Equal("Gruppe „CPU“ gelöscht - 1 Sensor ist jetzt „Ungruppiert“.", ctrl.Status.Text);
+        Assert.Equal("Gruppe „CPU“ gelöscht. 1 Sensor ist jetzt in „Ungruppiert“.", ctrl.Status.Text);
         Assert.Equal("Rückgängig", ctrl.Status.ActionLabel);
 
         ctrl.Status.ActionCommand!.Execute(null);
@@ -589,24 +589,52 @@ public sealed class CurveEditorGroupsTests
     }
 
     [Fact]
-    public void BulkVisibility_HidesWhileAllAreVisible_OtherwiseShows_InOneStep()
+    public void BulkControl_StopsWhileAllAreControlled_OtherwiseResumes_InOneStep()
     {
         var (ctrl, _, _) = Editor();
         FanAssignRow front = Fan(ctrl, "nct6798/pwm2");
         FanAssignRow rear = Fan(ctrl, "nct6798/pwm3");
         front.IsSelected = true;
         rear.IsSelected = true;
-        Assert.Equal("Ausblenden", ctrl.FanBulkVisibilityText);
+        Assert.Equal("Nicht mehr steuern", ctrl.FanBulkControlText);
+        Assert.Null(ctrl.FanBulkControlTooltip);
 
-        ctrl.ToggleSelectedFansVisibleCommand.Execute(null);
+        ctrl.ToggleSelectedFansControlCommand.Execute(null);
         Assert.False(front.Visible);
         Assert.False(rear.Visible);
-        Assert.Equal("Einblenden", ctrl.FanBulkVisibilityText);
+        Assert.Equal("Wieder steuern", ctrl.FanBulkControlText);
+        FanLocationSection block = ctrl.FanLocationSections.Last();
+        Assert.True(block.IsUnmanaged);
+        Assert.True(block.IsOpen); // shows where they went
+        Assert.Equal(new[] { "nct6798/pwm2", "nct6798/pwm3" }, block.Rows.Select(r => r.FanId));
+        Assert.True(front.IsSelected); // still in the list, still selected
+        Assert.Equal("", ctrl.Status.Text); // no toast: the switches say it
 
         ctrl.UndoCommand.Execute(null);
         Assert.True(front.Visible);
         Assert.True(rear.Visible);
-        Assert.Equal("Ausblenden", ctrl.FanBulkVisibilityText);
+        Assert.Equal("Nicht mehr steuern", ctrl.FanBulkControlText);
+    }
+
+    [Fact]
+    public void BulkControl_LeavesPumpsAlone_AndIsLockedForPumpsOnly()
+    {
+        var (ctrl, _, _) = Editor();
+        FanAssignRow pump = Fan(ctrl, "nct6798/pwm1");
+        FanAssignRow front = Fan(ctrl, "nct6798/pwm2");
+        pump.IsPump = true;
+        pump.IsSelected = true;
+        Assert.False(ctrl.ToggleSelectedFansControlCommand.CanExecute(null));
+        Assert.Equal("Eine Pumpe steuert LinFan immer - die automatische Regelung des Mainboards könnte sie sonst anhalten.", ctrl.FanBulkControlTooltip);
+
+        front.IsSelected = true;
+        Assert.True(ctrl.ToggleSelectedFansControlCommand.CanExecute(null));
+        Assert.Null(ctrl.FanBulkControlTooltip);
+        ctrl.ToggleSelectedFansControlCommand.Execute(null);
+
+        Assert.True(pump.Visible);
+        Assert.False(front.Visible);
+        Assert.Equal("Wieder steuern", ctrl.FanBulkControlText); // judged by the fans it switches, not the pump
     }
 
     [Fact]
@@ -651,14 +679,14 @@ public sealed class CurveEditorGroupsTests
         Assert.True(front.CalibrateCommand.CanExecute(null));
         Assert.True(front.IdentifyCommand.CanExecute(null));
         Assert.True(front.CoupleSensorCommand.CanExecute(null));
-        Assert.Equal("Dreht den Lüfter kurz auf 100 % hoch (andere werden gedrosselt), um ihn physisch zu identifizieren.",
+        Assert.Equal("Dreht den Lüfter kurz auf 100 % und drosselt die anderen. So hörst und siehst du, welcher es ist.",
                      front.IdentifyTooltip);
 
         ctrl.IsConnected = false;
         Assert.False(front.CalibrateCommand.CanExecute(null));
         Assert.False(front.IdentifyCommand.CanExecute(null));
         Assert.False(front.CoupleSensorCommand.CanExecute(null));
-        Assert.Equal("Gesperrt - der Hintergrunddienst ist nicht erreichbar.", front.IdentifyTooltip);
+        Assert.Equal("Gesperrt, weil der Hintergrunddienst nicht erreichbar ist.", front.IdentifyTooltip);
         Assert.Equal(front.IdentifyTooltip, front.CalibrateTooltip);
         Assert.Equal(front.IdentifyTooltip, front.CoupleSensorTooltip);
         ctrl.IsConnected = true;
@@ -666,17 +694,17 @@ public sealed class CurveEditorGroupsTests
 
         // Another fan calibrates: the daemon would refuse a second action without a word.
         ctrl.UpdateLive(Snapshot(Config(), calibration: new CalibrationStatus(
-            "nct6798/pwm1", CalibrationPhase.Measuring, 120, 900, Running: true, Done: false, StartPwm: null, FailReason: null)));
+            "nct6798/pwm1", CalibrationPhase.Measuring, 120, 900, Running: true, Done: false, StartPwm: null, FailReason: null)), fresh: true);
         Assert.False(front.CalibrateCommand.CanExecute(null));
         Assert.False(front.IdentifyCommand.CanExecute(null));
         Assert.False(front.CoupleSensorCommand.CanExecute(null));
-        Assert.StartsWith("Gesperrt - gerade läuft", front.CalibrateTooltip);
+        Assert.StartsWith("Gesperrt, weil gerade eine Kalibrierung", front.CalibrateTooltip);
 
-        ctrl.UpdateLive(Snapshot(Config()));
+        ctrl.UpdateLive(Snapshot(Config()), fresh: true);
         Assert.True(front.CalibrateCommand.CanExecute(null));
         Assert.True(front.CoupleSensorCommand.CanExecute(null));
 
-        ctrl.UpdateLive(Snapshot(Config(), identify: new IdentifyStatus("nct6798/pwm3", Running: true, FailReason: null)));
+        ctrl.UpdateLive(Snapshot(Config(), identify: new IdentifyStatus("nct6798/pwm3", Running: true, FailReason: null)), fresh: true);
         Assert.False(front.IdentifyCommand.CanExecute(null));
     }
 
@@ -691,15 +719,15 @@ public sealed class CurveEditorGroupsTests
         var (ctrl, _, _) = Editor();
         FanAssignRow front = Fan(ctrl, "nct6798/pwm2");
         MonitorSnapshot last = Snapshot(Config());
-        ctrl.UpdateLive(last);
+        ctrl.UpdateLive(last, fresh: true);
         front.Manual.IsActive = true;
 
         for (int poll = 0; poll < 6; poll++)
-            ctrl.UpdateLive(last);
+            ctrl.UpdateLive(last, fresh: false); // the same snapshot again: no daemon tick
         Assert.True(front.Manual.IsActive);
 
         for (int tick = 0; tick < 4; tick++)
-            ctrl.UpdateLive(Snapshot(Config())); // the daemon ticks and still holds no override: refused
+            ctrl.UpdateLive(Snapshot(Config()), fresh: true); // the daemon ticks and still holds no override: refused
         Assert.False(front.Manual.IsActive);
     }
 
@@ -710,7 +738,7 @@ public sealed class CurveEditorGroupsTests
         var (ctrl, _, _) = Editor();
         FanAssignRow front = Fan(ctrl, "nct6798/pwm2");
 
-        ctrl.UpdateLive(Snapshot(Config()) with { DryRun = true });
+        ctrl.UpdateLive(Snapshot(Config()) with { DryRun = true }, fresh: true);
 
         Assert.False(front.CalibrateCommand.CanExecute(null));
         Assert.False(front.IdentifyCommand.CanExecute(null));
@@ -718,7 +746,7 @@ public sealed class CurveEditorGroupsTests
         Assert.True(front.Manual.EngageBlocked);
         Assert.StartsWith("Im Dry-Run nicht möglich", front.CalibrateTooltip);
 
-        ctrl.UpdateLive(Snapshot(Config()));
+        ctrl.UpdateLive(Snapshot(Config()), fresh: true);
         Assert.True(front.CalibrateCommand.CanExecute(null));
     }
 
@@ -741,18 +769,18 @@ public sealed class CurveEditorGroupsTests
     }
 
     [Fact]
-    public void BulkHide_WithHideHereToo_LeavesNoInvisibleSelection()
+    public void FanSearch_UnticksRowsItHides_TheUnmanagedBlockIncluded()
     {
         var (ctrl, _, _) = Editor();
-        ctrl.ShowHiddenFans = false;
+        Fan(ctrl, "nct6798/pwm2").Visible = false;
         Fan(ctrl, "nct6798/pwm2").IsSelected = true;
         Fan(ctrl, "nct6798/pwm3").IsSelected = true;
 
-        ctrl.ToggleSelectedFansVisibleCommand.Execute(null);
+        ctrl.FanSearch = "Rear";
 
-        Assert.False(Fan(ctrl, "nct6798/pwm2").Visible);
-        Assert.DoesNotContain(ctrl.Fans, f => f.IsSelected);
-        Assert.False(ctrl.HasFanSelection);
+        Assert.False(Fan(ctrl, "nct6798/pwm2").IsSelected); // out of view - a bulk action must not take it along
+        Assert.True(Fan(ctrl, "nct6798/pwm3").IsSelected);
+        Assert.DoesNotContain(ctrl.FanLocationSections, s => s.IsUnmanaged); // no hit in it
     }
 
     [Fact]

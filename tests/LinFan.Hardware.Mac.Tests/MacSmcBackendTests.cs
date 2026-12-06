@@ -212,6 +212,74 @@ public sealed class MacSmcBackendTests
     }
 
     [Fact]
+    public void AHeldChannel_IsNotHandedBack_ByRestoreOrDispose_NorByARefusedWrite()
+    {
+        var smc = TwoFanBoard();
+        var b = Backend(smc, control: true);
+        var id = b.DiscoverFans().First(f => f.CanControl).Id;
+        b.SetHeldChannels(new HashSet<string> { id.Value });
+        b.SetPwm(id, 255);
+
+        b.RestoreDefaults();
+        Assert.Equal(FanMode.Manual, b.GetMode(id));
+        Assert.Equal(255, b.GetPwm(id));
+
+        b.Dispose();
+        Assert.Equal(FanMode.Manual, b.GetMode(id));
+        Assert.Equal(255, b.GetPwm(id));
+    }
+
+    [Fact]
+    public void AHeldChannel_WhoseWriteIsRefused_StaysManual_AndTheErrorIsStillThrown()
+    {
+        var smc = TwoFanBoard();
+        using var b = Backend(smc, control: true);
+        var id = b.DiscoverFans().First(f => f.CanControl).Id;
+        b.SetHeldChannels(new HashSet<string> { id.Value });
+        smc.FailWritesFor("F0Tg");
+
+        Assert.Throws<IOException>(() => b.SetPwm(id, 128));
+
+        Assert.True(smc.TryReadKey("F0Md", out var md));
+        Assert.Equal(1, SmcCodec.Decode(md)); // no hand-back to firmware auto
+    }
+
+    [Fact]
+    public void AHeldChannel_WhoseModeWriteIsRefused_GetsFullSpeedBestEffort_AndTheErrorIsStillThrown()
+    {
+        var smc = TwoFanBoard();
+        using var b = Backend(smc, control: true);
+        var id = b.DiscoverFans().First(f => f.CanControl).Id;
+        b.SetHeldChannels(new HashSet<string> { id.Value });
+        smc.FailWritesFor("F0Md");
+
+        Assert.Throws<IOException>(() => b.SetPwm(id, 10));
+
+        Assert.True(smc.TryReadKey("F0Tg", out var tg));
+        Assert.Equal(5000, SmcCodec.Decode(tg), 1); // target at max
+        Assert.True(smc.TryReadKey("F0Md", out var md));
+        Assert.Equal(0, SmcCodec.Decode(md)); // the mode was never written (refused): no auto write either
+    }
+
+    [Fact]
+    public void AHeldChannelNeverWritten_IsNotTouched_ByRestore()
+    {
+        var smc = TwoFanBoard();
+        smc.SetUi8("F0Md", 1);
+        smc.SetFloat("F0Tg", 1500f);
+        using var b = Backend(smc, control: true);
+        var id = b.DiscoverFans().First(f => f.CanControl).Id;
+        b.SetHeldChannels(new HashSet<string> { id.Value });
+
+        b.RestoreDefaults();
+
+        Assert.True(smc.TryReadKey("F0Md", out var md));
+        Assert.True(smc.TryReadKey("F0Tg", out var tg));
+        Assert.Equal(1, SmcCodec.Decode(md));
+        Assert.Equal(1500, SmcCodec.Decode(tg), 3);
+    }
+
+    [Fact]
     public void RestoreDefaults_FallsBackToFullSpeed_WhenAutoWriteFails()
     {
         // Steuerbar (bei Scan lesbar/kodierbar), aber der Md-Write scheitert transient. RestoreDefaults
@@ -253,7 +321,7 @@ public sealed class MacSmcBackendTests
         using var b = Backend(smc, control: true);
 
         Assert.Empty(b.DiscoverFans());
-        Assert.Equal("Keine Lüfter über SMC gefunden.", b.StartupWarning);
+        Assert.Equal("No fans found through the SMC.", b.StartupWarning);
     }
 
     [Fact]

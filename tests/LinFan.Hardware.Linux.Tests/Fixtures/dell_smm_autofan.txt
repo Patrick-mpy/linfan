@@ -1,0 +1,17 @@
+# Source-derived (drivers/hwmon/dell-smm-hwmon.c, master 2026-11-22), a model with auto_fan: BIOS fan control switches
+# for all fans at once through pwm1_enable, write-only (0200 - there is no SMM command that reads it back; 1 = manual,
+# 2 = BIOS). pwm2 and pwm3 have no enable of their own.
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=dell_smm
+644 pwm1=128
+200 pwm1_enable=2
+644 pwm2=128
+644 pwm3=128
+444 fan1_input=2600
+444 fan1_label=Processor Fan
+444 fan2_input=2400
+444 fan2_label=Video Fan
+444 fan3_input=2200
+444 fan3_label=Motherboard Fan
+444 temp1_input=48000
+444 temp1_label=CPU

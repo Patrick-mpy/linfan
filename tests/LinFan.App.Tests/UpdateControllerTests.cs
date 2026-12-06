@@ -22,7 +22,8 @@ public class UpdateControllerTests : IDisposable
 
     private static UpdateController New(
         UpdateInfo? result, UiSettingsStore store, FakeService? fake = null, Func<string, Task<bool>>? open = null)
-        => new(fake ?? new FakeService(result), store, Current, open ?? (_ => Task.FromResult(true)), marshal: a => a());
+        => new(fake ?? new FakeService(result), store, Current, open ?? (_ => Task.FromResult(true)), marshal: a => a(),
+            clock: new ManualClock());
 
     [Fact]
     public async Task NewerVersion_NotDismissed_ShowsBanner()
@@ -97,6 +98,47 @@ public class UpdateControllerTests : IDisposable
         Assert.Equal("https://example/rel", opened);
     }
 
+    [Fact]
+    public async Task CheckNow_RunsDespiteTheOptOut_AndShowsNoBanner()
+    {
+        var fake = new FakeService(new UpdateInfo("0.2.0", "https://example/rel"));
+        var co = New(null, NewStore(new UiSettings { UpdateChecksEnabled = false }), fake);
+        Assert.Equal("Noch nicht nach Updates gesucht.", co.StatusText);
+
+        await co.CheckNowCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, fake.Calls);
+        Assert.False(co.UpdateAvailable);
+        Assert.True(co.NewerKnown);
+        Assert.Equal("Version 0.2.0 ist da. Deine Einstellungen bleiben beim Update erhalten.", co.StatusText);
+    }
+
+    [Fact]
+    public async Task ADismissedVersion_StillShowsInTheSettings()
+    {
+        var store = NewStore(new UiSettings { UpdateChecksEnabled = true, DismissedUpdateVersion = "0.2.0" });
+        var co = New(new UpdateInfo("0.2.0", "https://example/rel"), store);
+        await co.CheckAsync();
+        Assert.False(co.UpdateAvailable);
+        Assert.True(co.NewerKnown);
+    }
+
+    [Fact]
+    public async Task StatusText_NamesTheOutcomeAndTime()
+    {
+        var fake = new FakeService(null);
+        var co = New(null, NewStore(new UiSettings { UpdateChecksEnabled = true }), fake);
+        await co.CheckAsync();
+        var clock = new ManualClock();
+        string at = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone).ToString("HH:mm");
+        Assert.Equal($"Du bist auf dem neuesten Stand. Zuletzt geprüft um {at}.", co.StatusText);
+
+        fake.Result = UpdateCheckResult.Failed;
+        await co.CheckNowCommand.ExecuteAsync(null);
+        Assert.Equal($"GitHub war um {at} nicht erreichbar. Versuch es später noch einmal.", co.StatusText);
+        Assert.Equal("Jetzt prüfen", co.CheckLabel);
+    }
+
     public void Dispose()
     {
         foreach (string p in _tempPaths)
@@ -105,13 +147,14 @@ public class UpdateControllerTests : IDisposable
 
     private sealed class FakeService : IUpdateCheckService
     {
-        private readonly UpdateInfo? _result;
+        public UpdateCheckResult Result { get; set; }
         public int Calls { get; private set; }
-        public FakeService(UpdateInfo? result) => _result = result;
-        public Task<UpdateInfo?> CheckAsync(SemVer current, CancellationToken ct = default)
+        public FakeService(UpdateInfo? result) =>
+            Result = result is null ? UpdateCheckResult.UpToDate : UpdateCheckResult.Available(result);
+        public Task<UpdateCheckResult> CheckAsync(SemVer current, CancellationToken ct = default)
         {
             Calls++;
-            return Task.FromResult(_result);
+            return Task.FromResult(Result);
         }
     }
 }

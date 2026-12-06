@@ -13,21 +13,38 @@ public sealed class CaseSchemaTests
         new(id, id, location, new ManualControl(id, canControl: true, sendManual: null, sendAuto: null));
 
     [Theory]
-    [InlineData(CaseType.Tower, 9)]
-    [InlineData(CaseType.Server, 7)]
-    [InlineData(CaseType.Open, 4)]
+    [InlineData(CaseType.Tower, 10)]
+    [InlineData(CaseType.Server, 8)]
+    [InlineData(CaseType.Open, 5)]
     [InlineData(CaseType.Laptop, 6)]
-    public void Build_HasTheGridZonesOfTheTypeAndTheTwoTrayZones_EveryPositionOfTheTypeInExactlyOne(CaseType caseType, int grid)
+    public void Build_HasTheGridZonesOfTheTypeAndTheTrayZones_EveryPositionOfTheTypeInExactlyOne(CaseType caseType, int grid)
     {
-        IReadOnlyList<CaseZone> zones = CaseSchema.Build([], caseType);
+        // Showing the fans: two tray zones; „Nicht angeschlossen" only joins to pick it (or while a fan sits there).
+        Assert.Equal(new[] { FanLocation.Unspecified, FanLocation.Other },
+            CaseSchema.Build([], caseType).Where(z => z.IsTray).Select(z => z.Key));
+
+        IReadOnlyList<CaseZone> zones = CaseSchema.Build([], caseType, pick: _ => { });
 
         Assert.Equal(grid, zones.Count(z => !z.IsTray));
-        Assert.Equal(new[] { FanLocation.Unspecified, FanLocation.Other }, zones.Where(z => z.IsTray).Select(z => z.Key));
+        Assert.Equal(new[] { FanLocation.Unspecified, FanLocation.Other, FanLocation.NotConnected },
+            zones.Where(z => z.IsTray).Select(z => z.Key));
         Assert.DoesNotContain(zones, z => z.IsOutside); // only while a fan needs it
         // The schema's zones and the Core's positions of the type agree - every position has exactly one zone.
         foreach (FanLocation loc in Enum.GetValues<FanLocation>().Where(l => AirflowTuneService.IsInCase(l, caseType)))
             Assert.Single(zones, z => z.Key == CaseSchema.ZoneOf(loc));
         Assert.Equal(zones.Select(z => z.Key), CaseSchema.PickOrder(caseType));
+    }
+
+    // The App's switches over FanLocation end in a silent fallback - a value one of them forgets would show as „no position".
+    public static TheoryData<FanLocation> EveryPosition() => new(Enum.GetValues<FanLocation>().Where(l => l != FanLocation.Unspecified));
+
+    [Theory]
+    [MemberData(nameof(EveryPosition))]
+    public void EveryPosition_HasAnOptionAGroupNameAndAZoneLabel(FanLocation loc)
+    {
+        Assert.Contains(FanLocationOption.All, o => o.Value == loc);
+        Assert.NotEqual("", FanLocationOption.GroupNameFor(loc));
+        Assert.NotEqual(CaseSchema.Label(FanLocation.Unspecified, CaseType.Tower), CaseSchema.Label(loc, CaseType.Tower));
     }
 
     [Fact]
@@ -42,6 +59,22 @@ public sealed class CaseSchemaTests
         Assert.Equal("→", zones[FanLocation.FanWall].Arrow);
         Assert.Equal("Lüfterwand", zones[FanLocation.FanWall].Label);
         Assert.Equal("wall", zones[FanLocation.FanWall].Fans.Single().FanId);
+    }
+
+    [Theory]
+    [InlineData(CaseType.Tower, 2, 2, FanLocation.CpuCooler)]
+    [InlineData(CaseType.Server, 1, 2, FanLocation.CpuCooler)]
+    [InlineData(CaseType.Open, 1, 1, FanLocation.GpuCooler)] // the radiator sits below the CPU there
+    public void TheMotherboard_IsAComponentZone_BelowACooler(CaseType caseType, int row, int column, FanLocation above)
+    {
+        var zones = CaseSchema.Build([Fan("mb", FanLocation.Motherboard)], caseType).Where(z => !z.IsTray).ToDictionary(z => z.Key);
+
+        CaseZone board = zones[FanLocation.Motherboard];
+        Assert.Equal((row, column), (board.Row, board.Column));
+        Assert.Equal((row - 1, column), (zones[above].Row, zones[above].Column));
+        Assert.Equal(AirflowDirection.Internal, board.Direction);
+        Assert.Equal(("Mainboard", ""), (board.Label, board.Arrow));
+        Assert.Equal("mb", board.Fans.Single().FanId);
     }
 
     [Fact]
@@ -69,16 +102,16 @@ public sealed class CaseSchemaTests
     }
 
     [Fact]
-    public void Laptop_HasNoFrontRadiatorOrPsu_AndAMixedUndersideNamesItsSide()
+    public void Laptop_HasNoFrontRadiatorPsuOrMotherboard_AndAMixedUndersideNamesItsSide()
     {
         IReadOnlyList<CaseZone> zones = CaseSchema.Build(
-            [Fan("front", FanLocation.CaseFrontIntake), Fan("psu", FanLocation.Psu),
+            [Fan("front", FanLocation.CaseFrontIntake), Fan("psu", FanLocation.Psu), Fan("mb", FanLocation.Motherboard),
              Fan("in", FanLocation.CaseBottomIntake), Fan("out", FanLocation.CaseBottomExhaust)], CaseType.Laptop);
 
         CaseZone outside = zones.Single(z => z.IsOutside);
         Assert.Equal("Nicht im Schema (Laptop)", outside.Label);
-        Assert.Equal(new[] { "front", "psu" }, outside.Fans.Select(f => f.FanId));
-        Assert.Equal(new[] { "→", "" }, outside.Fans.Select(f => f.Arrow)); // the front fan keeps its tower arrow, the PSU has none
+        Assert.Equal(new[] { "front", "psu", "mb" }, outside.Fans.Select(f => f.FanId));
+        Assert.Equal(new[] { "→", "", "" }, outside.Fans.Select(f => f.Arrow)); // the front fan keeps its tower arrow, the PSU has none
 
         CaseZone bottom = zones.Single(z => z.Key == FanLocation.CaseBottomIntake);
         Assert.Equal("Unterseite · gemischt", bottom.Label);

@@ -24,6 +24,7 @@ public class IconResourceTests
     [InlineData("IconEyeOff")]
     [InlineData("IconThermometer")]
     [InlineData("IconFan")]
+    [InlineData("IconFanOff")]
     [InlineData("IconSearch")]
     [InlineData("IconChevronDown")]
     [InlineData("IconChevronUp")]

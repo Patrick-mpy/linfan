@@ -47,4 +47,29 @@ public sealed record UiSettings
 
     /// <summary>Zuletzt im Update-Banner weggeklickte Version; eine <b>neuere</b> Release zeigt wieder an.</summary>
     public string? DismissedUpdateVersion { get; init; }
+
+    /// <summary>The first start has set the start at login up (on where the OS's installer used to); not again.</summary>
+    public bool AutostartSeeded { get; init; }
+
+    /// <summary>
+    /// The missing-sensor-driver hint the user hid (<c>SensorDriverController.HintKey</c>: cause and driver); another
+    /// hint shows again. A driver that is not loaded names none, so one key stands for every such hint. <c>null</c> = none
+    /// hidden.
+    /// </summary>
+    public string? DismissedSensorDriverHint { get; init; }
+
+    /// <summary>
+    /// The hint (same key as <see cref="DismissedSensorDriverHint"/>) whose driver load gave up - no chip or a conflict -
+    /// so the card opens in its info state after a restart. Another hint forgets it. <c>null</c> = none.
+    /// </summary>
+    public string? GaveUpSensorDriverHint { get; init; }
+
+    /// <summary>The exit code that load ended with (4 no chip, 5 conflict); set with <see cref="GaveUpSensorDriverHint"/>.</summary>
+    public int? GaveUpSensorDriverExitCode { get; init; }
+
+    /// <summary>
+    /// The calibration revision (the service's <c>CalibrationService.CurrentRevision</c>) whose „recalibrate your fans" hint
+    /// the user hid; a later revision shows it again. <c>null</c> = not hidden.
+    /// </summary>
+    public int? DismissedCalibrationRevision { get; init; }
 }

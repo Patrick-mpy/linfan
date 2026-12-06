@@ -39,8 +39,8 @@ public partial class ControlLoopServiceTests
 
         await WaitUntilAsync(() => LastSnapshot(ipc)?.FailSafe == nameof(FailSafeState.OverTemperature));
         await service.StopAsync(cts.Token);
-        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("Prüfung der Kurven-Quellen fehlgeschlagen", StringComparison.Ordinal));
-        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("Discovery nicht lesbar", StringComparison.Ordinal));
+        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("Checking the curve sources failed", StringComparison.Ordinal));
+        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("Discovery not readable", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -64,7 +64,7 @@ public partial class ControlLoopServiceTests
 
         await service.StopAsync(cts.Token);
         Assert.DoesNotContain(hw.Writes.ToArray(), w => w.Pwm == 10);
-        Assert.Equal(3, log.Snapshot().Count(e => e.Message.StartsWith("IPC-Kommando verworfen", StringComparison.Ordinal)));
+        Assert.Equal(3, log.Snapshot().Count(e => e.Message.StartsWith("IPC command dropped", StringComparison.Ordinal)));
         Assert.All(log.Snapshot(), e => Assert.True(UntrustedText.IsClean(e.Message), e.Message));
     }
 
@@ -81,7 +81,7 @@ public partial class ControlLoopServiceTests
         ipc.Emit(new IpcCommand(IpcCommand.SetFanAuto, Target: new string('x', ConfigLimits.MaxTextLength + 1)));
 
         await service.StopAsync(cts.Token);
-        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("IPC-Kommando verworfen", StringComparison.Ordinal));
+        Assert.Contains(log.Snapshot(), e => e.Message.StartsWith("IPC command dropped", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -158,7 +158,51 @@ public partial class ControlLoopServiceTests
         Assert.Empty(hw.Writes.ToArray());
         Assert.Equal(0, hw.RestoreCount);   // neither at start nor at stop
         Assert.All(ipc.Broadcasts, b => Assert.Null(b.Calibration));
-        Assert.Equal(3, log.Snapshot().Count(e => e.Message.Contains("abgelehnt: Dry-Run", StringComparison.Ordinal)));
+        Assert.Equal(3, log.Snapshot().Count(e => e.Message.Contains("refused: dry run", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// A start refused because another device action runs is reported in the refused action's status, so a GUI
+    /// fails fast instead of waiting out its timeout.
+    /// </summary>
+    [Fact]
+    public async Task ACalibration_WhileACouplingRuns_IsReportedAsBusy()
+    {
+        var hw = FanRig();
+        var ipc = new FakeIpcServer();
+        var service = NewService(hw, new FakeConfigStore(), ipc); // real settle times: the coupling keeps running
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        ipc.Emit(new IpcCommand(IpcCommand.StartTachMapping, Target: "hwmon7/pwm1"));
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.TachMapping is { Running: true });
+        ipc.Emit(new IpcCommand(IpcCommand.StartCalibration, Target: "hwmon7/pwm1"));
+
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.Calibration is { FailReasonName: nameof(CalibrationFailReason.Busy) });
+        Assert.True(LastSnapshot(ipc)!.TachMapping is { Running: true }); // the running action keeps its status
+
+        await service.StopAsync(cts.Token);
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task ACoupling_WhileACalibrationRuns_IsReportedAsBusy()
+    {
+        var hw = FanRig();
+        var ipc = new FakeIpcServer();
+        var service = NewService(hw, new FakeConfigStore(), ipc, calibrationDelay: (_, ct) => Task.Delay(Timeout.Infinite, ct));
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+
+        ipc.Emit(new IpcCommand(IpcCommand.StartCalibration, Target: "hwmon7/pwm1"));
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.Calibration is { Running: true });
+        ipc.Emit(new IpcCommand(IpcCommand.StartTachMapping, Target: "hwmon7/pwm1"));
+
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.TachMapping is { FailReason: TachMappingFailReason.Busy });
+        Assert.True(LastSnapshot(ipc)!.Calibration is { Running: true });
+
+        await service.StopAsync(cts.Token);
+        service.Dispose();
     }
 
     /// <summary>A fan whose writes keep failing (e.g. its hardware is gone) is reported once, not every tick.</summary>
@@ -190,12 +234,13 @@ public partial class ControlLoopServiceTests
         var service = NewService(hw, store, ipc, log: log);
         using var cts = new CancellationTokenSource();
         await StartAndWaitReadyAsync(service, ipc, cts.Token);
-        int Warnings() => log.Snapshot().Count(e => e.Level == LogLevel.Warning && e.Message.Contains("Schreiben fehlgeschlagen"));
+        int Warnings() => log.Snapshot().Count(e => e.Level == LogLevel.Warning && e.Message.Contains("write failed"));
 
         await WaitUntilAsync(() => ipc.Broadcasts.Count(b => ControlOf(b, "hwmon7/pwm1") == nameof(FanControlState.Failed)) >= 5);
-        Assert.Equal(1, Warnings());
+        Assert.Equal(2, Warnings());   // the first failure and the hand-back after three - not every tick
 
-        hw.FailWrites = false;   // recovers: the curve writes again
+        hw.FailWrites = false;   // recovers: the curve writes again once the rest after the failures ends (a reload)
+        ipc.Emit(new IpcCommand(IpcCommand.Reload));
         await WaitUntilAsync(() => LastSnapshot(ipc) is { } s && ControlOf(s, "hwmon7/pwm1") == nameof(FanControlState.Curve));
         hw.FailWrites = true;
         hw.Values["t"] = 70;     // past the hysteresis, so the curve writes - and fails - again
@@ -203,7 +248,7 @@ public partial class ControlLoopServiceTests
         await WaitUntilAsync(() => ipc.Broadcasts.Count(b => ControlOf(b, "hwmon7/pwm1") == nameof(FanControlState.Failed)) >= seen + 5);
         await service.StopAsync(cts.Token);
 
-        Assert.Equal(2, Warnings());
+        Assert.Equal(4, Warnings());
     }
 
     /// <summary>

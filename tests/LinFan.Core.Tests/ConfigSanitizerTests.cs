@@ -91,7 +91,7 @@ public class ConfigSanitizerTests
         AppConfig clean = ConfigSanitizer.Sanitize(config, out IReadOnlyList<string> warnings);
 
         Assert.Equal((byte)expected, Assert.Single(clean.Fans).MaxPwm);
-        Assert.Equal(maxPwm < expected, warnings.Any(x => x.Contains("Anlaufpunkt", StringComparison.Ordinal)));
+        Assert.Equal(maxPwm < expected, warnings.Any(x => x.Contains("start point", StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -679,7 +679,7 @@ public class ConfigSanitizerTests
         Assert.Null(clean.Fans[0].RpmSource);
         Assert.Equal(["k10temp/temp1"], clean.Curves[0].SourceSensorIds);
         Assert.Null(clean.Profiles[0].Assignments[0].CurveId);
-        Assert.Contains(warnings, w => w.Contains("Verweis", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains("reference", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -693,7 +693,7 @@ public class ConfigSanitizerTests
         Assert.Null(clean.Fans[0].Calibration!.Tachometer);       // compared like a calibration that recorded none
         Assert.Equal((64, 800, 1800), (clean.Fans[0].Calibration!.StartPwm, clean.Fans[0].Calibration!.MinRpm, clean.Fans[0].Calibration!.MaxRpm));
         Assert.Same(cal.Samples, clean.Fans[0].Calibration!.Samples);
-        Assert.Contains(warnings, w => w.Contains("Verweis", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains("reference", StringComparison.Ordinal));
     }
 
     [Fact]

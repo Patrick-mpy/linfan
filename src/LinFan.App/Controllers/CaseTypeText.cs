@@ -12,8 +12,8 @@ namespace LinFan.App.Controllers;
 /// </summary>
 public static class CaseTypeText
 {
-    // The menu's order (the enum only appends).
-    private static readonly CaseType[] All = [CaseType.Tower, CaseType.Server, CaseType.Laptop, CaseType.Open];
+    /// <summary>The case types in the order the menus offer them (the enum only appends).</summary>
+    public static readonly IReadOnlyList<CaseType> All = [CaseType.Tower, CaseType.Server, CaseType.Laptop, CaseType.Open];
 
     /// <summary>„Tower", „Server / Rack", „Laptop", „Offener Aufbau".</summary>
     public static string Name(CaseType caseType) => Localizer.Instance[Key(caseType, "")];

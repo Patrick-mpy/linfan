@@ -1,0 +1,14 @@
+# Source-derived (drivers/hwmon/corsair-cpro.c, master 2026-11-22): pwmN 0644 and no pwmN_enable at all - a value write
+# drives the channel, there is no auto mode to hand back to. fanN_target 0644, inputs and labels 0444. (The driver
+# answers a pwm read with an error until a pwm was set; the fake reads its file.)
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=corsaircpro
+644 pwm1=100
+644 pwm2=100
+444 fan1_input=900
+444 fan1_label=fan1 4pin
+644 fan1_target=0
+444 fan2_input=950
+444 fan2_label=fan2 4pin
+644 fan2_target=0
+444 temp1_input=29500

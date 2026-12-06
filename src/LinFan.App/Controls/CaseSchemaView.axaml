@@ -48,12 +48,13 @@
         </DataTemplate>
 
         <!-- Airflow page: each fan is a button that opens "Position wählen"; name, speed and - while the daemon drives
-             it - the power as a thin bar. -->
+             it - the power as a thin bar. A fan LinFan leaves to hardware auto says so instead (the daemon reports no
+             power for it then, so the bar is gone anyway). -->
         <DataTemplate x:Key="FanButton" x:DataType="c:CaseFan">
             <Button Classes="caseFan" Command="{Binding Open}" ToolTip.Tip="{Binding Tooltip}"
                     AutomationProperties.Name="{Binding Tooltip}">
                 <StackPanel Spacing="2">
-                    <StackPanel Classes="caseFanLines" Spacing="1">
+                    <StackPanel Classes="caseFanLines">
                         <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
                             <TextBlock Classes="fanArrow" Text="{Binding Arrow}" IsVisible="{Binding ShowsArrow}"
                                        Classes.dirIn="{Binding Direction, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Intake}"
@@ -62,8 +63,16 @@
                         </StackPanel>
                         <TextBlock Classes="caseFanRpm" Text="{Binding Live.LiveRpm}" />
                     </StackPanel>
-                    <ProgressBar Classes="pwmBar" Minimum="0" Maximum="100" Value="{Binding Live.LivePercent}"
-                                 IsVisible="{Binding Live.LivePercent, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <!-- Switched off but not saved yet, the daemon still drives the fan: the mark wins over the bar. -->
+                    <ProgressBar Classes="pwmBar" Minimum="0" Maximum="100" Value="{Binding Live.LivePercent}">
+                        <ProgressBar.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="Live.LivePercent" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                                <Binding Path="!IsHardwareAuto" />
+                            </MultiBinding>
+                        </ProgressBar.IsVisible>
+                    </ProgressBar>
+                    <TextBlock Classes="caseFanHardwareAuto" Text="{l:Tr FanSections.ChipHardwareAuto}" IsVisible="{Binding IsHardwareAuto}" />
                 </StackPanel>
             </Button>
         </DataTemplate>
@@ -71,7 +80,7 @@
         <!-- Dialog: the other fans are dimmed text; the one being placed shows in the pick with "bisher" / "neu". -->
         <DataTemplate x:Key="FanText" x:DataType="c:CaseFan">
             <StackPanel Classes="caseFanText" Classes.self="{Binding IsSelf}" Spacing="1" HorizontalAlignment="Center">
-                <StackPanel Classes="caseFanLines" Spacing="1" HorizontalAlignment="Center">
+                <StackPanel Classes="caseFanLines" HorizontalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
                         <TextBlock Classes="fanArrow" Text="{Binding Arrow}" IsVisible="{Binding ShowsArrow}"
                                    Classes.dirIn="{Binding Direction, Converter={x:Static lconv:EnumMatchConverter.Instance}, ConverterParameter=Intake}"
@@ -103,16 +112,16 @@
 
         <!-- One grid per case type - the zones' Row/Column/Span come from CaseSchema's slot tables, keep both in step. -->
         <ItemsPanelTemplate x:Key="TowerPanel">
-            <Grid ColumnDefinitions="20*,15*,45*,20*" RowDefinitions="14*,18*,18*,18*,18*,14*" />
+            <Grid ColumnDefinitions="20*,15*,45*,20*" RowDefinitions="12*,15*,15*,15*,15*,15*,13*" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="ServerPanel">
-            <Grid ColumnDefinitions="19*,17*,45*,19*" RowDefinitions="*,*,*,*" />
+            <Grid ColumnDefinitions="19*,17*,45*,19*" RowDefinitions="*,*,*,*,*" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="LaptopPanel">
             <Grid ColumnDefinitions="16*,42*,42*" RowDefinitions="16*,30*,26*,28*" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="OpenPanel">
-            <Grid ColumnDefinitions="*,*" RowDefinitions="*,*" />
+            <Grid ColumnDefinitions="*,*" RowDefinitions="*,*,*" />
         </ItemsPanelTemplate>
     </UserControl.Resources>
 

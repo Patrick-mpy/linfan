@@ -17,7 +17,7 @@ namespace LinFan.Conformance;
 /// Bewusst minimal und thread-sicher (ein Gate über den gesamten veränderlichen Zustand), weil
 /// <c>ReadValue</c> laut Vertrag nebenläufig zu Fan-Writes sicher sein muss.
 /// </summary>
-public sealed class ConformanceReferenceBackend : ISensorBackend, IFanController
+public sealed class ConformanceReferenceBackend : ISensorBackend, IFanController, IHeldChannels
 {
     private readonly object _gate = new();
     private readonly List<SensorDescriptor> _sensors = new();
@@ -25,6 +25,7 @@ public sealed class ConformanceReferenceBackend : ISensorBackend, IFanController
     private readonly Dictionary<FanId, FanState> _fans = new();
     private bool _disposed;
     private bool _tookOver; // a channel was written: Dispose restores every channel
+    private IReadOnlySet<string> _held = new HashSet<string>(StringComparer.Ordinal);
 
     private sealed class FanState
     {
@@ -154,8 +155,8 @@ public sealed class ConformanceReferenceBackend : ISensorBackend, IFanController
             // ersatzweise auf Volllast 255 (genau der reale Linux-Fallback für Knoten ohne pwmN_enable).
             foreach (var fan in _fans.Values)
             {
-                if (!fan.Descriptor.CanControl)
-                    continue;
+                if (!fan.Descriptor.CanControl || _held.Contains(fan.Descriptor.Id.Value))
+                    continue; // read-only, or held (a pump): stays on its last value, never handed to auto
 
                 if (fan.HasAutoMode)
                     fan.Mode = FanMode.Auto;
@@ -177,6 +178,11 @@ public sealed class ConformanceReferenceBackend : ISensorBackend, IFanController
             if (_tookOver) // an instance that never wrote leaves the fans to whoever drives them
                 RestoreDefaults();
         }
+    }
+
+    public void SetHeldChannels(IReadOnlySet<string> fanIds)
+    {
+        lock (_gate) _held = new HashSet<string>(fanIds, StringComparer.Ordinal);
     }
 
     private FanState Fan(FanId id) =>

@@ -183,6 +183,37 @@ public class IpcTransportTests
     }
 
     [Fact]
+    public async Task Client_SendsTheRequestId_OfAnImportOrReset()
+    {
+        string path = TempSocket();
+        await using var server = new IpcServer(path);
+        var received = new List<IpcCommand>();
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.CommandHandler = cmd =>
+        {
+            lock (received)
+            {
+                received.Add(cmd);
+                if (received.Count == 2)
+                    both.TrySetResult();
+            }
+        };
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await server.StartAsync(cts.Token);
+
+        await using var client = new IpcClient(path);
+        await client.ConnectAsync(cts.Token);
+        await client.SendCommandAsync(new IpcCommand(IpcCommand.ResetConfig, RequestId: "r1"), cts.Token);
+        await client.SendCommandAsync(new IpcCommand(IpcCommand.ReplaceConfig, IpcConfig.Empty, RequestId: "r2"), cts.Token);
+
+        await both.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(new[] { "r1", "r2" }, received.Select(c => c.RequestId));
+        Assert.Contains("\"requestId\":\"r1\"",
+            Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcCommand(IpcCommand.ResetConfig, RequestId: "r1"))));
+    }
+
+    [Fact]
     public async Task Client_SendsReplaceConfigCommand_WithConfigAndCalibration()
     {
         string path = TempSocket();
@@ -297,6 +328,99 @@ public class IpcTransportTests
     }
 
     [Fact]
+    public async Task Snapshot_PumpLists_RoundTrip_AndAreAbsentFromAnOlderDaemon()
+    {
+        var sent = new IpcSnapshot(DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            UnwatchedPumps: new[] { "p1" }, LatchedPumps: new[] { "p2" });
+
+        IpcSnapshot received = await RoundTripAsync(sent);
+
+        Assert.Equal(new[] { "p1" }, received.UnwatchedPumps);
+        Assert.Equal(new[] { "p2" }, received.LatchedPumps);
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+        Assert.Null(older.LatchedPumps);
+    }
+
+    [Fact]
+    public async Task Snapshot_ConfigResults_RoundTrip_AndTellAnEmptyListFromAnOlderDaemon()
+    {
+        var sent = new IpcSnapshot(DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            ConfigResults: new[] { new IpcConfigResult("r1", "Corrected", 2) });
+        var none = new IpcSnapshot(DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            ConfigResults: Array.Empty<IpcConfigResult>());
+
+        IpcConfigResult result = Assert.Single((await RoundTripAsync(sent)).ConfigResults!);
+        IpcSnapshot answersNothingYet = await RoundTripAsync(none);
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+
+        Assert.Equal(new IpcConfigResult("r1", "Corrected", 2), result);
+        Assert.Contains("\"configResults\":[{\"requestId\":\"r1\",\"outcome\":\"Corrected\",\"corrections\":2}]",
+            Encoding.UTF8.GetString(IpcJson.SerializeLine(sent)));
+        Assert.NotNull(answersNothingYet.ConfigResults); // a daemon that answers: empty, never absent
+        Assert.Empty(answersNothingYet.ConfigResults!);
+        Assert.Null(older.ConfigResults);
+    }
+
+    [Fact]
+    public void Fan_PairedTachometer_WireName_AndADaemonWithoutIt()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcSnapshot(
+            DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(),
+            new[] { new IpcFan("f1", "Fan", null, 64, "Manual", true, PairedTachometer: "hwmon7/fan1") })));
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[{"id":"f1","name":"Fan","rpm":null,"pwm":0,"mode":"Auto","canControl":true}]}""",
+            IpcJson.Options)!;
+
+        Assert.Contains("\"pairedTachometer\":\"hwmon7/fan1\"", line);
+        Assert.Null(Assert.Single(older.Fans).PairedTachometer);
+    }
+
+    [Fact]
+    public void Fan_SilentStop_WireName_AndADaemonWithoutIt()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcSnapshot(
+            DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(),
+            new[] { new IpcFan("f1", "Fan", null, 96, "Manual", true, ControlState: "Curve", SilentStop: "Starting") })));
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[{"id":"f1","name":"Fan","rpm":null,"pwm":0,"mode":"Auto","canControl":true}]}""",
+            IpcJson.Options)!;
+
+        Assert.Contains("\"silentStop\":\"Starting\"", line);
+        Assert.Null(Assert.Single(older.Fans).SilentStop);
+    }
+
+    [Fact]
+    public void Snapshot_CalibrationRevision_WireName_AndADaemonWithoutIt()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcSnapshot(
+            DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(), CalibrationRevision: 1)));
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+
+        Assert.Contains("\"calibrationRevision\":1", line);
+        Assert.Null(older.CalibrationRevision);
+    }
+
+    [Fact]
+    public void FanAssignment_StopAtZero_AndTheStopEvidence_WireNames_AndAnOlderPeer()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcFanAssignment("f1", "F", 64, StopAtZero: true,
+            Calibration: new IpcFanCalibration(64, 400, 1800, StopPwm: 3, Revision: 1))));
+        var older = JsonSerializer.Deserialize<IpcFanAssignment>(
+            """{ "fanId": "f1", "name": "F", "minPwm": 64, "calibration": { "startPwm": 64, "minRpm": 400, "maxRpm": 1800 } }""",
+            IpcJson.Options)!;
+
+        Assert.Contains("\"stopAtZero\":true", line);
+        Assert.Contains("\"stopPwm\":3", line);
+        Assert.Contains("\"revision\":1", line);
+        Assert.Null(older.StopAtZero);
+        Assert.Null(older.Calibration!.StopPwm);
+        Assert.Null(older.Calibration.Revision);
+    }
+
+    [Fact]
     public void Sensor_FromADaemonWithoutTheLabel_HasNone()
     {
         IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
@@ -374,6 +498,49 @@ public class IpcTransportTests
         Assert.Contains("\"daemonVersion\":", line); // the encoder escapes '+', so the value is checked parsed
         Assert.Equal("0.5.0+abc", JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!.DaemonVersion);
         Assert.Null(older.DaemonVersion); // the GUI reads it as an older service
+    }
+
+    [Fact]
+    public void Snapshot_FailSafeLimitAndPaths_RoundTrip_AndAnOlderDaemonWithoutThem()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(
+            new IpcSnapshot(DaemonStatus.Active, false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+                FailSafeTempC: 85, ConfigPath: "/etc/linfan/config.json", LogPath: "/etc/linfan/logs/linfan.log")));
+        IpcSnapshot read = JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!;
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+
+        Assert.Contains("\"failSafeTempC\":85", line);
+        Assert.Equal("/etc/linfan/config.json", read.ConfigPath);
+        Assert.Equal("/etc/linfan/logs/linfan.log", read.LogPath);
+        Assert.Null(older.FailSafeTempC); // the GUI then offers no limit to change
+        Assert.Null(older.ConfigPath);
+    }
+
+    [Fact]
+    public void Snapshot_SuggestedCaseType_RoundTripsByName_AndAnOlderDaemonHasNone()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(
+            new IpcSnapshot(DaemonStatus.Active, false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(), SuggestedCaseType: "Laptop")));
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+
+        Assert.Contains("\"suggestedCaseType\":\"Laptop\"", line);
+        Assert.Equal("Laptop", JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!.SuggestedCaseType);
+        Assert.Null(older.SuggestedCaseType);
+    }
+
+    [Fact]
+    public void Snapshot_PlausibilityTrace_RoundTrips_AndAnOlderDaemonHasNone()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(
+            new IpcSnapshot(DaemonStatus.Active, false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(), PlausibilityTrace: true)));
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+
+        Assert.Contains("\"plausibilityTrace\":true", line);
+        Assert.True(JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!.PlausibilityTrace);
+        Assert.Null(older.PlausibilityTrace); // the GUI then locks the switch
     }
 
     [Fact]
@@ -581,6 +748,33 @@ public class IpcTransportTests
         Assert.Equal(90.0, received.Calibration.OverLimitC);
     }
 
+    /// <summary>A reason a GUI up to 0.5.0 does not know travels by name, next to one it knows.</summary>
+    [Fact]
+    public async Task Snapshot_CalibrationFailReasonName_RoundTrips()
+    {
+        var sent = new IpcSnapshot(DaemonStatus.Active, DryRun: false, 40,
+            Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            Calibration: new IpcCalibration("f1", CalibrationPhase.Failed, 0, 0, Running: false, Done: false,
+                StartPwm: null, FailReason: CalibrationFailReason.Unknown, FailReasonName: nameof(CalibrationFailReason.Busy)));
+
+        IpcSnapshot received = await RoundTripAsync(sent);
+
+        Assert.Equal(CalibrationFailReason.Unknown, received.Calibration!.FailReason);
+        Assert.Equal(nameof(CalibrationFailReason.Busy), received.Calibration.FailReasonName);
+    }
+
+    /// <summary>
+    /// The members a GUI up to 0.5.0 knows, in order: the daemon sends every member after <c>Unknown</c> as
+    /// <c>Unknown</c> in the enum field, so a member must never be inserted before it.
+    /// </summary>
+    [Fact]
+    public void CalibrationFailReason_KeepsTheMembersOlderGuisKnow_UpToUnknown()
+    {
+        string[] known = ["Canceled", "OverTemperature", "NotControllable", "NoTacho", "NoTemperatureReading", "Unknown"];
+
+        Assert.Equal(known, Enum.GetNames<CalibrationFailReason>().Take(known.Length));
+    }
+
     [Fact]
     public async Task Client_FallsBackToReachableCandidate()
     {
@@ -646,7 +840,7 @@ public class IpcTransportTests
 
         // Der Handler darf für die überlange Zeile NIE feuern; stattdessen wird der Guard geloggt.
         await Assert.ThrowsAsync<TimeoutException>(() => handled.Task.WaitAsync(TimeSpan.FromSeconds(1)));
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("möglicher DoS"));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("possible DoS"));
     }
 
     [Fact]

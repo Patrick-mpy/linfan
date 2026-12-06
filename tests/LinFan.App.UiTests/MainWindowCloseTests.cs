@@ -26,13 +26,13 @@ public class MainWindowCloseTests
             settings: new SettingsController(new UiSettingsStore(uiSettings)));
         ctrl.Settings.MinimizeToTray = true;
 
-        var window = new MainWindow(new UiSettingsStore(uiSettings)) { DataContext = ctrl, TrayAvailable = true };
+        var window = new MainWindow(ctrl, new UiSettingsStore(uiSettings)) { TrayAvailable = true };
         window.Show();
         return window;
     }
 
     [AvaloniaFact]
-    public void Close_WithMinimizeToTray_HidesInsteadOfClosing()
+    public void Close_WithMinimizeToTray_ClosesIntoTheTray()
     {
         MainWindow window = ShowWithTray();
         bool closed = false;
@@ -41,8 +41,8 @@ public class MainWindowCloseTests
         window.Close();
         Dispatcher.UIThread.RunJobs();
 
-        Assert.False(closed);           // das Fenster - und damit der Prozess - lebt weiter …
-        Assert.False(window.IsVisible); // … liegt aber im Tray
+        Assert.True(closed);                // the window goes - the app runs on (MainWindowHost) …
+        Assert.True(window.ReleasedToTray); // … in the tray
     }
 
     [AvaloniaFact]
@@ -58,5 +58,6 @@ public class MainWindowCloseTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(closed);
+        Assert.False(window.ReleasedToTray); // a real quit, not the tray
     }
 }

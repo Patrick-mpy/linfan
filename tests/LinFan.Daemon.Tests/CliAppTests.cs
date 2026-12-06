@@ -31,10 +31,10 @@ public class CliAppTests
         Assert.False(CliApp.CommandTouchesPwm(command));
 
     [Theory]
-    [InlineData(FanReadOnlyReason.NoWriteAccess, false, "read-only ({elevation} nötig)")]
-    [InlineData(FanReadOnlyReason.NoWriteAccess, true, "read-only (kein Schreibzugriff)")]
-    [InlineData(FanReadOnlyReason.DriverLocked, false, "read-only (Treiber-Sperre)")]
-    [InlineData(FanReadOnlyReason.NoControlInterface, false, "read-only (keine Steuerung)")] // root would not help
+    [InlineData(FanReadOnlyReason.NoWriteAccess, false, "read-only ({elevation} needed)")]
+    [InlineData(FanReadOnlyReason.NoWriteAccess, true, "read-only (no write access)")]
+    [InlineData(FanReadOnlyReason.DriverLocked, false, "read-only (driver lock)")]
+    [InlineData(FanReadOnlyReason.NoControlInterface, false, "read-only (no control interface)")] // root would not help
     [InlineData(null, false, "read-only")]
     public void ControlText_NamesTheBackendsReason(FanReadOnlyReason? reason, bool elevated, string expected)
     {
@@ -45,8 +45,61 @@ public class CliAppTests
 
     [Fact]
     public void ControlText_ControllableChannel() =>
-        Assert.Equal("steuerbar", CliApp.ControlText(
+        Assert.Equal("controllable", CliApp.ControlText(
             new FanDescriptor(new FanId("hwmon7/pwm1"), "pwm1", CanControl: true, Tachometer: null, "pwm1"), elevated: true));
+
+    [Fact]
+    public void Auto_OnAChannelWithoutAnAutoMode_SetsThatFanToFullSpeed_WithoutAnErrorOrAnExplicitRestore()
+    {
+        // No mode switch, or one a held pump keeps manual (dell_smm): full speed is the answer SetMode asks for - a safe
+        // state, not a failure. (The real backend's Dispose still restores every channel afterwards.)
+        var hw = new FakeHardware();
+        hw.AddFan("f1");
+        hw.AddFan("f2");
+        hw.NoAutoMode.Add("f1");
+
+        Assert.Equal(0, CliApp.Auto(hw, ["auto", "f1"]));
+
+        Assert.Equal(("f1", (byte)255), Assert.Single(hw.Writes));
+        Assert.Equal(0, hw.RestoreCount);
+    }
+
+    [Fact]
+    public void Auto_WhenNeitherAutoNorFullSpeedGoesThrough_PutsEveryChannelInItsSafeState()
+    {
+        var hw = new FakeHardware { FailWrites = true };
+        hw.AddFan("f1");
+        hw.NoAutoMode.Add("f1");
+
+        Assert.Equal(1, CliApp.Auto(hw, ["auto", "f1"]));
+
+        Assert.Equal(1, hw.RestoreCount);
+    }
+
+    [Fact]
+    public void Auto_OnAChannelThisProcessCannotWrite_FailsWithoutTouchingTheOthers()
+    {
+        var hw = new FakeHardware();
+        hw.AddFan("f1", canControl: false);
+        hw.AddFan("f2");
+        hw.NoAutoMode.Add("f1");
+
+        Assert.Equal(1, CliApp.Auto(hw, ["auto", "f1"]));
+
+        Assert.Empty(hw.Writes);
+        Assert.Equal(0, hw.RestoreCount);
+    }
+
+    [Fact]
+    public void Auto_WhenSettingAutoFails_PutsEveryChannelInItsSafeState()
+    {
+        var hw = new FakeHardware { FailAutoMode = true };
+        hw.AddFan("f1");
+
+        Assert.Equal(1, CliApp.Auto(hw, ["auto", "f1"]));
+
+        Assert.Equal(1, hw.RestoreCount);
+    }
 
     [Fact]
     public async Task Set_AllTempsUnreadable_AbortsToSafeAfterBlindHolds()
@@ -190,6 +243,15 @@ public class CliAppTests
 
         Assert.Equal(1, await CliApp.RunAsync(["restore"], Fails, [TempSocket()]));
     }
+
+    /// <summary>A held pump is not reported as put back on hardware auto (a Part D run reported "5 fan channel(s)" with a pump among them).</summary>
+    [Theory]
+    [InlineData(0, 0, "No controllable fan channels - nothing to reset.")]
+    [InlineData(5, 0, "5 fan channel(s) put back on hardware auto.")]
+    [InlineData(4, 1, "4 fan channel(s) put back on hardware auto, 1 pump channel(s) kept at full speed (a pump never goes to hardware auto).")]
+    [InlineData(0, 1, "1 pump channel(s) kept at full speed (a pump never goes to hardware auto).")]
+    public void RestoreSummary_CountsPumpsApart(int handedBack, int pumps, string expected) =>
+        Assert.Equal(expected, CliApp.RestoreSummary(handedBack, pumps));
 
     private static string TempSocket() => Path.Combine(Path.GetTempPath(), $"linfan-cli-{Guid.NewGuid():N}.sock");
 

@@ -8,8 +8,8 @@ namespace LinFan.Core.Tests;
 
 /// <summary>
 /// <see cref="CalibrationPlausibility"/> reports a calibrated fan whose speed lastingly does not fit its calibration -
-/// only from steady readings while the curve or the user drives it, and never from a reading the calibration cannot
-/// speak to. One reading per second, like a tick.
+/// only while the curve or the user drives it at or above its start point (a speed only at a steady PWM, a standstill
+/// across PWM changes), and never from a reading the calibration cannot speak to. One reading per second, like a tick.
 /// </summary>
 public class CalibrationPlausibilityTests
 {
@@ -87,9 +87,9 @@ public class CalibrationPlausibilityTests
         var rig = new Rig();
 
         for (int i = 0; i < 70; i++)
-            Assert.Null(rig.Tick(i % 2 == 0 ? 128 : 131, 600));
+            Assert.Null(rig.Tick(i % 2 == 0 ? 160 : 163, 600));
 
-        Assert.Equal(CalibrationMismatch.Slower, rig.Tick(125, 600));
+        Assert.Equal(CalibrationMismatch.Slower, rig.Tick(157, 600));
     }
 
     [Fact]
@@ -214,15 +214,244 @@ public class CalibrationPlausibilityTests
     }
 
     [Theory]
-    [InlineData(63)]
+    [InlineData(61)]
     [InlineData(32)]
     [InlineData(0)]
-    public void BelowTheFirstTurningSample_AStandingFanIsNoFinding(int pwm)
+    public void BelowTheStartPoint_AStandingFanIsNoFinding(int pwm)
     {
-        // Between the last standing and the first turning sample a fan stands or turns depending on where it came from.
+        // Between the last standing and the first turning sample a fan stands or turns depending on where it came from;
+        // 62 and 63 are still the start point read back a little low.
         var rig = new Rig();
 
         Assert.All(rig.Run(200, pwm, rpm: 0), r => Assert.Null(r));
+    }
+
+    /// <summary>The Test-Box fan of 2026-11-28: turns from 80 on, starts reliably from 88.</summary>
+    private static FanCalibration StartsAt88() => new()
+    {
+        StartPwm = 88,
+        MinRpm = 398,
+        MaxRpm = 1014,
+        Tachometer = Tach,
+        Samples =
+        [
+            new(0, 0), new(32, 0), new(64, 0), new(72, 0), new(80, 398), new(96, 489), new(128, 623), new(160, 731),
+            new(192, 842), new(224, 957), new(255, 1014),
+        ],
+    };
+
+    [Theory]
+    [InlineData(85)]   // turned there on the ramp, but need not start there from standstill
+    [InlineData(80)]
+    [InlineData(5)]    // a stop value
+    [InlineData(0)]
+    public void BelowTheStoredStartPoint_AStandingFanIsNoFinding(int pwm)
+    {
+        var rig = new Rig();
+
+        Assert.All(rig.Run(200, pwm, rpm: 0, calibration: StartsAt88()), r => Assert.Null(r));
+    }
+
+    [Theory]
+    [InlineData(88)]
+    [InlineData(87)]   // a percentage driver reading the start point back low
+    [InlineData(86)]
+    public void AtTheStoredStartPoint_AFanThatStands_Stalls(int pwm)
+    {
+        var rig = new Rig();
+
+        List<CalibrationMismatch?> results = rig.Run(71, pwm, rpm: 0, calibration: StartsAt88());
+
+        Assert.All(results.Take(70), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void WithoutASafeStart_TheFirstTurningSampleIsTheStartPoint()
+    {
+        var rig = new Rig();
+        FanCalibration noSafeStart = Calibration() with { StartPwm = FanCalibration.NoSafeStart };
+
+        Assert.Equal(CalibrationMismatch.Stalls, rig.Run(71, pwm: 64, rpm: 0, calibration: noSafeStart)[^1]);
+        Assert.All(new Rig().Run(200, pwm: 61, rpm: 0, calibration: noSafeStart), r => Assert.Null(r));
+    }
+
+    [Theory]
+    [InlineData(8, 9, FanCalibration.NoSafeStart)]  // never seen standing: the series starts at its stop value
+    [InlineData(8, 9, 10)]                          // a start point stored right above the stop value
+    public void AtTheStopValue_AStandingFanIsNoFinding(byte stopValue, byte firstTurning, byte startPwm)
+    {
+        var calibration = Calibration() with
+        {
+            StartPwm = startPwm,
+            Samples = [new(stopValue, 400), new(firstTurning, 450), new(64, 800), new(96, 1000), new(128, 1200)],
+        };
+        var rig = new Rig();
+
+        Assert.All(rig.Run(200, stopValue, rpm: 0, calibration: calibration), r => Assert.Null(r));
+    }
+
+    [Fact]
+    public void AFanThatTurnsAtZero_Stalls_WhenItStandsThere()
+    {
+        // The Test-Box's first fan: a hardware floor keeps it turning at PWM 0, so 0 is its start point, not a stop value.
+        var calibration = Calibration() with
+        {
+            StartPwm = 0,
+            Samples = [new(0, 614), new(32, 622), new(64, 617), new(96, 777), new(128, 1067)],
+        };
+        var rig = new Rig();
+
+        List<CalibrationMismatch?> results = rig.Run(71, pwm: 0, rpm: 0, calibration: calibration);
+
+        Assert.All(results.Take(70), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void JudgedFrom_IsWhereTheCheckJudges_OrNullWithoutASeries()
+    {
+        Assert.Null(CalibrationPlausibility.JudgedFrom(null));
+        Assert.Null(CalibrationPlausibility.JudgedFrom(Calibration() with { Samples = [] }));
+        Assert.Null(CalibrationPlausibility.JudgedFrom(Calibration() with { Samples = null! })); // a hand-edited file
+        Assert.Null(CalibrationPlausibility.JudgedFrom(Calibration() with { Samples = [new(0, 0), new(128, 1200), new(96, 1000)] }));
+        Assert.Equal(62, CalibrationPlausibility.JudgedFrom(Calibration()));
+        Assert.Equal(62, CalibrationPlausibility.JudgedFrom(Calibration() with { StartPwm = FanCalibration.NoSafeStart }));
+        Assert.Equal(86, CalibrationPlausibility.JudgedFrom(StartsAt88()));
+        Assert.Equal(9, CalibrationPlausibility.JudgedFrom(Calibration() with
+        {
+            StartPwm = 10,
+            Samples = [new(8, 400), new(9, 450), new(64, 800), new(96, 1000)],
+        }));
+        Assert.Equal(-2, CalibrationPlausibility.JudgedFrom(Calibration() with
+        {
+            StartPwm = 0,
+            Samples = [new(0, 614), new(32, 622), new(64, 617), new(96, 777)],
+        }));
+    }
+
+    [Theory]
+    [InlineData(85, null)]
+    [InlineData(86, CalibrationMismatch.Stalls)]
+    public void JudgedFrom_IsTheLineTheStallCheckUses(int pwm, CalibrationMismatch? expected)
+    {
+        Assert.Equal(86, CalibrationPlausibility.JudgedFrom(StartsAt88()));
+
+        Assert.Equal(expected, new Rig().Run(71, pwm, rpm: 0, calibration: StartsAt88())[^1]);
+    }
+
+    // --- A standing fan across PWM changes ----------------------------------------------------------------------------
+
+    [Fact]
+    public void AStandingFan_IsCountedAcrossPwmChanges_AtOrAboveTheStartPoint()
+    {
+        // A curve or a user moving the PWM every few seconds used to start the minute over each time.
+        var rig = new Rig();
+        int[] settings = [64, 128, 200, 96];
+
+        List<CalibrationMismatch?> results = Enumerable.Range(0, 71)
+            .Select(i => rig.Tick(settings[i / 5 % settings.Length], rpm: 0))
+            .ToList();
+
+        Assert.All(results.Take(70), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void TheUnpluggedFanOfTheTestBox_IsReported_AMinuteAfterSettling()
+    {
+        // 2026-11-28: held at its start point (88, read back as 89) by the curve, then moved by hand again and again;
+        // it used to be reported only after three and a half minutes.
+        var rig = new Rig();
+        FanCalibration calibration = StartsAt88();
+        IEnumerable<int> run = Enumerable.Repeat(89, 56)   // the curve, after the config was saved
+            .Concat([105, 222, 235, 235, 89])               // by hand
+            .Concat(Enumerable.Repeat(89, 30))              // back on the curve
+            .Concat([94, 173, 176, 163, 168]);              // by hand again
+
+        List<CalibrationMismatch?> results = run.Select(pwm => rig.Tick(pwm, rpm: 0, calibration: calibration)).ToList();
+
+        Assert.All(results.Take(70), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Stalls, results[70]);
+    }
+
+    [Fact]
+    public void ASettingBelowTheStartPoint_EndsTheStall_AndTheFanGetsTimeToSpinUp()
+    {
+        var rig = new Rig();
+        rig.Run(50, pwm: 64, rpm: 0);       // standing for 40 s past the settle time
+        Assert.Null(rig.Tick(0, 0));        // one tick at the stop value: standing there is wanted
+
+        List<CalibrationMismatch?> results = rig.Run(71, pwm: 64, rpm: 0);
+
+        Assert.All(results.Take(70), r => Assert.Null(r)); // spin-up time again, then a fresh minute
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void ATurningReading_EndsTheStall_EvenRightAfterAPwmChange()
+    {
+        var rig = new Rig();
+        rig.Run(50, pwm: 64, rpm: 0);
+        Assert.Null(rig.Tick(200, 1600)); // moved up: it turns
+
+        List<CalibrationMismatch?> results = rig.Run(61, pwm: 200, rpm: 0);
+
+        Assert.All(results.Take(60), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void AGlitchRightAfterAPwmChange_DoesNotCoverAStall()
+    {
+        var rig = new Rig();
+        rig.Run(40, pwm: 64, rpm: 0);
+        Assert.Null(rig.Tick(160, 36000)); // moved, and the stalling tach glitches
+
+        List<CalibrationMismatch?> results = rig.Run(30, pwm: 160, rpm: 0);
+
+        Assert.Equal(CalibrationMismatch.Stalls, results[29]); // 70 s after the run began, a minute after the first stall
+    }
+
+    [Fact]
+    public void NoSpeedForMoreThanTwoIntervals_StartsTheStallOver()
+    {
+        var rig = new Rig();
+        rig.Run(50, pwm: 64, rpm: 0);
+        rig.Tick(64, null);
+        rig.Tick(64, null);
+
+        List<CalibrationMismatch?> results = rig.Run(71, pwm: 64, rpm: 0);
+
+        Assert.All(results.Take(70), r => Assert.Null(r)); // spin-up time again, then a fresh minute
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void Readings_CarryAStall_ReadBackJustBelowTheStartPoint()
+    {
+        var rig = new Rig { Check = { RecordReadings = true } };
+        rig.Run(15, pwm: 64, rpm: 0);
+
+        rig.Tick(62, 0);
+
+        PlausibilityReading r = Assert.Single(rig.Check.Readings);
+        Assert.Equal((62, 0d, 800d), (r.Pwm, r.Rpm, r.ExpectedRpm)); // the first turning sample's speed
+        Assert.Equal(CalibrationMismatch.Stalls, r.Verdict);
+        Assert.Null(r.Reported);
+    }
+
+    [Fact]
+    public void AStandingReading_StartsAPendingSlowerOver()
+    {
+        var rig = new Rig();
+        rig.Run(50, pwm: 128, rpm: 600);  // slower for 40 s
+        rig.Run(5, pwm: 128, rpm: 0);     // standing: counts toward a stall, not toward slower
+
+        List<CalibrationMismatch?> results = rig.Run(61, pwm: 128, rpm: 600);
+
+        Assert.All(results.Take(60), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Slower, results[^1]);
     }
 
     [Fact]
@@ -234,6 +463,24 @@ public class CalibrationPlausibilityTests
         List<CalibrationMismatch?> results = rig.Run(71, pwm: 64, rpm: 0);
 
         Assert.All(results.Take(70), r => Assert.Null(r));
+        Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
+    }
+
+    [Fact]
+    public void ATachGlitch_IsNoSpeed_AndDoesNotCoverAStall()
+    {
+        // Calibrated up to 1800: 36,000 RPM is a nearly empty pulse count, seen on a fan stuttering at its start point.
+        var rig = new Rig();
+
+        Assert.All(rig.Run(200, pwm: 160, rpm: 36000), r => Assert.Null(r));   // no "faster"
+        Assert.All(rig.Run(60, pwm: 160, rpm: 5000), r => Assert.Null(r));     // within 3 × 1800: a speed, for a minute
+        Assert.Equal(CalibrationMismatch.Faster, rig.Tick(160, 5000));
+
+        // Standing, with a glitch every few ticks: the stall still becomes lasting after its minute.
+        var stalling = new Rig();
+        List<CalibrationMismatch?> results = Enumerable.Range(0, 80)
+            .Select(i => stalling.Tick(64, i % 5 == 4 ? 36000 : 0))
+            .ToList();
         Assert.Equal(CalibrationMismatch.Stalls, results[^1]);
     }
 
@@ -260,14 +507,94 @@ public class CalibrationPlausibilityTests
     [InlineData(144, 1300, null)]                         // between two samples: 1300 expected
     [InlineData(144, 1300 * 0.69, CalibrationMismatch.Slower)]
     [InlineData(64, 550, null)]                           // 800 expected: ratio 0.69, but only 250 RPM off
-    [InlineData(64, 490, CalibrationMismatch.Slower)]     // 310 RPM off
-    [InlineData(64, 1090, null)]                          // ratio 1.36, but only 290 RPM off
-    [InlineData(64, 1110, CalibrationMismatch.Faster)]    // 310 RPM off
+    [InlineData(64, 490, null)]                           // 310 RPM off, but in the start region: not judged
+    [InlineData(64, 1110, null)]                          // likewise
+    [InlineData(64, 1559, null)]                          // the region ends at 128 (1200): faster up to 1.3 × that is no finding
+    [InlineData(64, 1561, CalibrationMismatch.Faster)]    // above it no start boost explains it
+    [InlineData(96, 400, null)]                           // the second turning sample is still the start region
+    [InlineData(160, 979, CalibrationMismatch.Slower)]    // 1400 expected: ratio 0.699
+    [InlineData(160, 981, null)]                          // ratio 0.701
     public void ASteadyReading_IsJudgedAgainstTheInterpolatedSpeed(int pwm, double rpm, CalibrationMismatch? expected)
     {
         var rig = new Rig();
 
         Assert.Equal(expected, rig.Run(71, pwm, rpm)[^1]);
+    }
+
+    // Measured on a Test-Box (NCT6796D-R, rc7 run): after a sleep "Seite" ran ~1020-1075 RPM at its curve's pwm 89 - its
+    // full speed - and no PWM moved it. "Hinten" at pwm 64-69 runs twice its calibration from standstill, and is healthy.
+    [Fact]
+    public void AFanStuckAtFullSpeedInItsStartRegion_IsReported_AHealthyFastStarterIsNot()
+    {
+        var seite = new FanCalibration
+        {
+            StartPwm = 88,
+            MinRpm = 400,
+            MaxRpm = 1002,
+            Tachometer = Tach,
+            Samples =
+            [
+                new(0, 0), new(32, 0), new(64, 0), new(72, 0), new(80, 400), new(96, 495), new(128, 613), new(160, 736),
+                new(192, 855), new(224, 950), new(255, 1002),
+            ],
+        };
+        var hinten = new FanCalibration
+        {
+            StartPwm = 64,
+            MinRpm = 314,
+            MaxRpm = 1517,
+            Tachometer = Tach,
+            Samples =
+            [
+                new(5, 0), new(32, 0), new(40, 0), new(48, 0), new(56, 0), new(64, 314), new(96, 611), new(128, 825),
+                new(160, 825), new(192, 0), new(224, 1365), new(255, 1517),
+            ],
+        };
+
+        Assert.Equal(CalibrationMismatch.Faster, new Rig().Run(71, pwm: 89, rpm: 1019, calibration: seite)[^1]);
+        Assert.Null(new Rig().Run(71, pwm: 89, rpm: 950, calibration: seite)[^1]); // below 1.3 × 736 at 160
+        Assert.Null(new Rig().Run(71, pwm: 69, rpm: 707, calibration: hinten)[^1]);
+        // Right below the region's end the 300 RPM floor counts as above it: 157 expects ~725, so 1000 is no finding.
+        Assert.Null(new Rig().Run(71, pwm: 157, rpm: 1000, calibration: seite)[^1]);
+        Assert.Equal(CalibrationMismatch.Faster, new Rig().Run(71, pwm: 157, rpm: 1030, calibration: seite)[^1]);
+    }
+
+    [Theory]
+    // Two turning samples: the region ends at the second (128), the ceiling is 1.3 × 1000.
+    [InlineData(new[] { 0, 0, 32, 0, 64, 800, 128, 1000 }, 96, 1299, null)]
+    [InlineData(new[] { 0, 0, 32, 0, 64, 800, 128, 1000 }, 96, 1301, CalibrationMismatch.Faster)]
+    // The fastest sample up to the region's end (96: 900) sets the ceiling, not the end sample (128: 700).
+    [InlineData(new[] { 0, 0, 64, 500, 96, 900, 128, 700, 160, 800 }, 70, 1100, null)]
+    [InlineData(new[] { 0, 0, 64, 500, 96, 900, 128, 700, 160, 800 }, 70, 1200, CalibrationMismatch.Faster)]
+    public void TheStartRegionsCeiling_IsTheFastestSampleUpToItsEnd(
+        int[] pwmRpm, int pwm, double rpm, CalibrationMismatch? expected)
+    {
+        FanCalibration calibration = Calibration() with
+        {
+            Samples = [.. pwmRpm.Chunk(2).Select(p => new CalibrationSample((byte)p[0], p[1]))],
+        };
+
+        Assert.Equal(expected, new Rig().Run(71, pwm, rpm, calibration: calibration)[^1]);
+    }
+
+    [Fact]
+    public void AStartSearchProbeBelowTheStartPoint_DoesNotNarrowTheStartRegion()
+    {
+        // Found at 48 by the start search, stored with a margin as 56: the region still ends at the third turning sample
+        // from 56 on (128), not at 96. 96 at 400 RPM (1000 expected) is only a start-region difference.
+        var calibration = Calibration() with
+        {
+            StartPwm = 56,
+            Samples =
+            [
+                new(0, 0), new(32, 0), new(40, 0), new(48, 650), new(64, 800), new(96, 1000), new(128, 1200),
+                new(160, 1400), new(192, 1600), new(224, 1800),
+            ],
+        };
+        var rig = new Rig();
+
+        Assert.Null(rig.Run(71, pwm: 96, rpm: 400, calibration: calibration)[^1]);
+        Assert.Equal(CalibrationMismatch.Slower, new Rig().Run(71, pwm: 128, rpm: 600, calibration: calibration)[^1]);
     }
 
     [Fact]
@@ -427,5 +754,52 @@ public class CalibrationPlausibilityTests
     public void ThePollInterval_MustBePositive()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new CalibrationPlausibility(TimeSpan.Zero));
+    }
+
+    // --- Readings (tuning diagnostic) -------------------------------------------------------------------------------
+
+    [Fact]
+    public void Readings_AreEmpty_UnlessRecorded()
+    {
+        var rig = new Rig();
+
+        rig.Run(15, pwm: 128, rpm: 600);
+
+        Assert.Empty(rig.Check.Readings);
+    }
+
+    [Fact]
+    public void Readings_CarryWhatTheSteadyReadingSaid_BeforeAnythingIsReported()
+    {
+        var rig = new Rig { Check = { RecordReadings = true } };
+
+        rig.Run(11, pwm: 128, rpm: 600); // settled from the 11th reading on; the mismatch has not held for a minute
+
+        PlausibilityReading r = Assert.Single(rig.Check.Readings);
+        Assert.Equal((FanId, 128, 600d, 1200d), (r.FanId, r.Pwm, r.Rpm, r.ExpectedRpm));
+        Assert.Equal(0.5, r.Ratio);
+        Assert.False(r.InStartRegion);
+        Assert.Equal(CalibrationMismatch.Slower, r.Verdict);
+        Assert.Null(r.Reported);
+    }
+
+    [Fact]
+    public void Readings_NameTheFinding_ThatTheMinuteMadeLasting()
+    {
+        var rig = new Rig { Check = { RecordReadings = true } };
+
+        rig.Run(71, pwm: 128, rpm: 600);
+
+        Assert.Equal(CalibrationMismatch.Slower, Assert.Single(rig.Check.Readings).Reported);
+    }
+
+    [Fact]
+    public void Readings_AreEmpty_ForAFanThatIsNotCompared()
+    {
+        var rig = new Rig { Check = { RecordReadings = true } };
+
+        rig.Run(15, pwm: 128, rpm: 600, state: FanControlState.HardwareAuto);
+
+        Assert.Empty(rig.Check.Readings);
     }
 }

@@ -154,6 +154,6 @@ public class ConfigLimitsTests
             Profiles = Enumerable.Range(0, ConfigLimits.MaxProfiles).Select(i => new Profile { Id = $"q{i}" }).ToArray(),
         };
 
-        Assert.Contains("insgesamt", ConfigLimits.Check(config));
+        Assert.Contains("in total", ConfigLimits.Check(config));
     }
 }

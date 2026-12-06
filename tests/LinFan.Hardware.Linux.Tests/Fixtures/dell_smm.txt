@@ -1,0 +1,15 @@
+# Source-derived (drivers/hwmon/dell-smm-hwmon.c, master 2026-11-22), whitelisted model with per-fan control: pwmN 0644,
+# pwmN_enable 0644 (1 = manual, 2 = BIOS auto). The auto_fan variant with one global write-only pwm1_enable is
+# dell_smm_autofan.txt; not modelled: a model without any enable.
+# Format: <octal mode> <file>=<value>; !unreadable = a read fails (EIO).
+444 name=dell_smm
+644 pwm1=128
+644 pwm1_enable=2
+644 pwm2=128
+644 pwm2_enable=2
+444 fan1_input=2600
+444 fan1_label=Processor Fan
+444 fan2_input=2400
+444 fan2_label=Video Fan
+444 temp1_input=48000
+444 temp1_label=CPU

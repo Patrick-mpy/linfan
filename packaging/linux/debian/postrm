@@ -9,6 +9,8 @@ fi
 case "$1" in
   purge)
     rm -rf /etc/linfan
+    # The sensor chip driver the setup assistant made load at boot (load-driver); the loaded module stays until reboot.
+    rm -f /etc/modules-load.d/linfan.conf
     getent group linfan >/dev/null 2>&1 && groupdel linfan 2>/dev/null || true
     ;;
 esac

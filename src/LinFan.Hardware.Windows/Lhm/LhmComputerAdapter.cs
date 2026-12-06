@@ -46,6 +46,22 @@ internal sealed class LhmComputerAdapter : ILhmComputer
             UpdateRecursive(hw);
     }
 
+    // LHM reads it from PawnIO's uninstall key in the registry.
+    public Version? DriverVersion
+    {
+        get
+        {
+            try
+            {
+                return LibreHardwareMonitor.PawnIo.PawnIo.Version;
+            }
+            catch
+            {
+                return null; // reported as "not installed" - only a start warning hangs on it
+            }
+        }
+    }
+
     public IReadOnlyList<ILhmSensor> EnumerateSensors()
     {
         var result = new List<ILhmSensor>();

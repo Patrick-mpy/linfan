@@ -37,6 +37,82 @@ public class TachMappingCoordinatorTests
             mappingFactory: (s, f) => new TachometerMappingService(s, f, NoDelay),
             failSafeTempC: failSafe, cooldown: cooldown, now: now, delay: delay ?? NoDelay);
 
+    /// <summary>A start refused because a coupling runs must not overwrite that run's status: the GUI would see none.</summary>
+    [Fact]
+    public async Task ASecondStart_WhileACouplingRuns_KeepsTheRunsStatus()
+    {
+        var hw = Rig();
+        using var cts = new CancellationTokenSource();
+        var co = new TachMappingCoordinator(hw, hw, NullLogger.Instance, (_, _) => { }, _ => { }, (_, _) => { },
+            cts.Token, mappingFactory: (s, f) => new TachometerMappingService(s, f, (_, ct) => Task.Delay(Timeout.Infinite, ct)),
+            delay: NoDelay);
+        co.Start(new FanId("f1"));
+
+        co.Start(new FanId("f1"));
+
+        Assert.True(co.Status is { Running: true, FailReason: null });
+        co.Cancel();
+        await co.StopAsync();
+    }
+
+    [Fact]
+    public async Task Map_HoldsEveryFanAtTheQuietPwmItIsGiven()
+    {
+        // The target for the baseline and every other fan for the whole run - a fan that runs fast at 0 would spin up.
+        var hw = Rig();
+        hw.AddFan("other", canControl: true);
+        using var cts = new CancellationTokenSource();
+        var co = new TachMappingCoordinator(hw, hw, NullLogger.Instance, (_, _) => { }, _ => { }, (_, _) => { },
+            cts.Token, mappingFactory: (s, f) => new TachometerMappingService(s, f, NoDelay),
+            delay: NoDelay, quietPwm: id => id == "other" ? (byte)5 : (byte)8);
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Contains(("other", (byte)5), hw.Writes);
+        Assert.DoesNotContain(("other", (byte)0), hw.Writes);
+        Assert.Contains(("f1", (byte)8), hw.Writes);                   // the target's baseline
+    }
+
+    [Fact]
+    public async Task Map_DoesNotThrottleAPump()
+    {
+        var hw = Rig();
+        hw.AddFan("pump", canControl: true);
+        hw.AddFan("other", canControl: true);
+        using var cts = new CancellationTokenSource();
+        var suspended = new List<string>();
+        var co = new TachMappingCoordinator(hw, hw, NullLogger.Instance, (id, _) => suspended.Add(id), _ => { },
+            (_, _) => { }, cts.Token, mappingFactory: (s, f) => new TachometerMappingService(s, f, NoDelay),
+            delay: NoDelay, pumps: () => new HashSet<string> { "pump" });
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Contains(("other", (byte)0), hw.Writes);
+        Assert.DoesNotContain(hw.Writes, w => w.Fan == "pump");
+        Assert.DoesNotContain("pump", suspended);
+    }
+
+    [Fact]
+    public async Task Map_APumpMarkingChangeDuringTheRun_DiscardsTheMatch()
+    {
+        var hw = Rig();
+        var matched = new List<(string Fan, string Tach)>();
+        using var cts = new CancellationTokenSource();
+        int reads = 0;
+        // Read at the start, then again at the end - by then the target has been marked as a pump.
+        var co = new TachMappingCoordinator(hw, hw, NullLogger.Instance, (_, _) => { }, _ => { },
+            (f, t) => matched.Add((f, t)), cts.Token, mappingFactory: (s, f) => new TachometerMappingService(s, f, NoDelay),
+            delay: NoDelay, pumps: () => reads++ == 0 ? new HashSet<string>() : new HashSet<string> { "f1" });
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Empty(matched);
+        Assert.Equal(TachMappingFailReason.Canceled, co.Status?.FailReason);
+    }
+
     [Fact]
     public async Task Map_Matched_SetsStatus_AndPersistsOverride()
     {

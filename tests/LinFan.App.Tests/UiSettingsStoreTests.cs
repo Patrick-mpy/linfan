@@ -110,4 +110,52 @@ public sealed class UiSettingsStoreTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Update_keeps_the_other_keys_and_repairs_a_corrupt_file()
+    {
+        string path = TempPath();
+        try
+        {
+            var store = new UiSettingsStore(path);
+            store.Save(new UiSettings { Width = 900, AutostartSeeded = true });
+            store.Update(s => s with { Theme = ThemeChoice.Dark });
+            Assert.Equal(new UiSettings { Width = 900, AutostartSeeded = true, Theme = ThemeChoice.Dark }, store.Load());
+
+            File.WriteAllText(path, "{ broken");
+            Assert.True(store.TryLoad(out _));
+            store.Update(s => s with { Theme = ThemeChoice.Light });
+            Assert.Equal(new UiSettings { Theme = ThemeChoice.Light }, store.Load());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_hands_out_nothing_to_change()
+    {
+        string path = TempPath();
+        try
+        {
+            var store = new UiSettingsStore(path);
+            store.Save(new UiSettings { Width = 900, AutostartSeeded = true });
+
+            // Held exclusively, as a virus scanner might: reading fails (Windows share mode, Unix advisory lock).
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.False(store.TryLoad(out UiSettings settings));
+                Assert.Equal(new UiSettings(), settings);
+                // A write would fail under the lock as well - what counts is that no defaults are handed out to change.
+                bool changed = false;
+                store.Update(s => { changed = true; return s; });
+                Assert.False(changed);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

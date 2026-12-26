@@ -108,6 +108,8 @@ internal sealed partial class ControlLoopService : BackgroundService
     private readonly IHardwareRescan? _rescan;
     // Its own wall clock, not the loop's: a test's stepping loop clock must not advance twice per tick because of it.
     private long _lastRescan;
+    // Notices that the system slept (loop thread only); null where the backend cannot.
+    private readonly IResumeDetection? _resumeDetection;
     private static readonly TimeSpan DefaultRescanInterval = TimeSpan.FromSeconds(5);
     private readonly TimeSpan _rescanInterval; // test seam: TimeSpan.Zero rescans every tick
     // Fans that appeared without a config entry and still wait for their hand-back (loop thread only).
@@ -116,8 +118,12 @@ internal sealed partial class ControlLoopService : BackgroundService
     /// <param name="StateUnknown"><see cref="HardwareRescan.AppearedStateUnknown"/> of the rescan that found it.</param>
     /// <param name="FailureLogged">Whether a failed hand-back was logged already.</param>
     private readonly record struct PendingHandBack(bool StateUnknown, bool FailureLogged);
+    // Fans a rescan reported lost and not back since, for the snapshot (loop thread only).
+    private readonly HashSet<string> _goneFans = new(StringComparer.Ordinal);
     // Whether the last rescan threw (loop thread only) - logged once per run of failures.
     private bool _rescanFailed;
+    // Rescan in the next pass whatever is left of the interval: the system slept, no rescan went through since (loop thread only).
+    private bool _rescanDue;
     // Set on the ExecuteAsync thread, read by IPC commands and by a StopAsync that may run while the setup still does.
     private volatile ControlLoop? _loop;
     private volatile CalibrationCoordinator? _calibration;
@@ -132,6 +138,9 @@ internal sealed partial class ControlLoopService : BackgroundService
 
     private readonly object _calLock = new();
     private (string FanId, FanCalibration Cal)? _pendingCalibration;
+    // The last coupling a measurement queued into _pendingTachAssignments, told apart from one the user chose - after a
+    // sleep only the measured one is dropped. Under _calLock.
+    private KeyValuePair<string, string?>? _measuredCoupling;
 
     // Serialisiert die wechselseitig ausschließenden Lüfter-Aktionen (Kalibrierung ⇄ Identifikation):
     // OnCommand kann pro IPC-Client nebenläufig laufen, daher muss „prüfen-dann-starten" atomar sein.
@@ -303,6 +312,7 @@ internal sealed partial class ControlLoopService : BackgroundService
         _sensors = sensors;
         _fans = fans;
         _rescan = sensors as IHardwareRescan; // the raw backend; the fan side is wrapped (guard, synchronizer)
+        _resumeDetection = sensors as IResumeDetection;
         _diagnoseSensorDrivers = diagnoseSensorDrivers ?? BackendFactory.DiagnoseSensorDrivers;
         _sensorDriver = SensorDriverReport();
         _store = store;
@@ -426,7 +436,13 @@ internal sealed partial class ControlLoopService : BackgroundService
             do
             {
                 // Outside the tick and never throwing: a failed rescan (or hand-back) costs only itself, never the tick.
+                // After a sleep the rescan comes first - the channels may sit behind other paths now -, then the restore,
+                // then the tick, whose curves take over only from sources that read again.
+                bool resumed = ResumedFromSleep();
+                _rescanDue |= resumed;
                 bool discoveryChanged = RescanHardware(config);
+                if (resumed)
+                    StartOverAfterSleep(config);
 
                 // A single failed tick must never end the daemon (it controls hardware).
                 // Each stage has its own guard: a config change that fails to apply (possibly re-sent by a
@@ -553,7 +569,7 @@ internal sealed partial class ControlLoopService : BackgroundService
                         _sensors, _fans, status, _dryRun, tick, configIndex, ipcConfig, configRevision,
                         loop.ManualFanIds(), calibration.Status, identify.Status, tachMapping.Status,
                         _configProblem, _configSetAsidePath, hardwareChanges, _configResults.Current,
-                        _store.ConfigPath, _logPath, _suggestedCaseType, _cpu, _sensorDriver);
+                        _store.ConfigPath, _logPath, _suggestedCaseType, _cpu, _sensorDriver, _goneFans);
                     // Never throws: a notice must not cost the snapshot.
                     LogPlausibilityTraceSwitch(config.PlausibilityTrace);
                     // Without a log folder there is nowhere to trace to: reported like a daemon without the switch.
@@ -936,7 +952,8 @@ internal sealed partial class ControlLoopService : BackgroundService
             AppConfig merged = Sanitized(ConfigMapper.ApplyCalibration(current, c.FanId, c.Cal, device));
             _store.Save(merged);
             if (ConfigMapper.SetsMinPwm(c.Cal))
-                _log.LogInformation("Calibration applied: {Fan} · MinPwm={Pwm}.", c.FanId, c.Cal.StartPwm);
+                _log.LogInformation("Calibration applied: {Fan} · MinPwm={Pwm}.", c.FanId,
+                    merged.Fans.FirstOrDefault(f => f.FanId == c.FanId)?.MinPwm ?? c.Cal.StartPwm);
             else
                 _log.LogInformation("Calibration applied: {Fan} · no start point found, MinPwm unchanged.", c.FanId);
             return merged;
@@ -1509,7 +1526,12 @@ internal sealed partial class ControlLoopService : BackgroundService
                         command.RpmSource!.Trim(), holder);
                     break;
                 }
-                _pendingTachAssignments[fan] = command.RpmSource;
+                lock (_calLock)
+                {
+                    if (_measuredCoupling?.Key == fan)
+                        _measuredCoupling = null; // the user's now, even if it names the same sensor
+                    _pendingTachAssignments[fan] = command.RpmSource;
+                }
                 _log.LogInformation("Tach assignment: {Fan} → {Sensor}", fan,
                     string.IsNullOrWhiteSpace(command.RpmSource) ? "(none)" : command.RpmSource);
                 break;
@@ -1664,7 +1686,11 @@ internal sealed partial class ControlLoopService : BackgroundService
     {
         if (_stopping)
             return;
-        _pendingTachAssignments[fanId] = tachId;
+        lock (_calLock)
+        {
+            _measuredCoupling = new(fanId, tachId);
+            _pendingTachAssignments[fanId] = tachId;
+        }
     }
 
     /// <summary>
@@ -1858,21 +1884,99 @@ internal sealed partial class ControlLoopService : BackgroundService
     /// logged. A fan that is new or came back is in an unknown state: without a config entry it is handed back like the
     /// start restore does (<see cref="HandBackPending"/>); with one the loop forgets its hysteresis, so its curve writes it
     /// in the next tick instead of holding a value the hardware may no longer have. Not while the hardware gate is stalled.
-    /// Never throws: a failing rescan is logged once per run of failures and costs only itself.
+    /// Never throws: a failing rescan is logged once per run of failures and costs only itself. One a sleep asked for
+    /// (<see cref="_rescanDue"/>) is tried again in the next pass: until then the writes may go to another chip's files.
     /// </summary>
     private bool RescanHardware(AppConfig config)
     {
         if (_rescan is null || _fans is SynchronizedFanController { GateStalled: true })
             return false;
         bool changed = false;
-        if (TimeProvider.System.GetElapsedTime(_lastRescan) >= _rescanInterval)
+        if (_rescanDue || TimeProvider.System.GetElapsedTime(_lastRescan) >= _rescanInterval)
         {
             _lastRescan = TimeProvider.System.GetTimestamp();
             changed = TryRescan(config);
+            _rescanDue &= _rescanFailed;
             _sensorDriver = SensorDriverReport();
         }
         HandBackPending(config); // also a hand-back that failed before: tried again every tick
         return changed;
+    }
+
+    /// <summary>
+    /// Whether the system slept since the last pass. Not asked while the hardware gate is stalled: the answer is given once,
+    /// and the loop puts every fan on hardware auto then anyway. Never throws.
+    /// </summary>
+    private bool ResumedFromSleep()
+    {
+        if (_resumeDetection is null || _fans is SynchronizedFanController { GateStalled: true })
+            return false;
+        try
+        {
+            return _resumeDetection.ResumedSinceLastCheck();
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "Asking the backend about a resume failed.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// After a sleep the loop starts over like the daemon does: the chips lost their power, so nobody knows what the fans
+    /// do. Running device actions end, manual values go, every fan gets its safe state; the tick that follows applies the
+    /// curves from scratch, a fan whose sources do not read yet stays on the firmware, and the blind watchdog counts as
+    /// always. A result measured across the sleep is dropped. A channel the restore may have missed is handed back again:
+    /// one without a config entry here (<see cref="HandBackPending"/>), the others by the loop. Never throws.
+    /// </summary>
+    private void StartOverAfterSleep(AppConfig config)
+    {
+        Exception? failure = null;
+        try { ReturnAllFansToSafeAuto(); }
+        catch (Exception ex) { failure = ex; }
+        try
+        {
+            bool stateUnknown = _resumeDetection!.ResumedStateUnknown;
+            _loop?.ResumedFromSleep(stateUnknown ? config.Fans.Select(f => f.FanId) : []);
+            if (!_dryRun)
+            {
+                foreach (FanDescriptor fan in _discovery.Fans ?? [])
+                {
+                    if (fan.CanControl && !config.Fans.Any(f => f.FanId == fan.Id.Value))
+                        _pendingHandBacks[fan.Id.Value] = new PendingHandBack(stateUnknown, false);
+                }
+            }
+            string? dropped = DropMeasuredResults();
+            _loggedPwm.Clear(); // every fan went to hardware auto
+            _log.LogInformation("Resumed from sleep: every fan starts over from hardware auto, then its curve takes over.");
+            if (dropped is not null)
+                _log.LogWarning("Discarded after the sleep, measure again: {Results}.", dropped);
+        }
+        catch (Exception ex)
+        {
+            failure ??= ex;
+        }
+        if (failure is not null)
+            _log.LogError(failure, "Starting over after a sleep failed in part - the tick goes on.");
+    }
+
+    /// <summary>
+    /// Drops the results of a calibration or coupling that wait to be saved, after both were canceled (a canceled run
+    /// publishes nothing more): one that ended since the resume was measured across the sleep. Returns what was dropped.
+    /// </summary>
+    private string? DropMeasuredResults()
+    {
+        var dropped = new List<string>();
+        lock (_calLock)
+        {
+            if (_pendingCalibration is { } calibration)
+                dropped.Add($"calibration of {calibration.FanId}");
+            _pendingCalibration = null;
+            if (_measuredCoupling is { } coupling && _pendingTachAssignments.TryRemove(coupling))
+                dropped.Add($"speed sensor of {coupling.Key}");
+            _measuredCoupling = null;
+        }
+        return dropped.Count == 0 ? null : string.Join(", ", dropped);
     }
 
     /// <summary>
@@ -1924,6 +2028,12 @@ internal sealed partial class ControlLoopService : BackgroundService
         }
         if (found is null)
             return false;
+
+        // Before anything below can throw: a rescan reports each change once, a missed return would stay gone for good.
+        foreach (FanId id in found.Lost)
+            _goneFans.Add(id.Value);
+        foreach (FanId id in found.Appeared)
+            _goneFans.Remove(id.Value);
 
         try
         {
@@ -1985,7 +2095,8 @@ internal sealed partial class ControlLoopService : BackgroundService
     /// backend knows it untouched (<see cref="HardwareRescan.AppearedStateUnknown"/>) - the safe state the start restore
     /// gives every fan. One that fails stays pending and is tried again; one that got an entry
     /// meanwhile is the loop's. Held while an identification or coupling runs: those throttle every controllable fan for
-    /// their measurement, a hand-back in between could skew it, and they restore every fan when they end.
+    /// their measurement, a hand-back in between could skew it, and they restore every fan when they end. So is a fan that is
+    /// being calibrated or has a manual value: it is driven, and handed back by whoever drives it.
     /// </summary>
     private void HandBackPending(AppConfig config)
     {
@@ -1998,6 +2109,8 @@ internal sealed partial class ControlLoopService : BackgroundService
                 _pendingHandBacks.Remove(fanId);
                 continue;
             }
+            if (_calibration?.RunningFanId == fanId || _loop?.HasManualOverride(fanId) == true)
+                continue;
             var id = new FanId(fanId);
             try
             {

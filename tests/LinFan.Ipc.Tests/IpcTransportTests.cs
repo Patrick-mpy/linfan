@@ -392,6 +392,22 @@ public class IpcTransportTests
     }
 
     [Fact]
+    public void Fan_Gone_WireName_RoundTrip_AndADaemonWithoutIt()
+    {
+        var sent = new IpcSnapshot(DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(),
+            new[] { new IpcFan("f1", "Fan", null, 0, "Unknown", true, Gone: true), new IpcFan("f2", "Fan", 900, 96, "Manual", true, Gone: false) });
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(sent));
+        IpcSnapshot back = JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!;
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[{"id":"f1","name":"Fan","rpm":null,"pwm":0,"mode":"Auto","canControl":true}]}""",
+            IpcJson.Options)!;
+
+        Assert.Contains("\"gone\":true", line);
+        Assert.Equal(new bool?[] { true, false }, back.Fans.Select(f => f.Gone));
+        Assert.Null(Assert.Single(older.Fans).Gone);
+    }
+
+    [Fact]
     public void Snapshot_CalibrationRevision_WireName_AndADaemonWithoutIt()
     {
         string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcSnapshot(
@@ -875,5 +891,38 @@ public class IpcTransportTests
 
         var targets = received.Select(c => c.Target).ToHashSet();
         Assert.Equal(n, targets.Count); // jedes Kommando genau einmal, unverschränkt geparst
+    }
+
+    [Fact]
+    public void Snapshot_CurveInputs_WireNames_RoundTrip_AndADaemonWithoutThem()
+    {
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(new IpcSnapshot(
+            DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            CurveInputs: [new IpcCurveInput("c1", 62.5, ["gpu"]), new IpcCurveInput("c2", double.NaN, ["cpu"])])));
+        IpcSnapshot back = JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!;
+        IpcSnapshot older = JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[]}""", IpcJson.Options)!;
+
+        Assert.Contains("\"curveInputs\":[{\"curveId\":\"c1\",\"input\":62.5,\"missingSources\":[\"gpu\"]}", line);
+        Assert.Equal([62.5, double.NaN], back.CurveInputs!.Select(c => c.Input)); // every source gone: no input
+        Assert.Null(older.CurveInputs);
+    }
+
+    [Fact]
+    public void Fan_And_Calibration_OutputMode_WireNames_RoundTrip_AndAPeerWithoutThem()
+    {
+        var sent = new IpcSnapshot(DaemonStatus.Active, DryRun: false, 40, Array.Empty<IpcSensor>(),
+            new[] { new IpcFan("f1", "Fan", 900, 96, "Manual", true, OutputMode: "Dc") });
+        string line = Encoding.UTF8.GetString(IpcJson.SerializeLine(sent));
+        string calibration = JsonSerializer.Serialize(new IpcFanCalibration(64, 400, 1800, OutputMode: "Pwm"), IpcJson.Options);
+
+        Assert.Contains("\"outputMode\":\"Dc\"", line);
+        Assert.Equal("Dc", Assert.Single(JsonSerializer.Deserialize<IpcSnapshot>(line, IpcJson.Options)!.Fans).OutputMode);
+        Assert.Contains("\"outputMode\":\"Pwm\"", calibration);
+        Assert.Null(Assert.Single(JsonSerializer.Deserialize<IpcSnapshot>(
+            """{"status":"Active","dryRun":false,"hottestTempC":40,"sensors":[],"fans":[{"id":"f1","name":"Fan","rpm":null,"pwm":0,"mode":"Auto","canControl":true}]}""",
+            IpcJson.Options)!.Fans).OutputMode);
+        Assert.Null(JsonSerializer.Deserialize<IpcFanCalibration>(
+            """{"startPwm":64,"minRpm":400,"maxRpm":1800}""", IpcJson.Options)!.OutputMode);
     }
 }

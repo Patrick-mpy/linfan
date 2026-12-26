@@ -10,12 +10,43 @@ namespace LinFan.Daemon.Tests;
 
 /// <summary>In-memory backend for tests: both hardware roles, scriptable and recording.</summary>
 internal sealed class FakeHardware : ISensorBackend, IFanController, IHardwareRescan, IBackendDiagnostics,
-    ISystemShutdownNotice
+    ISystemPowerNotice, IFanOutputModes, IResumeDetection
 {
+    /// <summary>What a header reports as its output mode; a fan not listed: not known.</summary>
+    public Dictionary<string, FanOutputMode> OutputModes { get; } = new();
+
+    public FanOutputMode? OutputModeOf(FanId fan) =>
+        OutputModes.TryGetValue(fan.Value, out FanOutputMode mode) ? mode : null;
+
     /// <summary>Set by <see cref="SystemShuttingDown"/>.</summary>
     public volatile bool SystemShutdownNoticed;
 
     public void SystemShuttingDown() => SystemShutdownNoticed = true;
+
+    private int _resumed;
+
+    /// <summary>What <see cref="ResumedSinceLastCheck"/> does before it answers a resume - runs on the loop thread.</summary>
+    public Action? OnResumeReported { get; set; }
+
+    /// <summary>Makes <see cref="ResumedSinceLastCheck"/> throw.</summary>
+    public volatile bool FailResumeCheck;
+
+    /// <summary>What <see cref="ResumedStateUnknown"/> says (Windows: <c>false</c>).</summary>
+    public volatile bool StateUnknownAfterResume = true;
+
+    public bool ResumedStateUnknown => StateUnknownAfterResume;
+
+    public void SystemResumed() => Interlocked.Exchange(ref _resumed, 1);
+
+    public bool ResumedSinceLastCheck()
+    {
+        if (FailResumeCheck)
+            throw new IOException("resume check failed (simulated)");
+        if (Interlocked.Exchange(ref _resumed, 0) == 0)
+            return false;
+        OnResumeReported?.Invoke();
+        return true;
+    }
 
     /// <summary>The driver the backend reports it opened without (Windows: PawnIO).</summary>
     public SensorDriverHint? MissingDriver { get; set; }
@@ -201,8 +232,12 @@ internal sealed class FakeHardware : ISensorBackend, IFanController, IHardwareRe
     /// <summary>Makes every <see cref="SetPwm"/> fail like a channel whose hardware went away (EIO).</summary>
     public volatile bool FailWrites;
 
+    /// <summary>Runs synchronously at the start of every <see cref="SetPwm"/> - lets a test cancel a run mid-write.</summary>
+    public Action? OnSetPwm { get; set; }
+
     public void SetPwm(FanId id, byte value)
     {
+        OnSetPwm?.Invoke();
         if (!CanControl(id))
             throw new NotSupportedException($"{id} nicht steuerbar");
         if (FailWrites)

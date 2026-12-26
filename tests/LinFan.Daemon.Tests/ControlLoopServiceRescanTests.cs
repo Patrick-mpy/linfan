@@ -233,6 +233,32 @@ public partial class ControlLoopServiceTests
     }
 
     /// <summary>
+    /// A fan output that goes away stays listed: the snapshot says it is gone, so the GUI can tell it from a fan that only
+    /// reads nothing, and stops saying so once it is back.
+    /// </summary>
+    [Fact]
+    public async Task Rescan_FanThatIsGone_IsReportedGone_UntilItComesBack()
+    {
+        var hw = FanRig();
+        hw.AddFan("usb/pwm1");
+        var ipc = new FakeIpcServer();
+        var service = RescanService(hw, new FakeConfigStore(), ipc, dryRun: true);
+        using var cts = new CancellationTokenSource();
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+        IpcFan? Fan(string id) => LastSnapshot(ipc)?.Fans.FirstOrDefault(f => f.Id == id);
+        await WaitUntilAsync(() => Fan("usb/pwm1") is not null);
+        Assert.False(Fan("usb/pwm1")!.Gone);
+
+        hw.LoseAtRescan.Enqueue("usb/pwm1");
+        await WaitUntilAsync(() => Fan("usb/pwm1")?.Gone == true);
+        Assert.False(Fan("hwmon7/pwm1")!.Gone);
+
+        hw.ComeBackAtRescan.Enqueue("usb/pwm1");
+        await WaitUntilAsync(() => Fan("usb/pwm1")?.Gone == false);
+        await service.StopAsync(cts.Token);
+    }
+
+    /// <summary>
     /// The case behind the feature: LibreHardwareMonitor lists a fan's speed sensor only once it turned, so the fan is
     /// known without a tachometer at start. Once the rescan pairs one, the snapshot reports it without any config change.
     /// </summary>

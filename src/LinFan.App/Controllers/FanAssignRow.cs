@@ -209,7 +209,7 @@ public partial class FanAssignRow : ObservableObject
     public string CalibrateTooltip =>
         DeviceActionsBlocked ? _deviceActionsBlockedReason
         : _lacksSpeedSensor ? Localizer.Instance["FanSections.BlockedNoTach"]
-        : Localizer.Instance["MainWindow.CalibrateTooltip"];
+        : Localizer.Instance[IsPump ? "MainWindow.CalibrateTooltipPump" : "MainWindow.CalibrateTooltip"];
 
     // No speed sensor to measure with (DeviceActionBlock.LacksSpeedSensor): locks calibrate only - identify works, and
     // coupling is how the fan gets one.
@@ -222,7 +222,8 @@ public partial class FanAssignRow : ObservableObject
     public string IdentifyTooltip => DeviceActionsBlocked ? _deviceActionsBlockedReason : Localizer.Instance["MainWindow.IdentifyTooltip"];
 
     /// <summary>Tooltip of the couple button: what it does - or, while it is locked, why.</summary>
-    public string CoupleSensorTooltip => DeviceActionsBlocked ? _deviceActionsBlockedReason : Localizer.Instance["MainWindow.CoupleSensorTooltip"];
+    public string CoupleSensorTooltip => DeviceActionsBlocked ? _deviceActionsBlockedReason
+        : Localizer.Instance[IsPump ? "MainWindow.CoupleSensorTooltipPump" : "MainWindow.CoupleSensorTooltip"];
 
     /// <summary>Accessible name of the row's selection check („Front oben auswählen").</summary>
     public string SelectName => Localizer.Instance.Format("FanSections.SelectFan", DisplayName);
@@ -251,6 +252,7 @@ public partial class FanAssignRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(PumpMarkingUnsaved), nameof(DeviceIndex), nameof(DeviceDesc), nameof(PowerRangeDesc))]
     [NotifyPropertyChangedFor(nameof(ManualHint), nameof(ManualTooltip), nameof(MinTooltip), nameof(CalibrationDesc))]
     [NotifyPropertyChangedFor(nameof(FindingsInRow), nameof(FindingsInAdvanced))]
+    [NotifyPropertyChangedFor(nameof(MaxTooltip), nameof(CalibrateTooltip), nameof(CoupleSensorTooltip))]
     private bool _isPump;
 
     /// <summary>What the channel drives, as the "Connected" choice binds it: 0 = fan, 1 = water pump (<see cref="IsPump"/>).</summary>
@@ -273,6 +275,9 @@ public partial class FanAssignRow : ObservableObject
 
     /// <summary>Tooltip of Min: a fan's floor is its start point, a pump's at least 30 %.</summary>
     public string MinTooltip => Localizer.Instance[IsPump ? "MainWindow.MinPumpTooltip" : "MainWindow.MinTooltip"];
+
+    /// <summary>Tooltip of the Max field: what it caps - a pump's own words.</summary>
+    public string MaxTooltip => Localizer.Instance[IsPump ? "MainWindow.MaxPumpTooltip" : "MainWindow.MaxTooltip"];
 
     /// <summary>The "Calibration &amp; tach" block's line, about the pump where it is one.</summary>
     public string CalibrationDesc => Localizer.Instance[IsPump ? "FanAssignRow.CalibrationPumpDesc" : "FanAssignRow.CalibrationDesc"];
@@ -1091,7 +1096,8 @@ public partial class FanAssignRow : ObservableObject
     /// control, which starts from the power the fan runs at.
     /// </summary>
     /// <param name="manualOverride">Whether the daemon holds a manual override for the fan; <c>null</c> = not known.</param>
-    public void SetLive(double? rpm, byte? pwm, bool? manualOverride = null)
+    /// <param name="connection">The connection the values came over (<see cref="MonitorSnapshot.Connection"/>).</param>
+    public void SetLive(double? rpm, byte? pwm, bool? manualOverride = null, int connection = 0)
     {
         bool hasRpm = RpmText.IsKnown(rpm);
         LiveRpm = RpmText.Of(rpm);
@@ -1103,7 +1109,7 @@ public partial class FanAssignRow : ObservableObject
         Manual.SetLiveRpm(rpm);
         Manual.SetLivePwm(pwm);
         if (manualOverride is { } held)
-            Manual.ApplyDaemonOverride(held);
+            Manual.ApplyDaemonOverride(held, connection);
         if (hasRpm != _hasRpm)
         {
             _hasRpm = hasRpm;
@@ -1267,8 +1273,9 @@ public partial class FanAssignRow : ObservableObject
         IsCalibrating = false;
         if (status.FailReason is { } reason)
         {
-            CalibrationProgress = Localizer.Instance.Format(
-                "FanAssignRow.Error", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC, status.Pump));
+            CalibrationProgress = reason == CalibrationFailReason.Canceled
+                ? Localizer.Instance["CalibrationStatus.Canceled"] // not „Error: Aborted" - a cancel is no error
+                : Localizer.Instance.Format("FanAssignRow.Error", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC, status.Pump));
             CalibrationFailed = true;
             CalibrationResultTone = reason == CalibrationFailReason.Canceled ? StatusTone.Muted : StatusTone.Warn;
         }
@@ -1282,7 +1289,7 @@ public partial class FanAssignRow : ObservableObject
             bool safe = start is { } st && CalibrationBadge.HasSafeStart(st);
             CalibrationProgress = start is not null && !safe
                 ? Localizer.Instance["FanAssignRow.CalibDoneNoSafeStart"]
-                : Localizer.Instance.Format(status.Irregular ? "FanAssignRow.CalibDoneIrregular" : "FanAssignRow.CalibDone",
+                : Localizer.Instance.Format("FanAssignRow.CalibDone" + (IsPump ? "Pump" : "") + (status.Irregular ? "Irregular" : ""),
                     start is { } s ? PwmScale.ToPercent(s) : "");
             CalibrationFanProgress = 100;
             CalibrationFailed = false;
@@ -1326,8 +1333,10 @@ public partial class FanAssignRow : ObservableObject
         IsIdentifying = false;
         if (status.FailReason is { } reason)
         {
-            IdentifyProgress = Localizer.Instance.Format(
-                "FanAssignRow.Aborted", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC));
+            // „Aborted: Aborted" would say a cancel twice.
+            IdentifyProgress = reason == IdentifyFailReason.Canceled
+                ? Localizer.Instance["Ipc.Fail.Canceled"]
+                : Localizer.Instance.Format("FanAssignRow.Aborted", IpcStatusText.Fail(reason, status.OverTempC, status.OverLimitC));
             _identifyHold.Schedule(_calibrationHold, () => IdentifyProgress = "");
         }
         else
@@ -1517,7 +1526,7 @@ public partial class FanAssignRow : ObservableObject
                      nameof(StartHintAction), nameof(StartText), nameof(CalibrationChipText), nameof(CalibrateLabel),
                      nameof(CancelCalibrationLabel), nameof(TachName), nameof(TachChipText), nameof(CoupleLabel), nameof(PumpPinLabel),
                      nameof(CalibrationBadgeHint), nameof(ReadOnlyNote), nameof(CalibrationMismatchText), nameof(DeviceDesc),
-                     nameof(PowerRangeDesc), nameof(MinTooltip), nameof(CalibrationDesc), nameof(ManualTooltip), nameof(ManualHint),
+                     nameof(PowerRangeDesc), nameof(MinTooltip), nameof(MaxTooltip), nameof(CalibrationDesc), nameof(ManualTooltip), nameof(ManualHint),
                      nameof(PowerSliderName),
                      nameof(ManualLockTooltip), nameof(StopSwitchTooltip),
                  })

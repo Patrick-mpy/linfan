@@ -92,7 +92,8 @@ if (-not $InstallerManaged) {
 $servicePid = 0
 $serviceInfo = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
 if ($serviceInfo) { $servicePid = [int]$serviceInfo.ProcessId }
-# Mirrored in Uninstall-LinFan.ps1 - change both together. Throws when WMI fails, so no caller reads that as "none".
+# Mirrored in Uninstall-LinFan.ps1 and linfan.iss (FindHandStartedDaemon) - change all three together. Throws when
+# WMI fails, so no caller reads that as "none".
 function Get-HandStartedDaemon([string[]]$folders, [int]$excludePid) {
     # Win32_Process names the path of every account's process (Get-Process cannot open SYSTEM's); a prefix compare,
     # because -like would read brackets in the install path as wildcards. A daemon whose path WMI cannot read counts as

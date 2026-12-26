@@ -3,6 +3,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -92,6 +93,25 @@ public class SettingsListsUiTests
         button.Flyout!.ShowAt(button);
         Dispatcher.UIThread.RunJobs();
         return window.GetVisualDescendants().OfType<MenuItem>().ToList();
+    }
+
+    /// <summary>
+    /// A long fan name in a narrow window: the name field beside the row's chips wraps instead of cutting the name off (a
+    /// text box has no ellipsis).
+    /// </summary>
+    [AvaloniaFact]
+    public void Fans_ALongName_WrapsInANarrowWindow()
+    {
+        var (ctrl, window) = Show(SettingsSection.Fans);
+        window.Width = 760;
+        ctrl.Editor.Fans.Single(f => f.FanId == "nct/pwm1").Name = "CPU-Lüfter am Tower-Kühler vorne";
+        Dispatcher.UIThread.RunJobs();
+
+        TextBox box = window.Find<TextBox>().Single(t => t.Text == "CPU-Lüfter am Tower-Kühler vorne");
+        TextPresenter presenter = box.GetVisualDescendants().OfType<TextPresenter>().Single();
+        Assert.True(presenter.TextLayout.TextLines.Count > 1);
+        Assert.Equal(box.Text!.Length, presenter.TextLayout.TextLines.Sum(l => l.Length));
+        Assert.True(box.Bounds.Width >= presenter.TextLayout.WidthIncludingTrailingWhitespace);
     }
 
     [AvaloniaFact]

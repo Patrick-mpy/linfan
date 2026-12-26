@@ -7,14 +7,17 @@ Install, build, run locally, and install as a service - Linux, Windows, and macO
 ## Install a release
 
 Download the file for your system from the [releases page](https://github.com/Patrick-mpy/linfan/releases) - nothing
-needs to be built.
+needs to be built. Once the first package-manager submissions are accepted, winget and the AUR offer the same release
+(rows marked *once published* below).
 
 | System | Install | Remove |
 |---|---|---|
 | Debian, Ubuntu | `sudo apt install ./linfan_<version>_amd64.deb` | `sudo apt remove linfan` (settings stay) or `sudo apt purge linfan` (also deletes `/etc/linfan`, the `linfan` group and the sensor driver entry) |
 | Other Linux | the `.run` file or the tarball, see the [README](../README.md#install-a-release) | `sudo /opt/linfan/uninstall.sh` (settings stay in `/etc/linfan`) |
 | Windows | [PawnIO](https://pawnio.eu) first, then `LinFan-Setup-<version>-win-x64.exe` | Settings › Apps › Installed apps › *LinFan Fan Control* |
+| Windows, winget (*once published*) | `winget install LinFan.LinFan` - PawnIO is a declared dependency; install it first if winget does not pull it in | Settings › Apps › Installed apps › *LinFan Fan Control* |
 | Windows, ZIP | `powershell -ExecutionPolicy Bypass -File .\win\Install-LinFan.ps1` in an admin PowerShell | `powershell -ExecutionPolicy Bypass -File .\win\Uninstall-LinFan.ps1` |
+| Arch Linux, AUR (*once published*) | `yay -S linfan-bin` (or any AUR helper), then `sudo systemctl enable --now linfan-daemon` and `sudo usermod -aG linfan $USER` - the package does not enable the service itself | `sudo pacman -R linfan-bin` (stops and disables the service first) |
 
 After the first install, **log out and back in once** - only then may your account talk to the service. The rest of
 this page is about building LinFan yourself and the details of the service.
@@ -179,6 +182,13 @@ Windows) - it bundles the build and calls the same scripts. Details: `packaging/
   running (same situation as the `linfan` group on Linux). The setup offers a restart for that.
 - **Unattended installs** need `/NORESTART` (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`): without it a first install
   restarts Windows without asking. Exit codes and details: `packaging/windows/README.md`.
+- **Updating from inside LinFan:** on a copy installed by the setup, Settings › Program (and the update notice) offers
+  **Install update** when a newer release exists. A click downloads that release's `LinFan-Setup-<version>-win-x64.exe`
+  from GitHub, checks its size and SHA256 against the release, and runs it without questions (a progress window only).
+  Windows asks for permission once; LinFan closes for the installation and starts again by itself. The setup must be
+  signed by SignPath Foundation, or be unsigned while the running LinFan is unsigned too, and its version resource must
+  name LinFan and this release - otherwise it is never run, and the button then points to the release page. Copies not installed by the setup (ZIP, scripts, a dev build) only get the
+  release page button; there, download the setup from the release page, verify it (see below) and run it.
 - Start the **GUI** as a **normal user** (Start menu → "LinFan"), **not** as admin - it connects to the
   service over the named pipe `\\.\pipe\linfan`.
 - **Machine-wide config** under `%ProgramData%\linfan\config.json`, so the SYSTEM service and the user
@@ -206,7 +216,8 @@ sha256sum -c SHA256SUMS.txt --ignore-missing   # Linux/macOS, or Git Bash on Win
 
 A matching hash proves the download arrived intact - it rules out a corrupted transfer or a tampered
 mirror, but not a compromised release page itself. Only a signature would additionally prove **who**
-built the file; that is planned (SignPath for open-source projects).
+built the file; that is planned - the application to SignPath is pending (see the code signing policy in the
+[README](../README.md#code-signing-policy)). Until a release says it is signed, its files are not.
 
 ## Run on macOS (no service yet)
 

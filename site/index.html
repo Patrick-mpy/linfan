@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LinFan - fan control for Linux, Windows and macOS</title>
+<meta name="description" content="LinFan is free, open-source fan control for Linux, Windows and macOS. It calibrates every fan on first start and drives it along temperature curves you draw, with a fail-safe background service.">
+<link rel="canonical" href="https://patrick-mpy.github.io/linfan/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#eef3f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1420" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LinFan - fan control for Linux, Windows and macOS">
+<meta property="og:description" content="Free, open-source fan control: auto-calibration, temperature curves you draw, and a service that falls back to safe speeds.">
+<meta property="og:url" content="https://patrick-mpy.github.io/linfan/">
+<meta property="og:image" content="https://patrick-mpy.github.io/linfan/images/overview.jpg">
+<meta property="og:image:alt" content="The LinFan overview with control loops, temperatures and a table of all fans">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+<script src="curve.js" defer></script>
+</head>
+<body>
+
+<header class="top wrap">
+  <a class="brand" href="./" aria-label="LinFan home">
+    <img class="brand-icon" src="icon.svg" alt="" width="36" height="36">
+    <span class="brand-word"><span>Lin</span><span class="brand-fan">Fan</span></span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#install">Install</a>
+    <a href="https://github.com/Patrick-mpy/linfan/blob/main/docs/INSTALL.md">Docs</a>
+    <a href="https://github.com/Patrick-mpy/linfan">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <div class="hero-text">
+      <h1>Fan control for Linux, Windows and macOS</h1>
+      <p class="lead">LinFan reads your temperature sensors, calibrates every fan on first start and drives it along a
+        curve you draw. When something goes wrong, your fans fall back to safe speeds.</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/Patrick-mpy/linfan/releases/latest">Download LinFan</a>
+        <a class="button" href="https://github.com/Patrick-mpy/linfan">View the source</a>
+      </div>
+      <p class="fineprint">Free and open source under the GNU GPL v3 or later. No account, no telemetry.</p>
+    </div>
+
+    <figure class="instrument" id="instrument" aria-label="Simulated fan curve: a PC goes from idle to full load and back, and the fan follows the curve">
+      <div class="instrument-head">
+        <img class="rotor" id="rotor" src="icon.svg" alt="" width="72" height="72">
+        <dl class="readout">
+          <div><dt>CPU</dt><dd id="temp-out">58 °C</dd></div>
+          <div><dt>Fan power</dt><dd id="power-out">42 %</dd></div>
+        </dl>
+      </div>
+      <svg class="plot" id="plot" viewBox="0 0 480 300" role="img" aria-label="Fan curve: power rises with temperature, from a stopped fan at 30 °C to full power at 85 °C">
+        <defs>
+          <linearGradient id="heat" gradientUnits="userSpaceOnUse" x1="52" y1="0" x2="464" y2="0">
+            <stop offset="0" stop-color="#38bdf8"/>
+            <stop offset="0.55" stop-color="#38bdf8"/>
+            <stop offset="0.85" stop-color="#f59e0b"/>
+            <stop offset="1" stop-color="#ef4444"/>
+          </linearGradient>
+        </defs>
+        <g class="grid" id="grid"></g>
+        <path class="curve-fill" id="curve-fill"/>
+        <path class="curve" id="curve" stroke="url(#heat)"/>
+        <line class="guide" id="guide-x"/>
+        <line class="guide" id="guide-y"/>
+        <circle class="point" id="point" r="7"/>
+      </svg>
+      <div class="controls">
+        <label class="slider">
+          <span>Temperature</span>
+          <input id="temp" type="range" min="20" max="100" step="1" value="58">
+        </label>
+        <button class="sim-toggle" id="sim-toggle" type="button">Pause</button>
+      </div>
+    </figure>
+  </section>
+
+  <section class="shot wrap">
+    <img src="images/overview.jpg" width="1658" height="1509" alt="The LinFan overview: status tiles, one control loop per curve with its live temperature and output, temperature tiles per sensor group and a table of all fans with power, speed and what controls each one">
+  </section>
+
+  <section class="features wrap" aria-labelledby="features-title">
+    <h2 id="features-title">What LinFan does</h2>
+    <dl class="feature-list">
+      <div>
+        <dt>Calibrates itself</dt>
+        <dd>On first start it matches each fan to its speed sensor and ramps it from 0 to 100 % to find where it starts
+          turning.</dd>
+      </div>
+      <div>
+        <dt>Curves you draw</dt>
+        <dd>Drag points on a temperature-to-power graph, add hysteresis and smoothing against short spikes, and assign
+          one curve to as many fans as you like.</dd>
+      </div>
+      <div>
+        <dt>Stops fans when it can</dt>
+        <dd>A calibrated fan can stand still while its curve is at 0 %, and gets a kick to start again. Pumps keep
+          running.</dd>
+      </div>
+      <div>
+        <dt>Profiles</dt>
+        <dd>Silent, balanced, performance or your own, each with its own curves, switched from the header.</dd>
+      </div>
+      <div>
+        <dt>Airflow auto-tune</dt>
+        <dd>Tell LinFan where each fan sits in a tower, rack, laptop or open bench, and it suggests intake, exhaust,
+          CPU and GPU curves.</dd>
+      </div>
+      <div>
+        <dt>Notices replaced hardware</dt>
+        <dd>A replaced graphics card or a swapped case fan is spotted, and you choose to keep the settings or
+          recalibrate.</dd>
+      </div>
+      <div>
+        <dt>Seven themes</dt>
+        <dd>Light, dark, terminal, blueprint, cockpit, brutal and high contrast, each with an accent colour you pick. In
+          English and German.</dd>
+      </div>
+      <div>
+        <dt>Leaves the network alone</dt>
+        <dd>The only request LinFan makes by itself is asking GitHub for a newer release, and you can switch that off.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="pair wrap" aria-label="More screenshots">
+    <figure>
+      <img src="images/curves.jpg" width="1658" height="1509" loading="lazy" alt="The curve editor: profiles as a tree, a spline curve with draggable points, the live operating point inside its hysteresis band, and the source sensors and fans of the curve">
+      <figcaption>The curve editor, with the live operating point and the fans the curve drives.</figcaption>
+    </figure>
+    <figure>
+      <img src="images/settings.jpg" width="1658" height="1509" loading="lazy" alt="Fan settings: fans grouped by mounting position, each with live speed, a power range slider with the calibrated start point, and calibration status">
+      <figcaption>Fan settings: power range, calibrated start point and mounting position per fan.</figcaption>
+    </figure>
+    <figure class="themes">
+      <img src="images/themes.gif" width="1200" height="1092" loading="lazy" alt="The LinFan overview in each of its seven themes in turn - dark, light, terminal, blueprint, cockpit, brutal and high contrast - and then in several accent colours">
+      <figcaption>Seven themes - dark, light, terminal, blueprint, cockpit, brutal and high contrast - each with the
+        accent colour you pick.</figcaption>
+    </figure>
+  </section>
+
+  <section class="safety wrap" aria-labelledby="safety-title">
+    <h2 id="safety-title">Built for real hardware</h2>
+    <div class="safety-body">
+      <p>On Linux and Windows a background service with administrator rights does the fan control. The app itself runs
+        as a normal user and only talks to that service, so nothing you click writes to the hardware directly.</p>
+      <p>If a sensor gets too hot, the service crashes or the computer shuts down, the fans go back to the hardware's
+        own control or to full speed. Calibration never runs without the temperature watchdog.</p>
+    </div>
+  </section>
+
+  <section class="install wrap" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Install</h2>
+    <p class="install-intro">Packages for Linux and Windows are on the
+      <a href="https://github.com/Patrick-mpy/linfan/releases/latest">releases page</a>. After installing, log out
+      and back in once, then start LinFan.</p>
+    <div class="platforms">
+      <article>
+        <h3>Linux</h3>
+        <p>Debian and Ubuntu:</p>
+        <pre><code>sudo apt install ./linfan_&lt;version&gt;_amd64.deb</code></pre>
+        <p>Any other distribution:</p>
+        <pre><code>chmod +x LinFan-Setup-&lt;version&gt;-linux-x64.run
+./LinFan-Setup-&lt;version&gt;-linux-x64.run</code></pre>
+      </article>
+      <article>
+        <h3>Windows</h3>
+        <p>Install the <a href="https://pawnio.eu">PawnIO</a> driver first, so LinFan can reach the mainboard's fans.
+          Then run:</p>
+        <pre><code>LinFan-Setup-&lt;version&gt;-win-x64.exe</code></pre>
+        <p class="note">The installer is not signed yet, so SmartScreen warns on first run. Check the download against
+          <code>SHA256SUMS.txt</code> on the release page.</p>
+      </article>
+      <article>
+        <h3>macOS</h3>
+        <p>No package yet: build LinFan from source with the .NET 10 SDK (macOS 15 or later) and start the control
+          service by hand, as the
+          <a href="https://github.com/Patrick-mpy/linfan/blob/main/docs/INSTALL.md#run-on-macos-no-service-yet">installation
+          guide</a> describes.</p>
+        <p class="note">Tested on Apple Silicon (M2 Pro); Intel Macs are untested. Without a background service there
+          is no fallback if the control service crashes.</p>
+      </article>
+    </div>
+    <p class="install-more">Privileges, the background service and uninstalling:
+      <a href="https://github.com/Patrick-mpy/linfan/blob/main/docs/INSTALL.md">installation guide</a>.</p>
+  </section>
+
+  <section class="help wrap" aria-labelledby="help-title">
+    <h2 id="help-title">Your hardware is not listed?</h2>
+    <p>LinFan is built for mainboards, fans and sensors we have never seen. If a fan or sensor is missing, open a
+      <a href="https://github.com/Patrick-mpy/linfan/issues/new?template=hardware_support.yml">hardware support
+      issue</a> with your model, and it can work for the next person too.</p>
+  </section>
+</main>
+
+<footer class="bottom wrap">
+  <p>LinFan is free software under the <a href="https://github.com/Patrick-mpy/linfan/blob/main/LICENSE">GNU General
+    Public License v3 or later</a>.</p>
+  <nav aria-label="Project">
+    <a href="https://github.com/Patrick-mpy/linfan">Source</a>
+    <a href="https://github.com/Patrick-mpy/linfan/issues">Issues</a>
+    <a href="https://github.com/Patrick-mpy/linfan/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a>
+    <a href="https://github.com/Patrick-mpy/linfan/blob/main/CHANGELOG.md">Changelog</a>
+  </nav>
+</footer>
+</body>
+</html>

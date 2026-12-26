@@ -13,6 +13,7 @@ namespace LinFan.Daemon;
 /// so do the values of the sensors it read (<see cref="ControlTick.Readings"/>) - only the others are read here.
 /// The loop passes the config already mapped (<paramref name="ipcConfig"/>) with its revision and indexed
 /// (<see cref="SnapshotConfigIndex"/>), so an unchanged config is not mapped or indexed again every tick.
+/// <paramref name="goneFans"/> are the fan outputs a hardware rescan reported lost and not back since (<see cref="IpcFan.Gone"/>).
 /// </summary>
 internal static class SnapshotBuilder
 {
@@ -23,7 +24,7 @@ internal static class SnapshotBuilder
         ConfigLoadProblem? configProblem = null, string? configSetAsidePath = null,
         IReadOnlyList<IpcHardwareChange>? hardwareChanges = null, IReadOnlyList<IpcConfigResult>? configResults = null,
         string? configPath = null, string? logPath = null, CaseType? suggestedCaseType = null, CpuThermal? cpu = null,
-        IpcSensorDriver? sensorDriver = null)
+        IpcSensorDriver? sensorDriver = null, IReadOnlySet<string>? goneFans = null)
     {
         var readings = sensors.DiscoverSensors()
             .Select(s => (Descriptor: s,
@@ -39,6 +40,7 @@ internal static class SnapshotBuilder
             .Where(r => r.Descriptor.Kind == SensorKind.FanRpm)
             .ToDictionary(r => r.Descriptor.Id.Value, r => r.Value);
 
+        var outputModes = sensors as IFanOutputModes; // the raw backend; the fan side is wrapped (guard, synchronizer)
         var fanDtos = fans.DiscoverFans().Select(f =>
         {
             SensorId? tach = config.Tachometers.Of(f);
@@ -53,7 +55,9 @@ internal static class SnapshotBuilder
                 ControlState: control.ToString(), ControlCurveId: controlCurveId,
                 ReadOnlyReason: f.CanControl ? null : f.ReadOnlyReason?.ToString(), Tachometer: tach?.Value,
                 PairedTachometer: f.Tachometer?.Value,
-                SilentStop: tick.SilentStop.TryGetValue(f.Id.Value, out SilentStopPhase phase) ? phase.ToString() : null);
+                SilentStop: tick.SilentStop.TryGetValue(f.Id.Value, out SilentStopPhase phase) ? phase.ToString() : null,
+                Gone: goneFans?.Contains(f.Id.Value) == true,
+                OutputMode: outputModes?.OutputModeOf(f.Id)?.ToString());
         }).ToList();
 
         return new IpcSnapshot(
@@ -67,7 +71,10 @@ internal static class SnapshotBuilder
             FailSafeTempC: config.Config.FailSafeTempC, ConfigPath: configPath, LogPath: logPath,
             SuggestedCaseType: suggestedCaseType?.ToString(), CpuName: cpu?.Name, CpuThrottleTempC: cpu?.ThrottleTempC,
             MaxFailSafeTempC: IpcCommand.MaxFailSafeTempC, SensorDriver: sensorDriver,
-            CalibrationRevision: CalibrationService.CurrentRevision);
+            CalibrationRevision: CalibrationService.CurrentRevision,
+            CurveInputs: tick.CurveInputs
+                .Select(c => new IpcCurveInput(c.Key, c.Value.Value, c.Value.MissingSources))
+                .ToList());
     }
 
     /// <summary>
@@ -82,7 +89,8 @@ internal static class SnapshotBuilder
         List<FanObservation> observed = snapshot.Fans
             .Select(f => new FanObservation(
                 f.Id, Enum.Parse<FanControlState>(f.ControlState!), f.Pwm, ModeKnown: f.Mode != UnknownMode, f.Rpm,
-                f.Tachometer, config.CalibrationOf(f.Id)))
+                f.Tachometer, config.CalibrationOf(f.Id),
+                f.OutputMode is { } mode ? Enum.Parse<FanOutputMode>(mode) : null))
             .ToList();
         IReadOnlyDictionary<string, CalibrationMismatch> found =
             plausibility.Check(observed, dryRun, failSafe: tick.FailSafe != FailSafeState.None);

@@ -47,9 +47,8 @@
         </ControlTheme>
         <!--
           Stepper: NumericUpDown as [− value unit +]. Apply per instance with
-          Theme="{StaticResource Stepper}"; the unit goes into InnerRightContent ("°C", "%", "s").
-          Kept on NumericUpDown (not a custom control) so Value/Minimum/Maximum/Increment, clamping,
-          Up/Down keys and Enter-to-commit keep working unchanged.
+          Theme="{StaticResource Stepper}" on a ctrl:Stepper (a NumericUpDown that is never empty); the unit goes into
+          InnerRightContent ("°C", "%", "s").
         -->
         <ControlTheme x:Key="StepperButton" TargetType="RepeatButton">
             <Setter Property="Background" Value="Transparent" />
@@ -319,7 +318,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Accent}" />
     </Style>
 
-    <!-- Pick one from a list of options with details (the speed sensor of a fan): radio rows on an inset surface; a
+    <!-- Pick one from a list of options with details (a fan's speed sensor, the assistant's profiles): radio rows on an inset surface; a
          disabled row is shown faded and cannot be picked. Each item template starts with an Ellipse.radio. -->
     <Style Selector="ListBox.choiceList">
         <Setter Property="Background" Value="{DynamicResource BgInset}" />

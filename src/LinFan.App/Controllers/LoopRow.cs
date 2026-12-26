@@ -75,16 +75,22 @@ public sealed partial class LoopRow : ObservableObject
     public string SwitchTooltip => Localizer.Instance[
         Fans.Any(f => f.IsPump) ? "Overview.LoopToggleTooltipPump" : "MainWindow.CurveToggleTooltip"];
 
-    /// <summary>The sensor, or "n sensors · Maximum/Average".</summary>
+    /// <summary>
+    /// The sensor, or "n sensors · Maximum/Average" - "k of n sensors" while some of them give no value: the curve runs
+    /// on those k.
+    /// </summary>
     public string Summary
     {
         get
         {
             IReadOnlyList<SensorOption> sources = Curve.Sources;
-            return sources.Count == 1
-                ? sources[0].Name
-                : Localizer.Instance.Format("Overview.LoopSources", sources.Count,
-                    AggregationOption.For(Curve.Aggregation).Display);
+            if (sources.Count == 1)
+                return sources[0].Name;
+            string mix = AggregationOption.For(Curve.Aggregation).Display;
+            int readable = sources.Count(s => s.Readable);
+            return readable == sources.Count
+                ? Localizer.Instance.Format("Overview.LoopSources", sources.Count, mix)
+                : Localizer.Instance.Format("Overview.LoopSourcesPartial", sources.Count, sources.Count - readable, mix);
         }
     }
 
@@ -99,7 +105,7 @@ public sealed partial class LoopRow : ObservableObject
     /// <summary>Offline the switch is locked: the command would not arrive, but the editor would already count it as done.</summary>
     [ObservableProperty] private bool _canToggle;
 
-    /// <summary>The aggregated input (°C) or NaN.</summary>
+    /// <summary>The input the daemon works at (°C) or NaN.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TemperatureText), nameof(IsHot), nameof(DotTemperature))]
     private double _temperature = double.NaN;
@@ -115,7 +121,8 @@ public sealed partial class LoopRow : ObservableObject
 
     public bool IsHot => TemperatureLevels.IsHot(Temperature);
 
-    /// <summary>"≈ n %" - approximate: the daemon smooths the input, applies the hysteresis and the fans' limits.</summary>
+    /// <summary>"≈ n %" - approximate: the daemon applies the hysteresis and each fan's limits, its start point during a sensor loss
+    /// included.</summary>
     public string OutputText => !Enabled
         ? Localizer.Instance["Overview.LoopOff"]
         : double.IsNaN(OutputPercent)

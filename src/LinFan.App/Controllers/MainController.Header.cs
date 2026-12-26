@@ -37,6 +37,7 @@ public partial class MainController
     {
         OnPropertyChanged(nameof(NavIndex));
         OnPropertyChanged(nameof(IsSettingsOpen));
+        OnPropertyChanged(nameof(ShowsCalibrationToast));
         if (value != SettingsTab)
             Editor.RevertAllManual(); // manual control lives in the settings; out of sight it must not keep the fan
     }
@@ -116,6 +117,7 @@ public partial class MainController
     private void RefreshProfileButton()
     {
         RefreshNavNames(); // with every snapshot, so the names follow a language switch
+        OnPropertyChanged(nameof(CalibrationToastDismissTip)); // likewise
         Localizer l = Localizer.Instance;
         ProfileDot = Connection.Problem switch
         {
@@ -143,6 +145,12 @@ public partial class MainController
     {
         if (e.PropertyName is nameof(CurveEditorController.CurvesAreaDirty) or nameof(CurveEditorController.SettingsAreaDirty))
             RefreshNavNames();
+        if (e.PropertyName is nameof(CurveEditorController.HasUnsavedChanges) or nameof(CurveEditorController.IsCalibratingFans))
+            RefreshUpdateBlock(_lastLive);
+        if (e.PropertyName is nameof(CurveEditorController.IsCalibratingFans) or nameof(CurveEditorController.HasCalibrationResult))
+            OnPropertyChanged(nameof(ShowsCalibrationToast));
+        if (e.PropertyName == nameof(CurveEditorController.IsCalibratingFans))
+            OnPropertyChanged(nameof(CalibrationToastDismissTip));
         if (e.PropertyName == nameof(CurveEditorController.HasUnsavedPumpMarking))
         {
             // At once, not with the next tick: the overview's calibrate and manual control must not wait for it.

@@ -24,10 +24,6 @@ public class HandBackOverDaemonTests
     private const string Fan = "hwmon0/pwm1";
     private const string CurveId = "quiet";
 
-    // The settings' fan section builds heavy parts on the UI thread the GUI's connection reads on (its first layout, the
-    // advanced panel, the range turning into one thumb): at the default 50 ms tick such a pause cost the connection.
-    private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(250);
-
     private static FakeHardware OneFan()
     {
         var hw = new FakeHardware();
@@ -90,7 +86,7 @@ public class HandBackOverDaemonTests
     public async Task AFanTestByHand_EndsInTheDaemon_WhenTheUserLeavesIt(Leave leave)
     {
         FakeHardware hw = OneFan();
-        await using GuiOverDaemon stack = await GuiOverDaemon.StartAsync(hw, OnACurve(), Tick);
+        await using GuiOverDaemon stack = await GuiOverDaemon.StartAsync(hw, OnACurve());
         DaemonObserver daemon = await stack.ObserveAsync();
         MainWindow window = stack.ShowWindow();
         (FanAssignRow row, int curvePwm) = SettingsRowOnItsCurve(stack, daemon);
@@ -137,7 +133,7 @@ public class HandBackOverDaemonTests
     public async Task ACalibrationOfTheTickedFans_IsCancelledInTheDaemon_WhenTheGuiLetsGo(Cancel cancel)
     {
         FakeHardware hw = OneFan();
-        await using GuiOverDaemon stack = await GuiOverDaemon.StartAsync(hw, OnACurve(), Tick,
+        await using GuiOverDaemon stack = await GuiOverDaemon.StartAsync(hw, OnACurve(),
             calibrationDelay: (_, ct) => Task.Delay(Timeout.Infinite, ct));
         DaemonObserver daemon = await stack.ObserveAsync();
         MainWindow window = stack.ShowWindow();

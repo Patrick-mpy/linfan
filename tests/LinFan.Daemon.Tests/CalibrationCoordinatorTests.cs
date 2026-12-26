@@ -712,4 +712,23 @@ public class CalibrationCoordinatorTests
 
         Assert.NotNull(delivered);
     }
+
+    /// <summary>The service hands its fan back after the last measurement: canceled then, the finished series counts no more.</summary>
+    [Fact]
+    public async Task CanceledAfterItsLastMeasurement_HandsOverNoResult()
+    {
+        var hw = FanRig();
+        using var cts = new CancellationTokenSource();
+        int results = 0;
+        CalibrationCoordinator? coordinator = null;
+        hw.OnRestore = () => coordinator!.Cancel();
+        coordinator = NewCoordinator(hw, cts.Token, onResult: (_, _) => results++);
+
+        coordinator.Start(new FanId("hwmon7/pwm1"));
+        await WaitUntilAsync(() => !coordinator.IsRunning, timeoutMs: 10000);
+
+        Assert.True(hw.RestoreCount >= 1);
+        Assert.Equal(0, results);
+        Assert.Equal(nameof(CalibrationFailReason.Canceled), coordinator.Status!.FailReasonName);
+    }
 }

@@ -130,10 +130,8 @@ public class CurveTabProfileTests
         Assert.Equal(new[] { "Silent, läuft", "Quiet - CPU", "Kurve hinzufügen", "Loud" },
             controller.Editor.NavItems.Select(i => i.ToString()));
 
-        controller.Editor.SelectedCurve!.ShowPoints = true;
-        Dispatcher.UIThread.RunJobs();
         TextBox pointTemperature = window.Find<TextBox>()
-            .First(t => t.Name == "PART_TextBox" && t.TemplatedParent is NumericUpDown { DataContext: PointRow });
+            .First(t => t.Name == "PART_TextBox" && t.TemplatedParent is NumericUpDown { Name: "PointTemperature" });
         Assert.Equal("Temperatur von Punkt 1 in °C", AutomationProperties.GetName(pointTemperature));
         RepeatButton plus = window.Find<RepeatButton>().First(b => b.Name == "PART_IncreaseButton");
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(plus));
@@ -290,6 +288,173 @@ public class CurveTabProfileTests
         Assert.Equal("Min 25 % · CPU Fan", chart.LowerLimitLabel);
         Assert.Null(chart.UpperLimit);
         Assert.Same(curve.AddPointAtCommand, chart.AddPointCommand);
+    }
+
+    /// <summary>The bar below the chart edits the point marked in the chart; the temperature stops at the neighbours.</summary>
+    [AvaloniaFact]
+    public void ThePointBar_EditsTheSelectedPoint()
+    {
+        var (controller, window) = ShowCurvesTab(TwoProfileSnapshot());
+        CurveEditRow curve = controller.Editor.SelectedCurve!;
+        while (curve.Points.Count > 1)
+            curve.Points[^1].RemoveCommand!.Execute(null);
+        curve.AddPointAtCommand.Execute(new ChartPoint(curve.Points[0].Temperature + 10, 60));
+        curve.AddPointAtCommand.Execute(new ChartPoint(curve.Points[0].Temperature + 20, 80));
+        curve.SelectedPoint = curve.Points[0];
+        Dispatcher.UIThread.RunJobs();
+        var before = curve.Points.Select(p => (p.Temperature, p.Percent)).ToList();
+        CurveChart chart = Assert.Single(window.Find<CurveChart>(), c => c.Name == "CurveEditorChart");
+        NumericUpDown temperature = Assert.Single(window.Find<NumericUpDown>(), n => n.Name == "PointTemperature");
+        NumericUpDown percent = Assert.Single(window.Find<NumericUpDown>(), n => n.Name == "PointPercent");
+        Button Named(string name) => Assert.Single(window.Find<Button>(), b => b.Name == name);
+        Assert.False(Named("PreviousPoint").IsEffectivelyEnabled);
+
+        Named("NextPoint").Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(curve.Points[1], chart.SelectedPoint);
+        Assert.Equal("Punkt 2 von 3", Assert.Single(window.Find<TextBlock>(), t => t.Name == "PointLabel").Text);
+        Assert.Equal((before[1].Temperature, 60m), (temperature.Value, percent.Value));
+        Assert.Equal(before, curve.Points.Select(p => (p.Temperature, p.Percent))); // walking the points writes nothing
+
+        Assert.Equal((before[0].Temperature + 1, before[2].Temperature - 1), (temperature.Minimum, temperature.Maximum));
+
+        percent.Value = 70;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(70m, curve.Points[1].Percent);
+
+        chart.SetCurrentValue(CurveChart.SelectedPointProperty, curve.Points[2]); // a press on its handle
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(curve.Points[2], curve.SelectedPoint);
+        Assert.Equal(80m, percent.Value);
+        Named("RemovePoint").Command!.Execute(null);
+        Named("RemovePoint").Command!.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(Assert.Single(curve.Points), chart.SelectedPoint);
+        Assert.False(Named("RemovePoint").IsEffectivelyEnabled); // a curve keeps one
+    }
+
+    /// <summary>
+    /// Typing passes through numbers that do not fit ("6" on the way to "60") and through an empty field: the text stays the
+    /// user's until they are done, the point only takes what fits, and no conversion error shows.
+    /// </summary>
+    [AvaloniaFact]
+    public void TypingIntoThePointBar_TakesWhatFits_AndNeverMixesTheOldNumberIn()
+    {
+        var (controller, window) = ShowCurvesTab(TwoProfileSnapshot());
+        CurveEditRow curve = controller.Editor.SelectedCurve!;
+        while (curve.Points.Count > 1)
+            curve.Points[^1].RemoveCommand!.Execute(null);
+        curve.Points[0].Temperature = 30;
+        curve.AddPointAtCommand.Execute(new ChartPoint(80, 90));
+        curve.AddPointAtCommand.Execute(new ChartPoint(31, 50)); // right at its lower neighbour
+        Dispatcher.UIThread.RunJobs();
+        PointRow point = curve.Points[1];
+        NumericUpDown temperature = Assert.Single(window.Find<NumericUpDown>(), n => n.Name == "PointTemperature");
+        NumericUpDown percent = Assert.Single(window.Find<NumericUpDown>(), n => n.Name == "PointPercent");
+        TextBox Box(NumericUpDown field) => field.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_TextBox");
+        void PressKey(Key key, PhysicalKey physical)
+        {
+            window.KeyPress(key, RawInputModifiers.None, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Type(string text)
+        {
+            foreach (char digit in text)
+            {
+                window.KeyTextInput(digit.ToString());
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+        void Enter() => PressKey(Key.Enter, PhysicalKey.Enter);
+        void Clear(NumericUpDown field)
+        {
+            Box(field).Focus();
+            Box(field).SelectAll();
+            PressKey(Key.Back, PhysicalKey.Backspace);
+            Assert.True(string.IsNullOrEmpty(Box(field).Text));
+            Assert.False(DataValidationErrors.GetHasErrors(field));
+        }
+
+        Clear(temperature);
+        Type("60");
+        Assert.Equal(("60", 60m), (Box(temperature).Text, point.Temperature));
+        Type("5"); // 605 does not fit
+        Enter();
+        Assert.Equal(("60", 60m), (Box(temperature).Text, point.Temperature));
+        Clear(temperature);
+        Type("6");
+        PressKey(Key.Back, PhysicalKey.Backspace);
+        Type("75");
+        Assert.Equal(("75", 75m), (Box(temperature).Text, point.Temperature));
+
+        Clear(percent);
+        Enter();
+        Assert.Equal(("50", 50m), (Box(percent).Text, point.Percent));
+        Clear(percent);
+        Box(temperature).Focus();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(("50", 50m), (Box(percent).Text, point.Percent));
+    }
+
+    /// <summary>An arrow that switches itself off at the end of the curve hands the keyboard focus on instead of losing it.</summary>
+    [AvaloniaFact]
+    public void AtTheEndOfTheCurve_TheFocusStaysInThePointBar()
+    {
+        var (controller, window) = ShowCurvesTab(TwoProfileSnapshot());
+        controller.Editor.SelectedCurve!.SelectedPointIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        Button previous = Assert.Single(window.Find<Button>(), b => b.Name == "PreviousPoint");
+        previous.Focus(NavigationMethod.Tab);
+
+        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0, controller.Editor.SelectedCurve.SelectedPointIndex);
+        Assert.False(previous.IsEffectivelyEnabled);
+        Assert.Equal("NextPoint", (window.FocusManager!.GetFocusedElement() as Control)?.Name);
+    }
+
+    [AvaloniaFact]
+    public void Insert_InTheChart_AddsAPoint_AndSelectsIt()
+    {
+        var (controller, window) = ShowCurvesTab(TwoProfileSnapshot());
+        CurveEditRow curve = controller.Editor.SelectedCurve!;
+        int count = curve.Points.Count;
+        CurveChart chart = Assert.Single(window.Find<CurveChart>(), c => c.Name == "CurveEditorChart");
+        chart.Focus();
+
+        window.KeyPress(Key.Insert, RawInputModifiers.None, PhysicalKey.Insert, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(count + 1, curve.Points.Count);
+        Assert.Same(curve.SelectedPoint, chart.SelectedPoint);
+        Assert.Equal(count, curve.SelectedPointIndex);
+    }
+
+    /// <summary>Another curve's points and selection arrive through separate bindings: nothing is written across.</summary>
+    [AvaloniaFact]
+    public void SwitchingTheCurve_WritesNoPointValues()
+    {
+        var (controller, window) = ShowCurvesTab(TwoProfileSnapshot());
+        CurveEditRow first = controller.Editor.SelectedCurve!;
+        first.SelectedPointIndex = first.Points.Count - 1;
+        PointRow marked = first.SelectedPoint!;
+        controller.Editor.DuplicateCurveCommand.Execute(null);
+        CurveEditRow second = controller.Editor.SelectedCurve!;
+        Assert.NotSame(first, second);
+        second.Points[0].Percent = 7;
+        Dispatcher.UIThread.RunJobs();
+        var values = first.Points.Concat(second.Points).Select(p => (p.Temperature, p.Percent)).ToList();
+
+        controller.Editor.SelectedCurve = first;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(marked, first.SelectedPoint); // each curve keeps its own
+        controller.Editor.SelectedCurve = second;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(values, first.Points.Concat(second.Points).Select(p => (p.Temperature, p.Percent)));
+        Assert.Same(second.Points[0], second.SelectedPoint);
     }
 
     [AvaloniaFact]

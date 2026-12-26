@@ -6,6 +6,59 @@ the git tag `vX.Y.Z` is the source of truth.
 
 Open items are tracked as GitHub issues.
 
+## [Unreleased]
+
+## [0.7.0] - 2026-12-26
+
+On Windows, updates install from inside LinFan. Fans are set again right after sleep, and on Linux they no longer stay
+standing when the BIOS takes them back. Calibration waits for slow fans, a curve keeps its cooling when one of its
+sensors stops reading, and curve points are edited right below the graph.
+
+### Added
+
+- **Install an update from inside LinFan (Windows).** For a copy installed by LinFan's setup, Settings › Program and the
+  update notice offer **Install update**. One click downloads the setup from GitHub, checks its size and SHA256 (and
+  its signature, once LinFan is signed) and runs it: Windows asks for permission once, and LinFan starts again by itself.
+  If a check fails, nothing is run and the release page is offered instead. Nothing is downloaded before the click.
+- **The overview names more hardware problems:** a curve's sensor that gives no reading, a fan the hardware stopped
+  reporting (Linux), and a fan header that changed between DC and PWM mode since its calibration (Linux; only for
+  calibrations made with this version or later).
+- **"Stop at 0 %" for all fans of a curve.** A switch in the curve editor sets it for every fan that follows the curve
+  and can stop and start again safely.
+
+### Changed
+
+- **Curve editor: the selected point is edited below the graph.** A bar with its temperature and power, buttons to step
+  through the points and one to remove it replaces the point list. Double-click still adds a point, and so does the
+  Insert key. Points are filled in the curve's colour, and the selected one stands out.
+- **The overview shows the temperature a curve really works with**, also while some of its sensors give no reading.
+
+### Fixed
+
+- **Fans are set again right after sleep (Linux and Windows).** Mainboards can lose their fan settings while the computer
+  sleeps. LinFan now starts over after the wake-up: pumps run at full speed for 10 seconds, then the curves take over. A
+  calibration running at that moment is canceled, and nothing it measured is saved.
+- **A fan LinFan gives back to the BIOS no longer stays standing (Linux).** Some boards keep the speed they find. LinFan
+  now sets a fan to 100 % right before it gives it back, as it already does on Windows. It can be loud for a minute or
+  two until the board has slowed it down.
+- **A curve with several sensors keeps its cooling when one of them stops reading.** Its fans no longer stop or drop
+  because the missing sensor was the hottest one.
+- **"Stop at 0 %" no longer stops and starts a fan over and over** when the temperature rests right where the curve
+  leaves 0 %. The fan now stops only once it is cooler than that point by the curve's hysteresis.
+- **Calibration waits for slow fans.** Their stored speeds were too low (up to 28 % on a test machine). A calibration
+  takes about half a minute longer per fan. Existing calibrations stay valid; recalibrate a fan to correct its speeds.
+- **Recalibrating a pump keeps a minimum you raised.**
+- **Windows setup no longer leaves LinFan half updated.** Canceled early, it starts the old service again; if a file could
+  not be replaced, it names the file and leaves the service off until setup is run again. Setup and uninstaller refuse to
+  run while a LinFan daemon started by hand from the install folder is running.
+- **Calibrating several fans is easier to follow.** The banner names the fan being measured, the bulk bar in Settings ›
+  Fans stays in view, and closing the notice cancels the whole run instead of skipping one fan. Texts call a pump a pump,
+  and the setup assistant no longer reports success for a run without any measurement.
+- **A manual fan speed after a dropped connection shows the value the service holds.**
+- **Texts and display:** long texts wrap instead of being cut off, the setup assistant's profile list is readable in the
+  dark theme, and emptying a number field no longer shows a technical error.
+- **The Debian package reports the `linfan` group only when it adds your user to it.**
+
 ## [0.6.0] - 2026-12-06
 
 A setup assistant rebuilt around the case and its airflow, a shorter one for laptops, a live log for when something

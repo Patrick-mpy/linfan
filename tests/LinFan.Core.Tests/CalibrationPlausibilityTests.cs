@@ -42,10 +42,11 @@ public class CalibrationPlausibilityTests
         public CalibrationMismatch? Tick(
             int pwm, double? rpm, FanControlState state = FanControlState.Curve, FanCalibration? calibration = null,
             string? tachometer = Tach, bool modeKnown = true, bool dryRun = false, bool failSafe = false,
-            bool uncalibrated = false)
+            bool uncalibrated = false, FanOutputMode? outputMode = null)
         {
             var fan = new FanObservation(
-                FanId, state, pwm, modeKnown, rpm, tachometer, uncalibrated ? null : calibration ?? Calibration());
+                FanId, state, pwm, modeKnown, rpm, tachometer, uncalibrated ? null : calibration ?? Calibration(),
+                outputMode);
             IReadOnlyDictionary<string, CalibrationMismatch> found = Check.Check([fan], dryRun, failSafe);
             Clock.Advance(Interval);
             return found.TryGetValue(FanId, out CalibrationMismatch m) ? m : null;
@@ -674,6 +675,74 @@ public class CalibrationPlausibilityTests
         var rig = new Rig();
 
         Assert.All(rig.Run(200, pwm: 128, rpm: null, tachometer: null), r => Assert.Null(r));
+    }
+
+    // --- Another output mode ------------------------------------------------------------------------------------------
+
+    private static FanCalibration MeasuredIn(FanOutputMode? mode) => Calibration() with { OutputMode = mode };
+
+    [Theory]
+    [InlineData(FanOutputMode.Pwm, FanOutputMode.Dc)]
+    [InlineData(FanOutputMode.Dc, FanOutputMode.Pwm)]
+    public void AnotherOutputMode_IsReportedAtOnce_WhoeverDrivesTheFan_AndOnlyWhileItLasts(FanOutputMode measured, FanOutputMode now)
+    {
+        var rig = new Rig();
+        FanCalibration cal = MeasuredIn(measured);
+
+        Assert.Equal(CalibrationMismatch.OutputMode, rig.Tick(128, 1200, calibration: cal, outputMode: now));
+        Assert.Equal(CalibrationMismatch.OutputMode,
+            rig.Tick(128, null, FanControlState.HardwareAuto, calibration: cal, dryRun: true, outputMode: now));
+        Assert.Null(rig.Tick(128, 1200, calibration: cal, outputMode: measured));
+    }
+
+    [Theory]
+    [InlineData(null, FanOutputMode.Dc)]  // calibrated before it was recorded
+    [InlineData(FanOutputMode.Pwm, null)] // the platform does not tell
+    [InlineData(null, null)]
+    public void AnOutputModeThatIsNotKnown_IsNotCompared(FanOutputMode? measured, FanOutputMode? now)
+    {
+        var rig = new Rig();
+
+        Assert.Null(rig.Tick(128, 1200, calibration: MeasuredIn(measured), outputMode: now));
+    }
+
+    [Fact]
+    public void ASlowFanInAnotherOutputMode_IsReportedAsThat_AndForgottenOnceTheModeIsBack()
+    {
+        var rig = new Rig();
+        FanCalibration cal = MeasuredIn(FanOutputMode.Pwm);
+
+        for (int i = 0; i < 100; i++)
+            Assert.Equal(CalibrationMismatch.OutputMode, rig.Tick(128, 600, calibration: cal, outputMode: FanOutputMode.Dc));
+
+        // Its slowness was measured in DC: it is no finding about the fan in PWM.
+        Assert.Null(rig.Tick(128, 1200, calibration: cal, outputMode: FanOutputMode.Pwm));
+    }
+
+    [Fact]
+    public void AFanThatStandsInAnotherOutputMode_IsStillReportedAsStanding()
+    {
+        var rig = new Rig();
+        FanCalibration cal = MeasuredIn(FanOutputMode.Pwm);
+        CalibrationMismatch? last = null;
+
+        for (int i = 0; i < 100; i++)
+            last = rig.Tick(128, 0, calibration: cal, outputMode: FanOutputMode.Dc);
+
+        Assert.Equal(CalibrationMismatch.Stalls, last);
+    }
+
+    [Fact]
+    public void AModeThatCannotBeReadForAMoment_KeepsTheRunningCheck()
+    {
+        var rig = new Rig();
+        FanCalibration cal = MeasuredIn(FanOutputMode.Pwm);
+        CalibrationMismatch? last = null;
+
+        for (int i = 0; i < 80; i++)
+            last = rig.Tick(128, 600, calibration: cal, outputMode: i % 5 == 0 ? null : FanOutputMode.Pwm);
+
+        Assert.Equal(CalibrationMismatch.Slower, last);
     }
 
     // --- The latch ----------------------------------------------------------------------------------------------------

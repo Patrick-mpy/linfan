@@ -153,6 +153,16 @@ internal sealed class FakeLhmControl : ILhmControl
     /// </summary>
     public float? FixedDefaultPercent { get; init; }
 
+    /// <summary>LHM 0.9.6 passes a write on to the chip only if its mode or value changes.</summary>
+    public bool ForwardsOnlyChanges { get; init; }
+
+    /// <summary>The chip after a sleep: LHM's flag and value stay, the register is back on its own control.</summary>
+    public void LosePower()
+    {
+        RegisterManual = false;
+        RegisterPercent = 30;
+    }
+
     /// <summary>Lets <see cref="SetSoftware"/> throw before it changes anything (settable mid-test).</summary>
     public bool ThrowOnSetSoftware { get; set; }
 
@@ -215,6 +225,8 @@ internal sealed class FakeLhmControl : ILhmControl
         if (ThrowOnSetSoftware)
             throw new InvalidOperationException("LHM write failed");
         SetSoftwareCalls++;
+        if (ForwardsOnlyChanges && _mode == LhmControlMode.Software && _softwareValue == percent)
+            return;
         Calls.Add($"SetSoftware({percent.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
         _saved ??= (RegisterManual, RegisterPercent);
         RegisterManual = true;

@@ -217,7 +217,7 @@ public partial class CurveEditorController
             .OrderBy(c => c.Fan.GroupKey == GroupLabels.Ungrouped ? "￿" : c.Fan.GroupKey, StringComparer.OrdinalIgnoreCase)
             .ThenBy(c => c.Fan.Name, StringComparer.OrdinalIgnoreCase);
         foreach (IGrouping<string, FanCurveCheck> grp in ordered.GroupBy(c => c.Fan.GroupKey, StringComparer.OrdinalIgnoreCase))
-            SelectedCurveFanGroups.Add(new FanCheckGroup(grp.Key, grp.ToList(), RecordStep));
+            SelectedCurveFanGroups.Add(new FanCheckGroup(grp.Key, grp.ToList(), RecordStep, SetSilentStop));
         NotifySelectedCurveFanTexts();
     }
 
@@ -339,6 +339,8 @@ public partial class CurveEditorController
         else if (e.PropertyName == nameof(FanAssignRow.IsPump))
         {
             RefreshFanSelection(); // the bulk switch leaves pumps out
+            foreach (CurveEditRow curve in Curves.Concat(LiveCurves))
+                curve.NotifyPumpsChanged(); // "off" runs a pump at full speed, not on hardware auto
         }
 
         // Position ändert die Bündelung der Kurven-Zuordnung → Gruppen-Header nachziehen.

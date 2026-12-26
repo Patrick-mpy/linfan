@@ -120,9 +120,18 @@ public sealed class CalibrationStatusTests
         var s = new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
             Running: false, Done: true, StartPwm: 96, FailReason: null, FanName: "CPU Fan");
 
-        Assert.Equal("Kalibrierung fertig. Der Lüfter läuft ab 38 % an.", s.Headline); // 96/255 ≈ 38 %, no raw PWM value
+        Assert.Equal("Kalibrierung fertig. Der Lüfter läuft ab 38\u00a0% an.", s.Headline); // 96/255 ≈ 38 %, no raw PWM value
         Assert.Equal("", s.Detail);     // Detail nur während des Laufs
         Assert.False(s.ShowProgress);   // Balken nur während des Laufs
+    }
+
+    [Fact]
+    public void Done_Headline_OfAPump_SaysPump()
+    {
+        var s = new CalibrationStatus("hwmon7/pwm2", CalibrationPhase.Done, 0, 0,
+            Running: false, Done: true, StartPwm: 96, FailReason: null, FanName: "Pump", Pump: true);
+
+        Assert.Equal("Kalibrierung fertig. Die Pumpe dreht ab 38\u00a0%.", s.Headline); // no break before the %
     }
 
     [Fact]
@@ -131,7 +140,7 @@ public sealed class CalibrationStatusTests
         var s = new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
             Running: false, Done: true, StartPwm: 64, FailReason: null, FanName: "Front", Irregular: true);
 
-        Assert.Equal("Kalibrierung fertig. Der Lüfter läuft ab 25 % an, seine Drehzahl fiel aber trotz steigender PWM - "
+        Assert.Equal("Kalibrierung fertig. Der Lüfter läuft ab 25\u00a0% an, seine Drehzahl fiel aber trotz steigender PWM - "
             + "Sensor und Anschluss prüfen.", s.Headline);
     }
 
@@ -143,6 +152,16 @@ public sealed class CalibrationStatusTests
 
         Assert.Contains("ist er angeschlossen", s.Headline);
         Assert.Contains("Nichts gespeichert", s.Headline);
+    }
+
+    /// <summary>A cancel says so once - not „Kalibrierung abgebrochen: Abgebrochen".</summary>
+    [Fact]
+    public void Canceled_SaysItOnce()
+    {
+        var s = new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Failed, 0, 0,
+            Running: false, Done: false, StartPwm: null, FailReason: CalibrationFailReason.Canceled);
+
+        Assert.Equal("Kalibrierung abgebrochen.", s.Headline);
     }
 
     [Fact]

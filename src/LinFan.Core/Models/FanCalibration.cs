@@ -40,4 +40,10 @@ public sealed record FanCalibration
     /// fan should be calibrated again. Display only: it never changes how the fan is driven.
     /// </summary>
     public int Revision { get; init; }
+
+    /// <summary>
+    /// Whether the header drove the fan by voltage or by PWM while it was measured: the same raw value gives another speed
+    /// in the other mode. <c>null</c> = not known (the platform does not tell, or a calibration from before it was recorded).
+    /// </summary>
+    public FanOutputMode? OutputMode { get; init; }
 }

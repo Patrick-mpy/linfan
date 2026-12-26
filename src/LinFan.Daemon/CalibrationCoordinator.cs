@@ -219,8 +219,15 @@ internal sealed class CalibrationCoordinator
             // Only a drop from the start point on asks the user to check: below it the calibration has already set the
             // start above a fan that ran fast at a low duty.
             bool irregular = drops.Any(d => d.Previous.Pwm >= MeasuredStart(result));
-            _status = new IpcCalibration(fanId.Value, CalibrationPhase.Done, result.StartPwm, RpmAtStart(result),
-                Running: false, Done: true, result.StartPwm, FailReason: null, Irregular: irregular);
+            // Canceled after its last measurement (the system slept, a stop): the series cannot be trusted.
+            bool published = _run.TryPublish(() =>
+            {
+                _status = new IpcCalibration(fanId.Value, CalibrationPhase.Done, result.StartPwm, RpmAtStart(result),
+                    Running: false, Done: true, result.StartPwm, FailReason: null, Irregular: irregular);
+                _onResult(fanId.Value, result);
+            });
+            if (!published)
+                throw new OperationCanceledException(ct);
             foreach (CalibrationDrop drop in drops)
                 _log.LogWarning(
                     "Calibration {Fan}: at pwm={Pwm} only {Rpm} RPM, at pwm={PrevPwm} it was {PrevRpm} - check the measurement.",
@@ -230,7 +237,6 @@ internal sealed class CalibrationCoordinator
                     "Calibration {Fan}: the start point cannot be checked from standstill - the fan stood at no value "
                     + "(not even at pwm={Quiet}). The minimum PWM stays as it was.",
                     fanId.Value, result.Samples[0].Pwm);
-            _onResult(fanId.Value, result);
             _log.LogInformation("Calibration done: {Fan} · starts at pwm={Pwm} · {Min}-{Max} RPM",
                 fanId.Value, result.StartPwm, result.MinRpm, result.MaxRpm);
         }

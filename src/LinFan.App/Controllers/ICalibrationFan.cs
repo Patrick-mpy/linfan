@@ -12,6 +12,9 @@ public interface ICalibrationFan
     /// <summary>LinFan still drives it; a fan switched to hardware auto meanwhile is skipped.</summary>
     bool IsManaged { get; }
 
+    /// <summary>A marked water pump - the texts call it a pump, not a fan.</summary>
+    bool IsPump { get; }
+
     /// <summary>The live speed as shown („830 RPM"), for the coupling phase's text.</summary>
     string LiveRpmText { get; }
 

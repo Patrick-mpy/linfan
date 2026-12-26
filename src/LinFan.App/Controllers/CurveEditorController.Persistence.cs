@@ -109,7 +109,6 @@ public partial class CurveEditorController
         OnPropertyChanged(nameof(ActivateProfileHint));
         OnPropertyChanged(nameof(ProfileSwitchBlockedReason));
         NotifyCaseTypeTexts();
-        NotifyCalibrationLanguageChanged();
         RefreshAddCurveRow();
         OnPropertyChanged(nameof(SelectedCurveFanCount));
         foreach (CurveEditRow curve in Curves.Concat(LiveCurves))
@@ -119,13 +118,14 @@ public partial class CurveEditorController
         RebuildSelectedCurveFans(); // group headings („Ungruppiert", positions) and the move hints are built in code
         RebuildSourceSections();
         RefreshSettingsListsLanguage();
+        NotifyCalibrationLanguageChanged(); // after the rows' "Fan N": the calibration texts name the fans
         RefreshAirflow(); // its texts are built in code
     }
 
-    // Own names of fans the config lists but no row shows (not detected right now) - „Lüfter N" must not reuse them.
+    // Own names of fans the config lists but no row shows (not detected right now) - "Fan N" must not reuse them.
     private IReadOnlyList<string> _fanNamesWithoutRow = [];
 
-    /// <summary>Gives every fan row its „Lüfter N" (<see cref="DefaultFanNames"/>), the placeholder of an empty name.</summary>
+    /// <summary>Gives every fan row its "Fan N" (<see cref="DefaultFanNames"/>), the placeholder of an empty name.</summary>
     private void RefreshDefaultFanNames()
     {
         IReadOnlyList<string> defaults = DefaultFanNames.For(Fans.Select(f => f.Name).ToList(), _fanNamesWithoutRow);
@@ -134,7 +134,7 @@ public partial class CurveEditorController
     }
 
     /// <summary>
-    /// Before a save: an empty name field is saved as what its placeholder shows - „Lüfter N" for a fan, the hardware label
+    /// Before a save: an empty name field is saved as what its placeholder shows - "Fan N" for a fan, the hardware label
     /// (no own name) for a sensor - and shows it as its value from now on, as after the setup assistant. Not an edit of its
     /// own: it goes out with the save.
     /// </summary>

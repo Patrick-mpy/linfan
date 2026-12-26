@@ -126,4 +126,20 @@ public class MonitorSnapshotTests
         Assert.Null(Assert.Single(snap.Fans).ControlState);
         Assert.Null(snap.FailSafe);
     }
+
+    [Fact]
+    public void Convert_MapsTheCurveInputs_AndToleratesBrokenEntries()
+    {
+        var ipc = new IpcSnapshot(DaemonStatus.Active, false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>(),
+            CurveInputs: [new("c1", 62.5, ["gpu"]), new("c2", double.PositiveInfinity, null!), new(null!, 50, []), new("c1", 1, [])]);
+
+        IReadOnlyDictionary<string, CurveInput> inputs = IpcLiveMonitor.Convert(ipc).CurveInputs!;
+
+        Assert.Equal(["c1", "c2"], inputs.Keys.Order());
+        Assert.Equal(62.5, inputs["c1"].Value);
+        Assert.Equal(["gpu"], inputs["c1"].MissingSources);
+        Assert.True(double.IsNaN(inputs["c2"].Value));
+        Assert.Empty(inputs["c2"].MissingSources);
+        Assert.Null(IpcLiveMonitor.Convert(ipc with { CurveInputs = null }).CurveInputs); // an older service
+    }
 }

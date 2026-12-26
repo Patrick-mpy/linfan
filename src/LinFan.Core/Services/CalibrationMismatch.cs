@@ -24,4 +24,10 @@ public enum CalibrationMismatch
     /// may describe another fan.
     /// </summary>
     OtherSensor,
+
+    /// <summary>
+    /// The header drives the fan by voltage now and by PWM during the calibration, or the other way round, so the same raw
+    /// value gives another speed. Reported only while it lasts.
+    /// </summary>
+    OutputMode,
 }

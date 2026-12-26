@@ -70,8 +70,9 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Padding" Value="0" />
         </Style>
+        <!-- 8,4: eight fans fit the list at 880×780 while nothing is being calibrated (gui-sim 2026-12-13: 8,5 was 5 px short). -->
         <Style Selector="ListBox.wzFans ListBoxItem">
-            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Padding" Value="8,4" />
             <Setter Property="MinHeight" Value="0" />
         </Style>
         <Style Selector="ListBox.wzFans ListBoxItem /template/ ContentPresenter">
@@ -87,10 +88,13 @@
             <Setter Property="Grid.ColumnSpan" Value="2" />
         </Style>
 
-        <!-- Done tiles: a click leads back to the step. -->
+        <!-- Done tiles: a click leads back to the step. All as tall as the tallest, content at the top - a label that
+             wraps (German "pumps") must not leave the others centred lower. -->
         <Style Selector="Button.wzTile">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
             <Setter Property="Padding" Value="12,10" />
         </Style>
     </Window.Styles>
@@ -194,7 +198,7 @@
                                     <PathIcon Data="{StaticResource IconCheckCircle}" Width="15" Height="15" Foreground="{DynamicResource Success}"
                                               IsVisible="{Binding CalibrationCard, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Finished}" />
                                     <PathIcon Data="{StaticResource IconAlert}" Width="15" Height="15" Foreground="{DynamicResource WarningText}"
-                                              IsVisible="{Binding CalibrationCard, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Stopped}" />
+                                              IsVisible="{Binding CalibrationCard, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='Stopped,NothingMeasured'}" />
                                 </Panel>
                                 <WrapPanel Grid.Column="1" ItemSpacing="8" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding CalibrationTitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -313,8 +317,23 @@
                                         <TextBox Text="{Binding Name}" PlaceholderText="{Binding DefaultName}"
                                                  MaxLength="{Binding MaxNameLength}" FontSize="13" FontWeight="SemiBold"
                                                  AutomationProperties.Name="{l:Tr Onboarding.FanNameFieldName}" />
-                                        <TextBlock Text="{Binding FanId}" Foreground="{DynamicResource TextFaintest}" FontSize="10"
-                                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{l:Tr MainWindow.HardwareAddressTooltip}" />
+                                        <!-- Identify beside the address, as a chip like under Settings › Fans: next to "Calibrate"
+                                             it wrapped in German, the card grew and the fan list above had to scroll. -->
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingSm}" Margin="0,4,0,0">
+                                            <TextBlock Text="{Binding FanId}" Foreground="{DynamicResource TextFaintest}" FontSize="10"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{l:Tr MainWindow.HardwareAddressTooltip}" />
+                                            <Button Grid.Column="1" Name="IdentifyChip" Classes="chip" Command="{Binding IdentifyCommand}"
+                                                    IsVisible="{Binding CanControl}"
+                                                    ToolTip.Tip="{Binding IdentifyTooltip}" ToolTip.ShowOnDisabled="True"
+                                                    AutomationProperties.Name="{l:Tr Onboarding.IdentifyButton}">
+                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
+                                                    <PathIcon Data="{StaticResource IconFan}" Width="12" Height="12"
+                                                              Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{l:Tr Onboarding.IdentifyButton}" FontSize="12" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
                                     </StackPanel>
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap">
                                         <Run Text="{Binding StatusText}" />
@@ -382,18 +401,11 @@
                                         <ListBoxItem Content="{l:Tr FanLocation.Intake}" />
                                         <ListBoxItem Content="{l:Tr FanLocation.Exhaust}" />
                                     </ListBox>
-                                    <WrapPanel ItemSpacing="{StaticResource SpacingSm}" LineSpacing="{StaticResource SpacingSm}" IsVisible="{Binding CanControl}">
-                                        <Button Name="CalibrateFanButton" Command="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedCommand}"
-                                                Content="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedLabel}"
-                                                ToolTip.Tip="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedTooltip}"
-                                                ToolTip.ShowOnDisabled="True" />
-                                        <Button Command="{Binding IdentifyCommand}" ToolTip.Tip="{Binding IdentifyTooltip}" ToolTip.ShowOnDisabled="True">
-                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
-                                                <PathIcon Data="{StaticResource IconFan}" Width="13" Height="13" />
-                                                <TextBlock Text="{l:Tr Onboarding.IdentifyButton}" />
-                                            </StackPanel>
-                                        </Button>
-                                    </WrapPanel>
+                                    <Button Name="CalibrateFanButton" IsVisible="{Binding CanControl}"
+                                            Command="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedCommand}"
+                                            Content="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedLabel}"
+                                            ToolTip.Tip="{Binding $parent[Window].((c:OnboardingController)DataContext).CalibrateSelectedTooltip}"
+                                            ToolTip.ShowOnDisabled="True" />
                                 </StackPanel>
                             </Border>
                         </ctrl:FlexRow>
@@ -510,14 +522,20 @@
                         </StackPanel>
                         <StackPanel Spacing="{StaticResource SpacingXs}">
                             <TextBlock Text="{l:Tr Onboarding.FanProfileLabel}" Foreground="{DynamicResource TextMuted}" FontSize="12" />
-                            <ListBox Name="ProfileList" ItemsSource="{Binding ProfileOptions}" SelectedItem="{Binding SelectedProfile}"
-                                     Background="Transparent" BorderThickness="0">
+                            <!-- Radio rows: the picked one on a card surface, not the accent fill (the faint description was
+                                     barely readable on it in the dark themes). All profiles in view, no scrolling of its own. -->
+                            <ListBox Name="ProfileList" Classes="choiceList" MaxHeight="Infinity" AutoScrollToSelectedItem="False"
+                                     ItemsSource="{Binding ProfileOptions}" SelectedItem="{Binding SelectedProfile}"
+                                     AutomationProperties.Name="{l:Tr Onboarding.FanProfileLabel}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="c:ProfileOption">
-                                        <StackPanel Spacing="{StaticResource SpacingXxs}" Margin="0,2">
-                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{DynamicResource TextHeading}" />
-                                            <TextBlock Text="{Binding Description}" Foreground="{DynamicResource TextFaint}" FontSize="11" TextWrapping="Wrap" />
-                                        </StackPanel>
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingMd}">
+                                            <Ellipse Classes="radio" />
+                                            <StackPanel Grid.Column="1" Spacing="{StaticResource SpacingXxs}" Margin="0,2">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{DynamicResource TextHeading}" />
+                                                <TextBlock Text="{Binding Description}" Foreground="{DynamicResource TextMuted}" FontSize="11" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
@@ -560,7 +578,8 @@
             <!-- Done: what was set up as tiles (a click leads back to the step), the theme, what comes next. -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter=Done}">
-                <StackPanel Spacing="18" Margin="0,0,6,0">
+                <!-- 14, not 18: the German step with a pump (a two-line tile label) scrolled by 2 px at 880×780 (gui-sim). -->
+                <StackPanel Spacing="14" Margin="0,0,6,0">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                         <PathIcon Grid.Column="0" Data="{StaticResource IconCheckCircle}" Width="30" Height="30"
                                   Foreground="{DynamicResource Success}" VerticalAlignment="Center" />
@@ -584,7 +603,7 @@
                                             <PathIcon Data="{Binding IconKey, Converter={x:Static conv:ResourceKeyConverter.Instance}}" Width="15" Height="15"
                                                       HorizontalAlignment="Left" Foreground="{DynamicResource Accent}" />
                                             <TextBlock Text="{Binding Value}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource TextFaint}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource TextFaint}" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
@@ -639,9 +658,9 @@
         <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="0,18,0,0">
 
             <!-- Skip (not on Done, the config is saved there) -->
-            <Button Grid.Column="0" Content="{l:Tr Onboarding.SkipWizard}"
+            <!-- Quiet, not faint: it is a real way out and must not look disabled. -->
+            <Button Grid.Column="0" Classes="quiet" Content="{l:Tr Onboarding.SkipWizard}"
                     Command="{Binding SkipCommand}"
-                    Foreground="{DynamicResource TextFaint}"
                     IsVisible="{Binding CurrentStep, Converter={x:Static conv:EnumMatchConverter.Instance}, ConverterParameter='Welcome,Fans,Airflow'}" />
 
             <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" Foreground="{DynamicResource DangerAccent}"

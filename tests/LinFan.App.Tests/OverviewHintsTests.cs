@@ -672,7 +672,7 @@ public sealed class OverviewHintsTests
             fanConfigs: new[] { Cfg("f1") })));
 
         Assert.Equal(("calibration:f1", HintSeverity.Notice), (hint.Key, hint.Severity));
-        Assert.Equal("f1 dreht bei 20 % kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.", hint.Text);
+        Assert.Equal("f1 dreht bei 20\u00a0% kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.", hint.Text);
     }
 
     [Fact]
@@ -1106,6 +1106,27 @@ public sealed class OverviewHintsTests
         Assert.Equal("f1: Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.",
             OverviewHints.CalibrationNotice(other, []));
     }
+
+    /// <summary>A pump whose speed no longer fits its calibration is asked about as a pump - "was the pump replaced?".</summary>
+    [Fact]
+    public void ACalibrationMismatch_OfAPump_CallsItAPump()
+    {
+        FanReading slower = Mismatched("p1", CalibrationMismatch.Slower);
+        FanReading faster = Mismatched("p1", CalibrationMismatch.Faster);
+        FanReading stalled = Mismatched("p1", CalibrationMismatch.Stalls, rpm: 0, pwm: 5);
+        FanConfig pump = Cfg("p1") with { IsPump = true };
+
+        Assert.Contains("wurde die Pumpe getauscht?",
+            OverviewHints.FanFindings(Snap(fans: new[] { slower }), slower, pump).Single().Text);
+        Assert.Contains("wurde die Pumpe getauscht, oder reagiert sie nicht mehr",
+            OverviewHints.FanFindings(Snap(fans: new[] { faster }), faster, pump).Single().Text);
+        Assert.Contains("wurde der Lüfter getauscht?",
+            OverviewHints.FanFindings(Snap(fans: new[] { slower }), slower, Cfg("p1")).Single().Text);
+        // The row's warning without a shown finding: the same words.
+        Assert.Contains("wurde die Pumpe getauscht?", OverviewHints.CalibrationNotice(slower, [], pump: true));
+        Assert.Contains("bei der sie laut Kalibrierung drehen sollte", OverviewHints.CalibrationNotice(stalled, [], pump: true));
+    }
+
     // --- silent stop --------------------------------------------------------------------------------
 
     /// <summary>A fan the curve stops on purpose stands at its stop value: no standstill, also with a stall latched before.</summary>
@@ -1207,7 +1228,7 @@ public sealed class OverviewHintsTests
         OverviewHint hint = Assert.Single(BuildAt(snapshot, current: 1));
 
         Assert.Equal((OverviewHints.CalibrationOutdatedKey, HintSeverity.Info), (hint.Key, hint.Severity));
-        Assert.Equal("Neu: Lüfter können bei 0 % ganz anhalten. Ob 2 deiner Lüfter das können, prüft eine neue Kalibrierung. "
+        Assert.Equal("Neu: Lüfter können bei 0\u00a0% ganz anhalten. Ob 2 deiner Lüfter das können, prüft eine neue Kalibrierung. "
             + "Bis dahin läuft alles wie bisher.", hint.Text);
         Assert.Equal((HintAction.RecalibrateOutdated, "Jetzt kalibrieren …"), (hint.Action, hint.ActionLabel));
         Assert.False(hint.NeedsDaemon); // it only opens the question
@@ -1236,7 +1257,7 @@ public sealed class OverviewHintsTests
         FanConfig[] configs = [Outdated("f1"), Outdated("ro"), pump, leftAlone, Outdated("new", CalibrationService.CurrentRevision)];
 
         Assert.Equal(1, OverviewHints.OutdatedCalibrations(Snap(fans: fans, fanConfigs: configs), CalibrationService.CurrentRevision));
-        Assert.Equal("Neu: Lüfter können bei 0 % ganz anhalten. Ob 1 deiner Lüfter das kann, prüft eine neue Kalibrierung. "
+        Assert.Equal("Neu: Lüfter können bei 0\u00a0% ganz anhalten. Ob 1 deiner Lüfter das kann, prüft eine neue Kalibrierung. "
             + "Bis dahin läuft alles wie bisher.", BuildAt(Snap(fans: fans, fanConfigs: configs), current: 1).Single(h => h.Key == "calibrationOutdated").Text);
         Assert.Equal(0, OverviewHints.OutdatedCalibrations(Snap(fans: fans, fanConfigs: configs, dryRun: true), CalibrationService.CurrentRevision));
         Assert.Equal(0, OverviewHints.OutdatedCalibrations(Snap(fans: new[] { Fan("new") }, fanConfigs: new[] { configs[^1] }),
@@ -1283,5 +1304,114 @@ public sealed class OverviewHintsTests
         Assert.Equal(both, Keys(Snap(fans: fans, fanConfigs: configs, calibration: Calibration(running: false))));
         Assert.Equal(both, Keys(Snap(fans: [Fan("f1", state: FanControlState.Identifying), Fan("f2")], fanConfigs: configs)));
         Assert.Equal(both, Keys(Snap(fans: [Fan("f1", state: FanControlState.Coupling), Fan("f2")], fanConfigs: configs)));
+    }
+
+    // --- a source of a multi-sensor curve without a value, a fan output that is gone ---------------------------------
+
+    private static readonly CurveConfig Mixed = Quiet with { Id = "c2", Name = "Mixed", SourceSensorIds = new[] { "t1", "t2", "t3" } };
+
+    [Fact]
+    public void ASourceOfSeveralWithoutAValue_IsNamedWithTheCount()
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(
+            new[] { Temp("t1", 45), Temp("t2", double.NaN) }, // t3 is not reported at all
+            new[] { Fan("f1") }, fanConfigs: new[] { Cfg("f1", "c2") }, curves: new[] { Mixed })));
+
+        Assert.Equal(("curvePartial:c2", HintSeverity.Notice, HintAction.OpenCurve), (hint.Key, hint.Severity, hint.Action));
+        Assert.StartsWith("Kurve „Mixed“: 2 ihrer 3 Sensoren liefern keinen Messwert („t2“, „t3“)", hint.Text); // t3: its id
+    }
+
+    [Fact]
+    public void OneSourceOfSeveralWithoutAValue_SaysOneOf()
+    {
+        OverviewHint hint = Assert.Single(Build(Snap(
+            new[] { Temp("t1", 45), Temp("t2", double.NaN), Temp("t3", 50) },
+            new[] { Fan("f1") }, fanConfigs: new[] { Cfg("f1", "c2") }, curves: new[] { Mixed })));
+
+        Assert.StartsWith("Kurve „Mixed“: Sensor „t2“ liefert keinen Messwert", hint.Text);
+    }
+
+    [Fact]
+    public void AFanTheLossHandedToTheFirmware_IsStillAPartialLoss_NotNoReadableSensor()
+    {
+        IReadOnlyList<OverviewHint> hints = Build(Snap(
+            new[] { Temp("t1", 45), Temp("t2", double.NaN), Temp("t3", 50) },
+            new[] { Fan("f1", state: FanControlState.HardwareAuto, curveId: "c2") },
+            fanConfigs: new[] { Cfg("f1", "c2") }, curves: new[] { Mixed }));
+
+        Assert.Equal(new[] { "curvePartial:c2" }, hints.Select(h => h.Key));
+    }
+
+    [Fact]
+    public void EverySourceWithoutAValue_IsNotAPartialLoss()
+    {
+        IReadOnlyList<OverviewHint> hints = Build(Snap(
+            new[] { Temp("t1", double.NaN), Temp("t2", double.NaN), Temp("t3", double.NaN) },
+            new[] { Fan("f1", state: FanControlState.CurveHolding, curveId: "c2") },
+            fanConfigs: new[] { Cfg("f1", "c2") }, curves: new[] { Mixed }));
+
+        Assert.Equal(new[] { "curveHolding:c2" }, hints.Select(h => h.Key));
+    }
+
+    [Fact]
+    public void APumpThatIsGone_AndAlreadyLatched_HasOnlyTheLatchedNotice()
+    {
+        FanReading gone = Fan("p1", rpm: null) with { Gone = true };
+        MonitorSnapshot snapshot = Snap(new[] { Temp("t1", 45) }, new[] { gone }, fanConfigs: new[] { Cfg("p1", "c1") with { IsPump = true } })
+            with
+        { LatchedPumps = ["p1"] };
+
+        List<string> keys = Build(snapshot).Select(h => h.Key).ToList();
+        Assert.Contains("pumpLatched:p1", keys);
+        Assert.DoesNotContain("gone:p1", keys);
+    }
+
+    [Fact]
+    public void AFanOutputThatIsGone_GetsAHint_UnlessItsFailureSaysItAlready()
+    {
+        FanReading gone = Fan("f1", rpm: null) with { Gone = true };
+
+        OverviewHint hint = Assert.Single(Build(Snap(new[] { Temp("t1", 45) }, new[] { gone },
+            fanConfigs: new[] { Cfg("f1") })));
+        Assert.Equal(("gone:f1", HintSeverity.Notice), (hint.Key, hint.Severity));
+        Assert.StartsWith("„f1“ wird gerade nicht erkannt", hint.Text);
+
+        Assert.DoesNotContain(Build(Snap(new[] { Temp("t1", 45) }, new[] { gone with { ControlState = FanControlState.Failed } },
+            fanConfigs: new[] { Cfg("f1") })), h => h.Key == "gone:f1");
+        Assert.Empty(Build(Snap(new[] { Temp("t1", 45) }, new[] { gone },
+            fanConfigs: new[] { Cfg("f1", hidden: true) })));
+    }
+
+    [Fact]
+    public void ThePartialLoss_IsTheServicesFinding_WhereItReportsOne()
+    {
+        MonitorSnapshot AllReading(CurveInput? reported) => Snap(
+            new[] { Temp("t1", 45), Temp("t2", 50), Temp("t3", 50) }, new[] { Fan("f1") },
+            fanConfigs: new[] { Cfg("f1", "c2") }, curves: new[] { Mixed })
+            with
+        { CurveInputs = reported is null ? new Dictionary<string, CurveInput>() : new Dictionary<string, CurveInput> { ["c2"] = reported } };
+
+        OverviewHint hint = Assert.Single(Build(AllReading(new CurveInput(60, ["t2"]))));
+
+        Assert.StartsWith("Kurve „Mixed“: Sensor „t2“ liefert keinen Messwert", hint.Text);
+        Assert.Empty(Build(AllReading(new CurveInput(50, []))));
+        Assert.Empty(Build(AllReading(null))); // not evaluated: from the readings
+    }
+
+    [Theory]
+    [InlineData(FanOutputMode.Dc,
+        "f1 läuft jetzt im DC-Modus, wurde aber im PWM-Modus kalibriert - wurde die BIOS-Einstellung geändert? Neu kalibrieren empfohlen.")]
+    [InlineData(FanOutputMode.Pwm,
+        "f1 läuft jetzt im PWM-Modus, wurde aber im DC-Modus kalibriert - wurde die BIOS-Einstellung geändert? Neu kalibrieren empfohlen.")]
+    public void AnotherOutputMode_IsANotice_ThatOffersToRecalibrate(FanOutputMode now, string text)
+    {
+        FanReading fan = Mismatched("f1", CalibrationMismatch.OutputMode) with { OutputMode = now };
+
+        OverviewHint hint = Assert.Single(Build(Snap(fans: new[] { fan }, fanConfigs: new[] { Cfg("f1") })));
+
+        Assert.Equal(("calibration:f1", HintSeverity.Notice, HintAction.Calibrate), (hint.Key, hint.Severity, hint.Action));
+        Assert.Equal(text, hint.Text);
+        Assert.Equal("Neu kalibrieren", hint.ActionLabel);
+        Assert.Equal(text, OverviewHints.CalibrationNotice(fan, [])); // the fan row's warning says the same
     }
 }

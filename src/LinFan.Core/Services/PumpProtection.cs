@@ -55,6 +55,14 @@ public static class PumpProtection
     public static byte Floor(byte pwm) => Math.Max(pwm, MinPwm);
 
     /// <summary>
+    /// The minimum PWM a calibration that found the start point <paramref name="calibratedStart"/> leaves a pump with:
+    /// it only raises <paramref name="current"/> to the new start point, never lowers it - a minimum the user raised above
+    /// the calibrated floor stays - and never below <see cref="MinPwm"/>. A pump turning at a lower duty is no reason to
+    /// starve the loop of flow the user asked for. An ordinary fan takes the start point as it is.
+    /// </summary>
+    public static byte MinAfterCalibration(byte current, byte calibratedStart) => Floor(Math.Max(current, calibratedStart));
+
+    /// <summary>
     /// The ids of the pump channels. An id counts as a pump if <i>any</i> entry for it is marked - the sanitizer keeps
     /// only the first of duplicate entries, and a second one must not take the protection away.
     /// </summary>

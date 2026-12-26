@@ -1,0 +1,56 @@
+# Publishes the project website (site/) to GitHub Pages. The screenshots and the icon are copied in from docs/images
+# and the app's assets at build time, so the README and the website always show the same images.
+#
+# One-time setup: Settings > Pages > Build and deployment > Source "GitHub Actions".
+
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - docs/images/**
+      - src/LinFan.App/Assets/linfan-icon.svg
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/images
+          cp site/index.html site/style.css site/curve.js _site/
+          cp docs/images/overview.jpg docs/images/curves.jpg docs/images/settings.jpg docs/images/themes.gif _site/images/
+          cp src/LinFan.App/Assets/linfan-icon.svg _site/icon.svg
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write      # publish the artifact
+      id-token: write   # proves the deployment comes from this workflow
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LinFan.App.Localization;
@@ -18,13 +19,19 @@ public sealed partial class FanCheckGroup : ObservableObject
     public IReadOnlyList<FanCurveCheck> Fans { get; }
 
     private readonly Action<Action> _runAsStep;
+    private readonly Action<IEnumerable<FanAssignRow>, bool>? _setSilentStop;
 
     /// <param name="runAsStep">Runs the header toggle as an undo step of its own; without it the toggle just runs.</param>
-    public FanCheckGroup(string name, IReadOnlyList<FanCurveCheck> fans, Action<Action>? runAsStep = null)
+    /// <param name="setSilentStop">Switches the silent stop of fans, one undo step
+    /// (<see cref="CurveEditorController.SetSilentStop"/>).</param>
+    public FanCheckGroup(string name, IReadOnlyList<FanCurveCheck> fans, Action<Action>? runAsStep = null,
+                         Action<IEnumerable<FanAssignRow>, bool>? setSilentStop = null)
     {
         Name = name;
         Fans = fans;
         _runAsStep = runAsStep ?? (change => change());
+        _setSilentStop = setSilentStop;
+        ShowsSilentStop = HasSilentStop;
     }
 
     private int AssignedCount => Fans.Count(f => f.Assigned);
@@ -63,6 +70,65 @@ public sealed partial class FanCheckGroup : ObservableObject
         });
     }
 
+    // Only the fans that follow this curve: the switch belongs to the fan, and one in another curve is not in question here.
+    private List<FanAssignRow> SilentStopRows =>
+        Fans.Where(f => f.Assigned).Select(f => f.Fan).Where(f => f.StopEligible || f.StopAtZero).ToList();
+
+    /// <summary>Some fan of the block that follows the curve could stop (or is switched on): there is something to switch.</summary>
+    public bool HasSilentStop => _setSilentStop is not null && SilentStopRows.Count > 0;
+
+    /// <summary>
+    /// The switch shows once there was something to switch. It stays then (off, locked) when the last such fan is
+    /// unticked: the page must not shrink under the pointer.
+    /// </summary>
+    public bool ShowsSilentStop { get; private set; }
+
+    /// <summary>
+    /// „Bei 0 % anhalten" for those fans, as in the settings' section header
+    /// (<see cref="FanLocationSection.SilentStopAll"/>): <c>true</c> = all on, <c>false</c> = none, <c>null</c> = some.
+    /// </summary>
+    public bool? SilentStopAll
+    {
+        get
+        {
+            List<FanAssignRow> rows = SilentStopRows;
+            int on = rows.Count(r => r.StopAtZero);
+            return on == 0 ? false : on == rows.Count ? true : null;
+        }
+    }
+
+    public string SilentStopTooltip => WithSome(Localizer.Instance["SilentStop.BlockTooltip"], "{1} - {0}");
+
+    public string SilentStopName => WithSome(Localizer.Instance.Format("SilentStop.SectionName", Name), "{0} ({1})");
+
+    // While only some fans are on, how many - the three-state check itself only shows that it is mixed.
+    private string WithSome(string text, string format)
+    {
+        if (SilentStopAll is not null)
+            return text;
+        List<FanAssignRow> rows = SilentStopRows;
+        return string.Format(CultureInfo.InvariantCulture, format, text,
+            Localizer.Instance.Format("SilentStop.SectionSome", rows.Count(r => r.StopAtZero), rows.Count));
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSilentStop))]
+    private void ToggleSilentStop()
+    {
+        _setSilentStop?.Invoke(SilentStopRows, SilentStopAll != true);
+        OnPropertyChanged(nameof(SilentStopAll)); // the click toggled the box itself - keep it in line
+    }
+
+    internal void RefreshSilentStop()
+    {
+        ShowsSilentStop |= HasSilentStop;
+        OnPropertyChanged(nameof(HasSilentStop));
+        OnPropertyChanged(nameof(ShowsSilentStop));
+        ToggleSilentStopCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(SilentStopAll));
+        OnPropertyChanged(nameof(SilentStopTooltip));
+        OnPropertyChanged(nameof(SilentStopName));
+    }
+
     /// <summary>Re-reads the assignments (the header and every row's check and hint).</summary>
     public void Refresh()
     {
@@ -72,5 +138,6 @@ public sealed partial class FanCheckGroup : ObservableObject
         OnPropertyChanged(nameof(AnyAssigned));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(ToggleAllName));
+        RefreshSilentStop();
     }
 }

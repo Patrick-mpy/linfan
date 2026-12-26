@@ -96,6 +96,11 @@ namespace LinFan.Ipc.Messages;
 /// of the connection takes it, not the GUI's poll. <paramref name="ServesServiceLog"/> says whether this daemon answers
 /// such a request at all; <c>null</c> from one that predates it, which a GUI then does not ask.
 /// </para>
+/// <para>
+/// <paramref name="CurveInputs"/> says what the daemon evaluated each curve at in this tick. A curve that is not listed was
+/// not evaluated (off, or something else drives all its fans); <c>null</c> from a daemon that predates it - the GUI then
+/// works the input out from the sensor values.
+/// </para>
 /// </summary>
 public sealed record IpcSnapshot(
     DaemonStatus Status,
@@ -129,7 +134,15 @@ public sealed record IpcSnapshot(
     IpcSensorDriver? SensorDriver = null,
     int? CalibrationRevision = null,
     IpcServiceLog? ServiceLog = null,
-    bool? ServesServiceLog = null);
+    bool? ServesServiceLog = null,
+    IReadOnlyList<IpcCurveInput>? CurveInputs = null);
+
+/// <summary>What the daemon evaluated a curve at (<see cref="IpcSnapshot.CurveInputs"/>).</summary>
+/// <param name="CurveId">The curve.</param>
+/// <param name="Input">The temperature (°C) in effect: the sources mixed, never below the last full reading while some of
+/// them are lost, then smoothed. NaN when no source read.</param>
+/// <param name="MissingSources">The ids of the curve's sources without a value.</param>
+public sealed record IpcCurveInput(string CurveId, double Input, IReadOnlyList<string> MissingSources);
 
 /// <summary>
 /// Why the mainboard's sensor chip is missing (<see cref="IpcSnapshot.SensorDriver"/>).

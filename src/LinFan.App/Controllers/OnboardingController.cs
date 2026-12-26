@@ -169,7 +169,9 @@ public partial class OnboardingController : ObservableObject
     public double CalibrationOverallProgress => _sequence.OverallProgress;
 
     /// <summary>The card's state (its icon): running, or how the last run ended.</summary>
-    public OnboardingCalibrationCard CalibrationCard => IsCalibrating ? OnboardingCalibrationCard.Running : CalibrationEnd;
+    public OnboardingCalibrationCard CalibrationCard => IsCalibrating ? OnboardingCalibrationCard.Running
+        : CalibrationEnd == OnboardingCalibrationCard.Finished && !AnyMeasured ? OnboardingCalibrationCard.NothingMeasured
+        : CalibrationEnd;
 
     /// <summary>„Kalibrieren" - before a run and after one was stopped.</summary>
     public bool CanStartCalibration => !IsCalibrating && CalibrationEnd != OnboardingCalibrationCard.Finished;
@@ -191,10 +193,10 @@ public partial class OnboardingController : ObservableObject
 
     /// <summary>The card's headline: „Kalibrierung (empfohlen)", „Lüfter 2 von 5", „fertig: 4 von 5", „abgebrochen".</summary>
     public string CalibrationTitle =>
-        IsCalibrating ? Localizer.Instance.Format("OnboardingCtrl.CalibrationRunningTitle", CalibrationFanIndex, CalibrationFanCount)
+        IsCalibrating ? CalibrationWording.RunningTitle(_sequence)
         : CalibrationEnd switch
         {
-            OnboardingCalibrationCard.Finished => Localizer.Instance.Format("OnboardingCtrl.CalibrationFinishedTitle", CalibratedCount, ManagedFans.Count),
+            OnboardingCalibrationCard.Finished => FinishedTitle(),
             OnboardingCalibrationCard.Stopped => Localizer.Instance["OnboardingCtrl.CalibrationStoppedTitle"],
             _ => Localizer.Instance["OnboardingCtrl.CalibrationIdleTitle"],
         };
@@ -203,7 +205,7 @@ public partial class OnboardingController : ObservableObject
     public string CalibrationText => CalibrationEnd switch
     {
         OnboardingCalibrationCard.Finished => FinishedText(),
-        OnboardingCalibrationCard.Stopped => Localizer.Instance.Format("OnboardingCtrl.CalibrationStoppedText", CalibratedCount, ManagedFans.Count),
+        OnboardingCalibrationCard.Stopped => StoppedText(),
         // One fan has nothing to tell apart; a laptop has no schema to place them in.
         _ => Localizer.Instance[ManagedFans.Count == 1 ? "OnboardingCtrl.CalibrationIdleTextSingle"
             : IsLaptop ? "OnboardingCtrl.CalibrationIdleTextLaptop"
@@ -238,10 +240,46 @@ public partial class OnboardingController : ObservableObject
         }
     }
 
-    private int CalibratedCount => ManagedFans.Count(f => f.CalibrationState == OnboardingCalibrationState.Done);
+    private int CalibratedCount => ManagedFans.Count(IsMeasured);
+
+    private static bool IsMeasured(OnboardingFanRow fan) => fan.CalibrationState == OnboardingCalibrationState.Done;
+
+    // Of the last run - also a fan LinFan no longer drives: it was measured all the same.
+    private bool AnyMeasured => _sequence.Fans.OfType<OnboardingFanRow>().Any(IsMeasured);
+
+    // The fans of the last run LinFan still drives: its result is about them, not about fans it never touched.
+    private List<OnboardingFanRow> RunFans => _sequence.Fans.OfType<OnboardingFanRow>().Where(f => f.IsManaged).ToList();
+
+    private string FinishedTitle()
+    {
+        List<OnboardingFanRow> run = RunFans;
+        return !AnyMeasured ? Localizer.Instance["OnboardingCtrl.CalibrationNoneTitle"]
+            : run.Count <= 1 ? Localizer.Instance["OnboardingCtrl.CalibrationFinishedTitleOne"]
+            : Localizer.Instance.Format("OnboardingCtrl.CalibrationFinishedTitle" + CalibrationWording.Mix(run.Count, run.Count(f => f.IsPump)),
+                run.Count(IsMeasured), run.Count);
+    }
+
+    // Fans, pumps or both - a marked pump is not counted as a fan (see CalibrationWording).
+    private string ManagedMix()
+    {
+        List<OnboardingFanRow> managed = ManagedFans;
+        return CalibrationWording.Mix(managed.Count, managed.Count(f => f.IsPump));
+    }
+
+    private string StoppedText()
+    {
+        List<OnboardingFanRow> managed = ManagedFans;
+        if (managed.Count != 1)
+            return Localizer.Instance.Format("OnboardingCtrl.CalibrationStoppedText" + ManagedMix(), CalibratedCount, managed.Count);
+        // One device: named, no „0 of 1 fans".
+        return managed[0].CalibrationState == OnboardingCalibrationState.Done
+            ? Localizer.Instance["OnboardingCtrl.CalibrationFinishedText"]
+            : Localizer.Instance.Format("OnboardingCtrl.CalibrationStoppedTextOne", managed[0].DisplayName);
+    }
 
     private string FinishedText()
     {
+        List<OnboardingFanRow> run = RunFans;
         string unclear = Names(OnboardingCalibrationState.Ambiguous, OnboardingCalibrationState.NoTacho);
         string failed = Names(OnboardingCalibrationState.Failed);
         var lines = new List<string>();
@@ -249,9 +287,10 @@ public partial class OnboardingController : ObservableObject
             lines.Add(Localizer.Instance.Format("OnboardingCtrl.CalibrationUnclearText", unclear));
         if (failed.Length > 0)
             lines.Add(Localizer.Instance.Format("OnboardingCtrl.CalibrationFailedText", failed));
-        return lines.Count == 0 ? Localizer.Instance["OnboardingCtrl.CalibrationFinishedText"] : string.Join(" ", lines);
+        return lines.Count > 0 ? string.Join(" ", lines)
+            : Localizer.Instance[AnyMeasured ? "OnboardingCtrl.CalibrationFinishedText" : "OnboardingCtrl.CalibrationNoneText"];
 
-        string Names(params OnboardingCalibrationState[] states) => string.Join(", ", ManagedFans
+        string Names(params OnboardingCalibrationState[] states) => string.Join(", ", run
             .Where(f => states.Contains(f.CalibrationState))
             .Select(f => Localizer.Instance.Format("Onboarding.Quoted", f.DisplayName)));
     }
@@ -638,9 +677,6 @@ public partial class OnboardingController : ObservableObject
             option.Relabel();
         OnPropertyChanged(nameof(SelectedProfileDescription));
         NotifyFailSafe();
-        OnPropertyChanged(nameof(CalibrationTitle));
-        OnPropertyChanged(nameof(CalibrationText));
-        OnPropertyChanged(nameof(CalibrationQuestion));
         OnPropertyChanged(nameof(CalibrateTooltip));
         OnPropertyChanged(nameof(CalibrateSelectedTooltip));
         OnPropertyChanged(nameof(CalibrateSelectedLabel));
@@ -658,10 +694,14 @@ public partial class OnboardingController : ObservableObject
         OnPropertyChanged(nameof(WelcomeStepsText));
         OnPropertyChanged(nameof(AirflowTitle));
         OnPropertyChanged(nameof(SelectedLocationLabel));
-        OnPropertyChanged(nameof(SchemaName));
         RefreshDefaultFanNames();
         foreach (OnboardingFanRow fan in Fans)
             fan.NotifyLanguageChanged();
+        // After the rows' "Fan N": the schema and the calibration card name the fans.
+        OnPropertyChanged(nameof(SchemaName));
+        OnPropertyChanged(nameof(CalibrationTitle));
+        OnPropertyChanged(nameof(CalibrationText));
+        OnPropertyChanged(nameof(CalibrationQuestion));
         RefreshDeviceActionsBlock(); // the lock reasons are texts
         RebuildSchema();
         if (CurrentStep == OnboardingStep.Airflow)
@@ -926,7 +966,7 @@ public partial class OnboardingController : ObservableObject
     public string CalibrateSelectedTooltip =>
         DeviceActionsBlockedReason.Length > 0 ? DeviceActionsBlockedReason
         : SelectedFan is { IsManaged: false } ? Localizer.Instance["Onboarding.CalibrateFanLeftAlone"]
-        : Localizer.Instance["Onboarding.CalibrateFanTooltip"];
+        : Localizer.Instance[SelectedFan is { IsPump: true } ? "Onboarding.CalibratePumpTooltip" : "Onboarding.CalibrateFanTooltip"];
 
     private void RefreshCalibrateCommands()
     {
@@ -956,6 +996,7 @@ public partial class OnboardingController : ObservableObject
                 CalibrationEnd = OnboardingCalibrationCard.Stopped;
                 break;
         }
+        OnPropertyChanged(nameof(CalibrationCard));
         OnPropertyChanged(nameof(CalibrationQuestion));
         OnPropertyChanged(nameof(CalibrationTitle));
         OnPropertyChanged(nameof(CalibrationText));
@@ -991,6 +1032,7 @@ public partial class OnboardingController : ObservableObject
                 if (_selectionFollowsSequence && _sequence.CurrentFan is OnboardingFanRow fan)
                     SelectedFan = fan;
                 OnPropertyChanged(nameof(CalibrationQuestion));
+                OnPropertyChanged(nameof(CalibrationTitle));
                 break;
         }
     }
@@ -1020,6 +1062,7 @@ public partial class OnboardingController : ObservableObject
         RefreshCalibrateCommands();
         OnPropertyChanged(nameof(CalibrateSelectedTooltip));
         // „fertig: n von m" counts the fans LinFan drives.
+        OnPropertyChanged(nameof(CalibrationCard));
         OnPropertyChanged(nameof(CalibrationTitle));
         OnPropertyChanged(nameof(CalibrationText));
     }
@@ -1481,7 +1524,7 @@ public partial class OnboardingController : ObservableObject
         DoneTiles =
         [
             new OnboardingDoneTile("IconCheckCircle", $"{managed.Count(f => f.CalibrationState == OnboardingCalibrationState.Done)} / {managed.Count}",
-                Localizer.Instance["Onboarding.DoneTileCalibrated"], toFans),
+                Localizer.Instance["Onboarding.DoneTileCalibrated" + ManagedMix()], toFans),
             new OnboardingDoneTile("IconFan", $"{Fans.Count(f => f.Location.Value != FanLocation.Unspecified)} / {Fans.Count}",
                 Localizer.Instance["Onboarding.DoneTilePlaced"], toFans),
             new OnboardingDoneTile("IconWindow", CaseTypeLabel, Localizer.Instance["Onboarding.DoneTileCase"], toFans),

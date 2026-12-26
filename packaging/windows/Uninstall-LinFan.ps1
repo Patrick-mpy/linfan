@@ -27,8 +27,9 @@ $IpcGroup = 'LinFan Users'
 
 # A daemon started by hand from this installation (run, set, calibrate) survives the service stop, and its files would be
 # deleted underneath it. Refuse before anything changes; it is not terminated, a kill skips its restore and leaves the
-# fans on its last manual PWM. Mirrors Get-HandStartedDaemon in Install-LinFan.ps1, for the whole folder since all of it
-# goes. Manual mode only: under Inno a refusal could not keep the files, it would only skip the service removal.
+# fans on its last manual PWM. Mirrors Get-HandStartedDaemon in Install-LinFan.ps1 (and FindHandStartedDaemon in
+# linfan.iss), for the whole folder since all of it goes. Manual mode only: under Inno this script runs after the
+# uninstall has begun, so InitializeUninstall in linfan.iss refuses instead, before anything changes.
 if (-not $InstallerManaged) {
     $servicePid = 0
     $serviceInfo = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue

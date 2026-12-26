@@ -124,6 +124,8 @@ public sealed record IpcFanAssignment(
 /// only evidence that makes a silent stop possible; <c>null</c> = none, or a peer that predates it. A value outside
 /// 0..255 reads as none. <paramref name="Revision"/> says how the calibration was measured
 /// (<c>CalibrationService.CurrentRevision</c>); <c>null</c> = a peer that predates it, read as 0 (an old calibration).
+/// <paramref name="OutputMode"/> is how the header drove the fan meanwhile, the name of a <c>LinFan.Core.Models.FanOutputMode</c>
+/// member; <c>null</c> = not known, or a peer that predates it.
 /// </para>
 /// </summary>
 public sealed record IpcFanCalibration(
@@ -133,7 +135,8 @@ public sealed record IpcFanCalibration(
     string? Tachometer = null,
     IReadOnlyList<IpcCalibrationSample>? Samples = null,
     int? StopPwm = null,
-    int? Revision = null);
+    int? Revision = null,
+    string? OutputMode = null);
 
 /// <summary>One calibration sample: at raw PWM <paramref name="Pwm"/> (0..255) the fan turned at <paramref name="Rpm"/>.</summary>
 public sealed record IpcCalibrationSample(int Pwm, int Rpm);

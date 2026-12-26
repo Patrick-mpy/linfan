@@ -227,4 +227,45 @@ public sealed class ManualControlTests
 
         Assert.False(mc.IsActive);
     }
+
+    /// <summary>
+    /// After a reconnect the setting takes the power the daemon holds (the last value may have been lost with the old
+    /// connection) and sends nothing; a value set over the new connection stands.
+    /// </summary>
+    [Fact]
+    public async Task AfterAReconnect_TheSettingTakesTheDaemonsPower_WithoutSending()
+    {
+        var sent = new List<byte>();
+        ManualControl mc = Make(sent, new());
+        mc.SetLivePwm(102); // 40 %
+        mc.IsActive = true;
+        mc.ApplyDaemonOverride(true, connection: 1);
+        mc.Percent = 80;
+        await mc.PumpCompletion;
+        sent.Clear();
+
+        mc.ApplyDaemonOverride(true, connection: 2);
+        Assert.Equal(80, mc.Percent);
+        mc.SetLivePwm(null); // the fail-safe drives the fan: its power is not the manual one
+        mc.ApplyDaemonOverride(true, connection: 2);
+        Assert.Equal(80, mc.Percent);
+        mc.SetLivePwm(102);
+        mc.ApplyDaemonOverride(true, connection: 2);
+        Assert.Equal(40, mc.Percent);
+        Assert.True(mc.IsActive);
+        Assert.Empty(sent);
+
+        mc.Percent = 80;
+        await mc.PumpCompletion;
+        Assert.Equal(new[] { PwmScale.ToPwm(80) }, sent);
+        mc.ApplyDaemonOverride(true, connection: 2);
+        mc.ApplyDaemonOverride(true, connection: 2);
+        Assert.Equal(80, mc.Percent);
+
+        sent.Clear();
+        mc.ApplyDaemonOverride(true, connection: 3);
+        mc.Percent = 80.1; // the same PWM as the one that may be lost: it goes out all the same
+        await mc.PumpCompletion;
+        Assert.Equal(new[] { PwmScale.ToPwm(80) }, sent);
+    }
 }

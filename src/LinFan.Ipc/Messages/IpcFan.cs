@@ -28,7 +28,8 @@ namespace LinFan.Ipc.Messages;
 /// the daemon predates the field.
 /// </para>
 /// <para>
-/// <paramref name="CalibrationMismatch"/> says the fan's speed does not fit its stored calibration: the name of a
+/// <paramref name="CalibrationMismatch"/> says the stored calibration does not fit the fan as it runs now (its speed, its speed sensor or its
+/// output mode): the name of a
 /// <c>LinFan.Core.Services.CalibrationMismatch</c> member, by name for the same reason as <paramref name="ControlState"/>.
 /// A notice only - the daemon drives the fan as before. <c>null</c> when it fits, cannot be judged (yet), or the daemon
 /// predates the field.
@@ -42,8 +43,20 @@ namespace LinFan.Ipc.Messages;
 /// stop itself is the control state <c>Stopped</c>. <c>null</c> = nothing to
 /// report, or a daemon that predates the field.
 /// </para>
+/// <para>
+/// <paramref name="Gone"/> says the fan output went away while the daemon ran (device removed, driver unloaded): a
+/// hardware rescan reported it lost and it has not come back since. It stays listed with whatever its reads give (no
+/// speed, PWM 0, mode unknown), and its writes fail. <c>true</c> = gone; <c>false</c> = not reported gone (also from a
+/// backend that never reports a lost output, as on Windows and macOS); <c>null</c> = a daemon that predates the field.
+/// </para>
+/// <para>
+/// <paramref name="OutputMode"/> is how the header drives the fan right now: the name of a
+/// <c>LinFan.Core.Models.FanOutputMode</c> member (by voltage or by PWM). Only Linux reads it, where the driver tells.
+/// <c>null</c> = not known, or a daemon that predates the field.
+/// </para>
 /// </summary>
 public sealed record IpcFan(
     string Id, string Name, double? Rpm, int Pwm, string Mode, bool CanControl, bool ManualOverride = false,
     string? ControlState = null, string? ControlCurveId = null, string? ReadOnlyReason = null, string? Tachometer = null,
-    string? CalibrationMismatch = null, string? PairedTachometer = null, string? SilentStop = null);
+    string? CalibrationMismatch = null, string? PairedTachometer = null, string? SilentStop = null, bool? Gone = null,
+    string? OutputMode = null);

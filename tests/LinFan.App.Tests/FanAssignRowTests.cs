@@ -232,7 +232,7 @@ public sealed class FanAssignRowTests
             selected: null, availableCurves: new ObservableCollection<CurveEditRow>());
 
         Assert.True(row.IsCalibrated);
-        Assert.Contains("50 %", row.CalibrationBadgeHint); // 128/255 ≈ 50 %
+        Assert.Contains("50\u00a0%", row.CalibrationBadgeHint); // 128/255 ≈ 50 %
         Assert.Contains("Kalibriert", row.CalibrationBadgeHint);
     }
 
@@ -257,7 +257,7 @@ public sealed class FanAssignRowTests
             Running: false, Done: true, StartPwm: 51, FailReason: null));
 
         Assert.True(row.IsCalibrated);
-        Assert.Contains("20 %", row.CalibrationBadgeHint); // 51/255 ≈ 20 %
+        Assert.Contains("20\u00a0%", row.CalibrationBadgeHint); // 51/255 ≈ 20 %
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public sealed class FanAssignRowTests
             Running: false, Done: true, StartPwm: 96, FailReason: null));
 
         Assert.False(row.IsCalibrating);
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
     }
 
     [Fact]
@@ -396,7 +396,7 @@ public sealed class FanAssignRowTests
 
         row.ApplyCalibration(DoneStatus());
         Assert.False(row.IsCalibrating);
-        Assert.Contains("38 %", row.CalibrationProgress); // sofort sichtbar (gehalten)
+        Assert.Contains("38\u00a0%", row.CalibrationProgress); // sofort sichtbar (gehalten)
 
         await WaitUntil(() => row.CalibrationProgress == "");
         Assert.Equal("", row.CalibrationProgress); // nach Ablauf der Haltedauer geleert
@@ -421,13 +421,13 @@ public sealed class FanAssignRowTests
         FanAssignRow row = LatchRow(TimeSpan.FromMilliseconds(150));
 
         row.ApplyCalibration(DoneStatus());
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
 
         // Zwischendurch Snapshots ohne Kalibrierung für diesen Lüfter - die finale Meldung bleibt.
         row.ApplyCalibration(null);
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
         row.ApplyCalibration(Running("other/pwm2"));
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
         Assert.False(row.IsCalibrating);
 
         await WaitUntil(() => row.CalibrationProgress == "");
@@ -440,7 +440,7 @@ public sealed class FanAssignRowTests
         FanAssignRow row = LatchRow(TimeSpan.FromMilliseconds(500));
 
         row.ApplyCalibration(DoneStatus());
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
 
         // Neuer laufender Lauf für DENSELBEN Lüfter bricht das Halten ab → Live-Fortschritt.
         row.ApplyCalibration(Running());
@@ -508,6 +508,16 @@ public sealed class FanAssignRowTests
     }
 
     [Fact]
+    public void ApplyIdentify_Cancelled_SaysItOnce()
+    {
+        FanAssignRow row = IdentifyRow(canControl: true, new List<string>());
+
+        row.ApplyIdentify(new IdentifyStatus("hwmon7/pwm1", Running: false, FailReason: IdentifyFailReason.Canceled));
+
+        Assert.Equal("Abgebrochen", row.IdentifyProgress); // not „Abgebrochen: Abgebrochen"
+    }
+
+    [Fact]
     public void ApplyIdentify_OtherFanOrNull_ClearsInlineState()
     {
         FanAssignRow row = IdentifyRow(canControl: true, new List<string>());
@@ -552,13 +562,13 @@ public sealed class FanAssignRowTests
 
         row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
             Running: false, Done: true, StartPwm: 96, FailReason: null));
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
 
         row.ApplyIdentify(new IdentifyStatus("hwmon7/pwm1", Running: true, FailReason: null));
         Assert.True(row.IsIdentifying);
         Assert.Contains("100 %", row.IdentifyProgress);
         // Das gehaltene Kalibrier-Ergebnis bleibt unangetastet.
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
     }
 
     [Fact]
@@ -827,13 +837,13 @@ public sealed class FanAssignRowTests
 
         row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Done, 0, 0,
             Running: false, Done: true, StartPwm: 96, FailReason: null));
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
 
         row.ApplyTachMapping(new TachMappingStatus("hwmon7/pwm1", TachMappingPhase.Matched, Running: false,
             MatchedTachId: "hwmon7/fan1"));
         Assert.Contains("zugeordnet", row.TachMappingProgress);
         // Das gehaltene Kalibrier-Ergebnis bleibt unangetastet.
-        Assert.Contains("38 %", row.CalibrationProgress);
+        Assert.Contains("38\u00a0%", row.CalibrationProgress);
     }
 
     [Fact]

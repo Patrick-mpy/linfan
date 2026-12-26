@@ -467,6 +467,7 @@ public sealed class IpcLiveMonitor : ILiveMonitor, ICommandSink, IReconnectable,
     private async Task RunAsync(CancellationToken ct)
     {
         bool unreadable = false; // within a series of unreadable snapshots - logged once, reconnects included
+        int connection = 0;
         ConnectionProblem? lastLogged = null; // the live log notes each change of the connection, not each attempt
         try
         {
@@ -477,6 +478,7 @@ public sealed class IpcLiveMonitor : ILiveMonitor, ICommandSink, IReconnectable,
                 try
                 {
                     await client.ConnectAsync(ct);
+                    connection++;
                     // The service's log, for the live view; a service that predates it ignores this.
                     await client.SendCommandAsync(new IpcCommand(IpcCommand.LogStream), ct);
                     lock (_lock)
@@ -502,7 +504,7 @@ public sealed class IpcLiveMonitor : ILiveMonitor, ICommandSink, IReconnectable,
                             firstLog = false;
                         }
                         OnServiceLogSnapshot(client, snapshot);
-                        SetLatest(ConvertOrUnreadable(snapshot, ref unreadable));
+                        SetLatest(ConvertOrUnreadable(snapshot, ref unreadable) with { Connection = connection });
                         // Paused only once the connection streams: its first snapshot carries the whole log, and a pause
                         // wanted before (a start in the tray, a reconnect while hidden) goes out now.
                         if (!streaming)
@@ -682,7 +684,8 @@ public sealed class IpcLiveMonitor : ILiveMonitor, ICommandSink, IReconnectable,
                 x.ManualOverride, ParseName<FanControlState>(x.ControlState), x.ControlCurveId,
                 x.CanControl ? null : ParseName<FanReadOnlyReason>(x.ReadOnlyReason), x.Tachometer,
                 ParseName<CalibrationMismatch>(x.CalibrationMismatch), x.PairedTachometer,
-                ParseName<SilentStopPhase>(x.SilentStop)))
+                ParseName<SilentStopPhase>(x.SilentStop), Gone: x.Gone == true,
+                OutputMode: ParseName<FanOutputMode>(x.OutputMode)))
             .ToList();
         CalibrationStatus? cal = s.Calibration is { } c
             ? new CalibrationStatus(c.FanId, c.Phase, c.CurrentPwm, c.CurrentRpm, c.Running, c.Done, c.StartPwm,
@@ -724,7 +727,25 @@ public sealed class IpcLiveMonitor : ILiveMonitor, ICommandSink, IReconnectable,
                                    Cpu: ToCpu(s.CpuName, s.CpuThrottleTempC),
                                    FailSafeMaxC: s.MaxFailSafeTempC,
                                    SensorDriver: ToSensorDriver(s.SensorDriver),
-                                   CalibrationRevision: s.CalibrationRevision);
+                                   CalibrationRevision: s.CalibrationRevision,
+                                   CurveInputs: ToCurveInputs(s.CurveInputs));
+    }
+
+    /// <summary>
+    /// The curves' inputs by curve id; <c>null</c> stays <c>null</c> (a daemon that does not report them). An entry without
+    /// an id belongs to no curve and is left out, a value that is no temperature reads as unreadable.
+    /// </summary>
+    private static Dictionary<string, CurveInput>? ToCurveInputs(IReadOnlyList<IpcCurveInput>? inputs)
+    {
+        if (inputs is null)
+            return null;
+        var read = new Dictionary<string, CurveInput>(StringComparer.Ordinal);
+        foreach (IpcCurveInput input in inputs.Where(i => !string.IsNullOrEmpty(i?.CurveId)))
+        {
+            read.TryAdd(input.CurveId, new CurveInput(double.IsFinite(input.Input) ? input.Input : double.NaN,
+                input.MissingSources?.OfType<string>().ToList() ?? []));
+        }
+        return read;
     }
 
     /// <summary>

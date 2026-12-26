@@ -142,18 +142,18 @@
                             </ThemeVariantScope>
                         </UniformGrid>
                     </Border>
-                    <!-- A grid, not a horizontal stack: the texts get the tile's width, so a long
-                         hint ends in an ellipsis instead of being cut off. -->
+                    <!-- A grid, not a horizontal stack: the texts get the tile's width and wrap (German in the
+                         assistant's narrow tiles needs it). The row's tiles share the tallest one's height. -->
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SpacingSm}" Margin="4,0,4,2">
-                        <Panel Classes="themeRadio" VerticalAlignment="Center">
+                        <Panel Classes="themeRadio" VerticalAlignment="Top" Margin="0,2,0,0">
                             <Ellipse Classes="ring" />
                             <Ellipse Classes="dot" />
                         </Panel>
                         <StackPanel Grid.Column="1">
                             <TextBlock Text="{Binding Display}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextWrapping="Wrap" />
                             <TextBlock Text="{Binding Hint}" FontSize="11" Foreground="{DynamicResource TextFaint}"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
                 </StackPanel>

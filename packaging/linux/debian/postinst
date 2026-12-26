@@ -11,8 +11,13 @@ case "$1" in
     # Add the installing user (sudo apt install) so the GUI works without sudo. Re-login required
     # for the new group to take effect. If SUDO_USER is unset (unattended install), print the hint.
     if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
-      usermod -aG linfan "$SUDO_USER" 2>/dev/null || true
-      echo "linfan: added '$SUDO_USER' to group 'linfan' - log out/in (or 'newgrp linfan') so the GUI can connect."
+      if ! id -nG "$SUDO_USER" 2>/dev/null | tr ' ' '\n' | grep -qx linfan; then
+        if usermod -aG linfan "$SUDO_USER" 2>/dev/null; then
+          echo "linfan: added '$SUDO_USER' to group 'linfan' - log out/in (or 'newgrp linfan') so the GUI can connect."
+        else
+          echo "linfan: could not add '$SUDO_USER' to group 'linfan':  sudo usermod -aG linfan $SUDO_USER   (then re-login)."
+        fi
+      fi
     else
       echo "linfan: add your GUI user to the group:  sudo usermod -aG linfan <user>   (then re-login)."
     fi

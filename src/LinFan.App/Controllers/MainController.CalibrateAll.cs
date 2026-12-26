@@ -19,4 +19,13 @@ public partial class MainController
             : [];
         Editor.RequestCalibrate(ids);
     }
+
+    /// <summary>
+    /// The calibration toast. Hidden on Settings › Fans while a run started from its bulk bar goes or reports, for a fan
+    /// of that run: the run's banner shows the same progress and result, and the toast would cover the bulk bar that
+    /// stays at the top while the list scrolls. Anywhere else the toast stays, so the progress is never out of sight.
+    /// </summary>
+    public bool ShowsCalibrationToast =>
+        Calibration is { } status
+        && !(IsSettingsOpen && Settings.SelectedSection == SettingsSection.Fans && Editor.ReportsCalibrationOf(status.FanId));
 }

@@ -63,6 +63,17 @@ public sealed class LoopRowTests
     }
 
     [Fact]
+    public void Summary_CountsOnlyTheSourcesThatGiveAValue()
+    {
+        CurveEditRow curve = Curve(sourceIds: new[] { "t1", "t2", "t3" });
+        curve.Sources[0].SetLive(45);
+        curve.Sources[1].SetLive(double.NaN);
+        curve.Sources[2].SetLive(50);
+
+        Assert.Equal("3 Sensoren, 1 ohne Messwert · Maximum", Row(curve).Summary);
+    }
+
+    [Fact]
     public void Refresh_EvaluatesTheCurveAtTheLiveInput()
     {
         CurveEditRow curve = Curve(sourceIds: "t1");

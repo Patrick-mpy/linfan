@@ -25,7 +25,7 @@ namespace LinFan.EndToEnd.Tests;
 /// </summary>
 internal sealed class GuiOverDaemon : IAsyncDisposable
 {
-    private static readonly TimeSpan DefaultTick = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan DefaultTick = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
     private readonly DirectoryInfo _dir;
@@ -81,10 +81,10 @@ internal sealed class GuiOverDaemon : IAsyncDisposable
 
     /// <summary>
     /// Starts the daemon on <paramref name="hardware"/> with <paramref name="config"/> saved, then the GUI.
-    /// <paramref name="tick"/> is the daemon's tick (50 ms by default). The GUI's connection reads its snapshots on the
-    /// UI thread, as in the app, and the daemon drops a connection that leaves 4 of them unread: a test whose window
-    /// builds heavy parts while it waits (the first layout of a settings section) takes a slower tick, so that a UI pause
-    /// does not cost it the connection - and with it a command sent meanwhile.
+    /// <paramref name="tick"/> is the daemon's tick (250 ms by default). The GUI's connection reads its snapshots on the
+    /// UI thread, as in the app, and the daemon drops a connection that leaves 4 of them unread. With a faster tick the
+    /// first layout of the window can already take longer than that - it costs the connection, and with it a command sent
+    /// meanwhile.
     /// <paramref name="calibrationDelay"/> replaces the calibration's waits (settle times of seconds) - e.g. one that only
     /// ends when cancelled, to hold a calibration running for as long as a test needs.
     /// </summary>

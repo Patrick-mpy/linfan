@@ -156,6 +156,77 @@ public partial class ControlLoopServiceTests
         service.Dispose();
     }
 
+    /// <summary>
+    /// A watched pump that stalls during its calibration and keeps standing while the calibration holds it at full speed
+    /// (ARCHITECTURE §7.4): the pump monitor trips the standstill fail-safe during the hold, which cancels the calibration
+    /// and discards the measurement. From the stall on the pump only ever gets full speed - from the hold, the restore
+    /// and the fail-safe - and the fail-safe is logged once, on entry, however many ticks it holds. Once it turns again it
+    /// stays latched at full speed.
+    /// </summary>
+    [Fact]
+    public async Task APumpThatStallsDuringItsCalibration_AndKeepsStanding_IsHeldAtFullSpeed_AndTheCalibrationDiscarded()
+    {
+        FakeHardware hw = PumpRig();
+        PumpGuardFanController guard = PumpGuardFanController.Wrap(hw);
+        var store = new FakeConfigStore { Stored = PumpConfig() };
+        var ipc = new FakeIpcServer();
+        var stream = new LogStreamProvider();
+        using ILoggerFactory factory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Debug).AddProvider(stream));
+        // The pump turns until the ramp writes it below 200, then stands for good - at full speed too. Every wait after
+        // the stall parks until it is cancelled: only the pump monitor's fail-safe can end the calibration's hold.
+        bool stalled = false;
+        Func<TimeSpan, CancellationToken, Task> delay = (_, ct) =>
+        {
+            if (stalled)
+                return Task.Delay(Timeout.Infinite, ct);
+            if (hw.Pwm.GetValueOrDefault("p") < 200)
+            {
+                hw.Values["tp"] = 0;
+                stalled = true;
+            }
+            return Task.CompletedTask;
+        };
+        using var cts = new CancellationTokenSource();
+        var service = new ControlLoopService(hw, guard, store, ipc, factory.CreateLogger<ControlLoopService>(), FastTick,
+            calibrationFactory: (s, f) => new CalibrationService(s, f, delay), dryRunOverride: false, pumpGuard: guard,
+            loopTime: new SteppingClock(TimeSpan.FromSeconds(1)), logStream: stream);
+        await StartAndWaitReadyAsync(service, ipc, cts.Token);
+        int FailSafeLines() => stream.Records().Count(r => r.Message.StartsWith("FAIL-SAFE (", StringComparison.Ordinal));
+        await WaitUntilAsync(() => ControlOf(ipc, "p") == nameof(FanControlState.Curve));
+
+        ipc.Emit(new IpcCommand(IpcCommand.StartCalibration, Target: "p"));
+
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.FailSafe == nameof(FailSafeState.PumpStopped));
+        // Ended, by the fail-safe's cancel - not by its status: the held fail-safe cancels again every tick, and a cancel
+        // with no run clears a finished status, mostly before a snapshot carries it.
+        await WaitUntilAsync(() => ipc.Broadcasts.Any(b => b.Calibration is { Running: true })
+            && LastSnapshot(ipc) is { Calibration: null or { Running: false } });
+        int ticks = ipc.Broadcasts.Count;
+        await WaitUntilAsync(() => ipc.Broadcasts.Count >= ticks + 5); // the pump still stands
+        Assert.Equal(nameof(FailSafeState.PumpStopped), LastSnapshot(ipc)?.FailSafe);
+        Assert.Equal((byte)255, hw.Pwm["p"]);
+        Assert.Equal((byte)255, hw.Pwm["f"]);
+        Assert.Equal(1, FailSafeLines());
+
+        hw.Values["tp"] = 2500;
+        await WaitUntilAsync(() => LastSnapshot(ipc)?.LatchedPumps?.Contains("p") == true);
+        Assert.Equal((byte)255, hw.Pwm["p"]);
+        await service.StopAsync(cts.Token);
+        service.Dispose();
+
+        Assert.Equal(1, FailSafeLines());
+        Assert.DoesNotContain(ipc.Broadcasts, b => b.Calibration is { Phase: CalibrationPhase.Done });
+        Assert.DoesNotContain(store.Saves, c => c.Fans.Any(f => f.FanId == "p" && f.Calibration is not null));
+        // The ramp in steps of 32: 255, 223, then 191 stalls it. Before it the loop drove the pump on its curve.
+        List<byte> pump = hw.Writes.Where(w => w.Fan == "p").Select(w => w.Pwm).ToList();
+        int stall = Enumerable.Range(2, Math.Max(0, pump.Count - 2))
+            .FirstOrDefault(i => (pump[i - 2], pump[i - 1], pump[i]) == (255, 223, 191), -1);
+        Assert.True(stall >= 0, $"the ramp never reached the stall: {string.Join(", ", pump)}");
+        Assert.All(pump.Skip(stall + 1), pwm => Assert.Equal((byte)255, pwm));
+        // Never firmware auto for a pump (§7.4), the restore on stop included.
+        Assert.DoesNotContain(hw.ModeWrites, w => w == ("p", FanMode.Auto));
+    }
+
     [Fact]
     public async Task APumpThatStood_GoesBackToItsCurve_WithTheNextConfigChange()
     {

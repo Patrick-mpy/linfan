@@ -200,7 +200,7 @@ public sealed class FanRowTests
 
         Assert.True(row.IsCalibrated);
         Assert.Contains("Kalibriert", row.CalibrationBadgeHint);
-        Assert.Contains("50 %", row.CalibrationBadgeHint);
+        Assert.Contains("50\u00a0%", row.CalibrationBadgeHint);
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public sealed class FanRowTests
         Assert.Equal("Noch nicht kalibriert", row.CalibrationState);
 
         row.SetCalibration(new FanCalibration { StartPwm = 64, MinRpm = 400, MaxRpm = 1800 });
-        Assert.Equal("Kalibriert · Anlauf bei 25 %", row.CalibrationState);
+        Assert.Equal("Kalibriert · Anlauf bei 25\u00a0%", row.CalibrationState);
 
         row.SetCalibration(new FanCalibration { StartPwm = 255, MinRpm = 0, MaxRpm = 0 });
         Assert.Equal("Kalibriert · kein sicherer Anlaufpunkt", row.CalibrationState);
@@ -445,7 +445,7 @@ public sealed class FanRowTests
             LinFan.App.Localization.Localizer.Instance.SetLanguage(LanguageChoice.English);
             row.RefreshTexts();
 
-            Assert.Equal("Calibrated · starts at 25 %", row.CalibrationState);
+            Assert.Equal("Calibrated · starts at 25\u00a0%", row.CalibrationState);
             Assert.NotEqual(germanLocation, row.Location);
             Assert.Contains(nameof(FanRow.CalibrationState), changed);
             Assert.Contains(nameof(FanRow.Location), changed);
@@ -454,5 +454,56 @@ public sealed class FanRowTests
         {
             LinFan.App.Localization.Localizer.Instance.SetLanguage(LanguageChoice.German);
         }
+    }
+
+    /// <summary>
+    /// A value sent on a connection that dropped may never have arrived: over the new one the slider goes to what the daemon
+    /// holds - from the second snapshot on, without sending anything.
+    /// </summary>
+    [Fact]
+    public void AfterAReconnect_TheSliderTakesTheDaemonsManualValue_WithoutSending()
+    {
+        var sent = new List<byte>();
+        var row = new FanRow("f", "Fan") { ManualThrottle = TimeSpan.Zero };
+        row.BindCommands((_, p) => { sent.Add(p); return Task.CompletedTask; }, _ => Task.CompletedTask, null);
+        FanReading held = Reading(manualOverride: true) with { ControlState = FanControlState.Manual, Pwm = 102 }; // 40 %
+        row.Update(held, connection: 1);
+        row.SliderPercent = 80; // lost with the connection
+        sent.Clear();
+
+        row.Update(held, connection: 1);
+        Assert.Equal(80, row.SliderPercent); // same connection: the user's value stands
+        row.Update(held, connection: 2);
+        Assert.Equal(80, row.SliderPercent);
+        row.Update(held, fresh: false, connection: 2); // the same snapshot again proves nothing
+        Assert.Equal(80, row.SliderPercent);
+        row.Update(held, connection: 2);
+        Assert.Equal(40, row.SliderPercent);
+        Assert.True(row.IsManual);
+        Assert.Empty(sent);
+
+        row.SliderPercent = 80; // the same value as before the drop goes out again
+        Assert.Equal(new[] { PwmScale.ToPwm(80) }, sent);
+        row.Update(held, connection: 2);
+        row.Update(held, connection: 2);
+        Assert.Equal(80, row.SliderPercent);
+    }
+
+    [Fact]
+    public void AfterAReconnect_AFailSafesFullSpeed_IsNotTakenForTheManualValue()
+    {
+        FanRow row = MakeRow();
+        FanReading held = Reading(manualOverride: true) with { ControlState = FanControlState.Manual, Pwm = 102 };
+        FanReading failSafe = held with { ControlState = FanControlState.FailSafe, Pwm = 255 };
+        row.Update(held, connection: 1);
+        row.SliderPercent = 80;
+
+        row.Update(failSafe, connection: 2);
+        row.Update(failSafe, connection: 2);
+        row.Update(failSafe, connection: 2);
+        Assert.Equal(80, row.SliderPercent);
+
+        row.Update(held, connection: 2); // over: now it is
+        Assert.Equal(40, row.SliderPercent);
     }
 }

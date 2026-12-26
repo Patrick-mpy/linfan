@@ -75,6 +75,9 @@ public sealed partial class CalibrationSequence : ObservableObject
     /// <summary>Overall progress 0..100: the fans done plus the share of the current one.</summary>
     [ObservableProperty] private double _overallProgress;
 
+    /// <summary>The fans of the running (or last) run, in their order.</summary>
+    public IReadOnlyList<ICalibrationFan> Fans => _fans;
+
     /// <summary>Why a fan of the last run could not be measured (fan id → reason text), for the host's summary.</summary>
     public IReadOnlyDictionary<string, string> FailureReasons => _failures;
 
@@ -140,7 +143,7 @@ public sealed partial class CalibrationSequence : ObservableObject
                 // once. No sensor / not unique / error → skip this fan's calibration, next fan.
                 if (_sendStartTachMapping is not null)
                 {
-                    bool proceed = await CoupleFanAsync(fan, i + 1, total, ct, fanToken);
+                    bool proceed = await CoupleFanAsync(fan, ct, fanToken);
                     if (ct.IsCancellationRequested)
                         break;
                     if (!proceed)
@@ -161,7 +164,7 @@ public sealed partial class CalibrationSequence : ObservableObject
 
                 // Phase 2: calibrate (uses the just-coupled speed sensor - on the daemon side via RpmSource).
                 fan.CalibrationState = OnboardingCalibrationState.Running;
-                Progress = Localizer.Instance.Format("OnboardingCtrl.CalibrationStarting", i + 1, total);
+                Progress = Localizer.Instance.Format("OnboardingCtrl.CalibrationStarting", fan.DisplayName);
 
                 var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _calibrationDoneTcs = done;
@@ -199,7 +202,7 @@ public sealed partial class CalibrationSequence : ObservableObject
                 {
                     // Timeout: the daemon reported neither Done nor an error. Cancel the run and wait for it to unwind,
                     // or the daemon refuses the next start (one device action at a time) and the next fan is skipped.
-                    Progress = Localizer.Instance.Format("OnboardingCtrl.CalibrationTimeout", i + 1, total);
+                    Progress = Localizer.Instance.Format("OnboardingCtrl.CalibrationTimeout", fan.DisplayName);
                     fan.CalibrationState = OnboardingCalibrationState.Failed;
                     _failures[fan.FanId] = Localizer.Instance["FanSections.CalibrateFailTimeout"];
                     AdvanceOverall();
@@ -371,11 +374,11 @@ public sealed partial class CalibrationSequence : ObservableObject
     /// (TCS + 60 s timeout). <c>true</c> when the calibration can follow; <c>false</c> on no sensor / not unique / error /
     /// timeout / dropped - the fan is marked accordingly and its calibration skipped.
     /// </summary>
-    private async Task<bool> CoupleFanAsync(ICalibrationFan fan, int index, int total, CancellationToken ct,
+    private async Task<bool> CoupleFanAsync(ICalibrationFan fan, CancellationToken ct,
                                             CancellationToken fanToken)
     {
         fan.CalibrationState = OnboardingCalibrationState.Coupling;
-        Progress = Localizer.Instance.Format("OnboardingCtrl.CouplingStarting", index, total);
+        Progress = Localizer.Instance.Format("OnboardingCtrl.CouplingStarting", fan.DisplayName);
 
         _tachResult = null;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -406,7 +409,7 @@ public sealed partial class CalibrationSequence : ObservableObject
             if (!signaled)
             {
                 // Timeout: cancel the running coupling so the coordinator is free for the next fan.
-                Progress = Localizer.Instance.Format("OnboardingCtrl.CouplingTimeout", index, total);
+                Progress = Localizer.Instance.Format("OnboardingCtrl.CouplingTimeout", fan.DisplayName);
                 fan.CalibrationState = OnboardingCalibrationState.Failed;
                 AdvanceOverall();
                 await AckTachMapping();

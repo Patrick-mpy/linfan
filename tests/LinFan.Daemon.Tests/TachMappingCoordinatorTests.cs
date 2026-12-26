@@ -335,4 +335,22 @@ public class TachMappingCoordinatorTests
         public DateTimeOffset Now { get; private set; } = DateTimeOffset.UnixEpoch;
         public void Advance(TimeSpan t) => Now += t;
     }
+
+    [Fact]
+    public async Task CanceledAfterItsLastMeasurement_HandsOverNoMatch()
+    {
+        var hw = Rig();
+        using var cts = new CancellationTokenSource();
+        int matches = 0;
+        TachMappingCoordinator? co = null;
+        hw.OnRestore = () => co!.Cancel();
+        co = New(hw, cts.Token, onMatched: (_, _) => matches++);
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.True(hw.RestoreCount >= 1);
+        Assert.Equal(0, matches);
+        Assert.Equal(TachMappingFailReason.Canceled, co.Status?.FailReason);
+    }
 }

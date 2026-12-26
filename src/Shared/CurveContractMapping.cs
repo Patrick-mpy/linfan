@@ -55,12 +55,13 @@ internal static class CurveContractMapping
         cal.StartPwm, cal.MinRpm, cal.MaxRpm, cal.Tachometer,
         // An unsanitized file can carry "samples": null despite the annotation (see ConfigSanitizer).
         (cal.Samples ?? []).Select(s => new IpcCalibrationSample(s.Pwm, s.Rpm)).ToList(),
-        cal.StopPwm, cal.Revision);
+        cal.StopPwm, cal.Revision, cal.OutputMode?.ToString());
 
     /// <summary>
     /// A sample whose PWM is no raw value is dropped rather than clamped: clamped, it would claim a speed at a PWM it was
     /// not measured at. A JSON <c>null</c> in the series is no sample either. A stop PWM outside the raw range is no
-    /// evidence and reads as none - clamped, it would claim a standstill nobody saw.
+    /// evidence and reads as none - clamped, it would claim a standstill nobody saw. An output mode this side does not know
+    /// reads as not known.
     /// </summary>
     public static FanCalibration ToCoreCalibration(IpcFanCalibration cal) => new()
     {
@@ -74,5 +75,7 @@ internal static class CurveContractMapping
             .ToList(),
         StopPwm = cal.StopPwm is >= 0 and <= 255 ? (byte)cal.StopPwm.Value : null,
         Revision = cal.Revision ?? 0,
+        OutputMode = cal.OutputMode is { } mode && Enum.IsDefined(typeof(FanOutputMode), mode)
+            ? Enum.Parse<FanOutputMode>(mode) : null,
     };
 }

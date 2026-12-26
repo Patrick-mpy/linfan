@@ -118,7 +118,7 @@ The daemon's file log is LinFan's own provider on `Microsoft.Extensions.Logging`
 ### Windows - requirements
 
 - Windows 10 or 11, x64.
-- The **PawnIO** driver, version 2.0 or newer ([pawnio.eu](https://pawnio.eu)) - LinFan does not install it yet. Without
+- The **PawnIO** driver, version 2.0 or newer ([pawnio.eu](https://pawnio.eu)) - LinFan's setup does not install it (winget installs it as a dependency). Without
   it only graphics cards and USB fan controllers show up.
 - The service runs as LocalSystem (installed by the setup or `Install-LinFan.ps1`).
 
@@ -154,7 +154,7 @@ still although it should turn, or one that was calibrated with another speed sen
 in the overview and at the fan in the settings. A fan held below its start point on purpose is not judged. The device behind each fan and sensor is remembered too, so a replaced graphics card, drive or Wi-Fi card
 is noticed; a case fan swapped on the same header only shows through the speed check.
 
-**Silent stop** ("Stop at 0 %", per fan or per mounting position under Settings › Fans) lets a calibrated fan stop while
+**Silent stop** ("Stop at 0 %", per fan or per mounting position under Settings › Fans, or for a curve's fans in the curve editor) lets a calibrated fan stop while
 its curve is at 0 %. Which fans qualify, the restart check and the fail-safe are described in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md) §7. Calibrations made by an older version qualify only after calibrating again.
 
@@ -165,7 +165,7 @@ on the overview. This protection has been tested with a case fan standing in for
 the board's firmware does with the header once the LinFan service no longer runs is up to the board - as a backup,
 set the pump header to full speed (or a fixed duty) in the BIOS.
 
-![Fan settings: fans in one section per mounting position, each with a "stop at 0 %" option, each row with live speed, a switch to leave the fan to LinFan or the hardware, hardware path, an identify button and a position menu; the CPU fan's advanced part is open in two blocks - the power range as one slider with two handles, the calibrated start point marked on it, min/max steppers with their raw PWM and a stop-at-0 % switch; a "control manually" switch, and the current power and live speed beside the slider; and calibration & tach with the coupled speed sensor and the start point, each with a status mark, and the recalibrate and couple buttons](images/settings.jpg)
+![Fan settings: fans in one section per mounting position, each with a "stop at 0 %" option, each row with live speed, a switch to leave the fan to LinFan or the hardware, hardware path, an identify button and a position menu; the CPU fan's advanced part is open in two blocks - the power range as one slider with two handles, the calibrated start point marked on it, min/max steppers with their raw PWM and a stop-at-0 % switch; a "control manually" switch, and the current power and live speed beside the slider; calibration & tach with the coupled speed sensor and the start point, each with a status mark, and the recalibrate and couple buttons; and a choice of whether a fan or a water pump is connected](images/settings.jpg)
 
 > During calibration keep the **safety limit** active (on over-temperature immediately fall back to
 > 100 % or hardware auto mode). Fail-safe details: [docs/ARCHITECTURE.md](ARCHITECTURE.md) §7.

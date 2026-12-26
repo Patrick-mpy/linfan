@@ -1,0 +1,43 @@
+# Maintainer: LinFan <https://github.com/Patrick-mpy/linfan/issues>
+#
+# Generated from packaging/aur/PKGBUILD in https://github.com/Patrick-mpy/linfan - edit it there; the next release
+# overwrites this copy (the pipeline fills in version and checksum, see packaging/aur/render-pkgbuild.sh).
+
+pkgname=linfan-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Fan control with temperature curves, automatic calibration and a fail-safe daemon (self-contained build)'
+arch=('x86_64')
+url='https://github.com/Patrick-mpy/linfan'
+license=('GPL-3.0-or-later')
+# The build is self-contained (.NET runtime included). The daemon needs only glibc and libstdc++; the GUI (Avalonia)
+# also loads ICU, fontconfig and the X11 client libraries at run time.
+depends=('gcc-libs' 'glibc' 'icu' 'fontconfig' 'libx11' 'libice' 'libsm')
+optdepends=('polkit: load a missing sensor driver from the setup assistant (pkexec)')
+provides=('linfan')
+conflicts=('linfan')
+# The .NET runtime files must stay as published: stripping them breaks the runtime.
+options=('!strip' '!debug')
+install=linfan.install
+source=("https://github.com/Patrick-mpy/linfan/releases/download/v$pkgver/linfan-$pkgver-linux-x64.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+  cd "linfan-$pkgver-linux-x64"
+
+  # /opt/linfan is fixed: the unit, the launcher and the GUI's sensor-driver command (pkexec) all name it.
+  install -d "$pkgdir/opt/linfan"
+  cp -a bin/. "$pkgdir/opt/linfan/"
+  find "$pkgdir/opt/linfan" -name '*.pdb' -delete
+  chmod -R a+rX "$pkgdir/opt/linfan"
+  install -m755 packaging/linux/linfan-gui "$pkgdir/opt/linfan/linfan-gui"
+  install -d "$pkgdir/usr/bin"
+  ln -s /opt/linfan/linfan-gui "$pkgdir/usr/bin/linfan"
+
+  install -Dm644 packaging/linux/linfan-daemon.service "$pkgdir/usr/lib/systemd/system/linfan-daemon.service"
+  install -Dm644 packaging/linfan.desktop "$pkgdir/usr/share/applications/linfan.desktop"
+  install -Dm644 packaging/linfan.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/linfan.svg"
+
+  # The daemon hands its socket to this group; members can use the GUI without sudo.
+  echo 'g linfan - -' | install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/linfan.conf"
+}

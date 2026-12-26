@@ -111,6 +111,22 @@ internal sealed class RunGate
         }
     }
 
+    /// <summary>
+    /// Hands a run's result over unless the run was canceled: <paramref name="publish"/> runs under the lock
+    /// <see cref="Cancel"/> takes, so once a cancel returned, no result of that run follows. <c>false</c>: canceled, nothing
+    /// was published.
+    /// </summary>
+    public bool TryPublish(Action publish)
+    {
+        lock (_gate)
+        {
+            if (_cts is null || _cts.IsCancellationRequested)
+                return false;
+            publish();
+            return true;
+        }
+    }
+
     /// <summary>Bricht ab und wartet auf das Ende (Daemon-Shutdown). Fehler werden geschluckt - der <c>RunAsync</c>-finally des Aufrufers sichert den Hardware-Zustand ab.</summary>
     public async Task StopAsync()
     {

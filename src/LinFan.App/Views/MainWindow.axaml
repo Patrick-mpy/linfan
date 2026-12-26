@@ -310,6 +310,13 @@
         </Style>
 
         <!-- Large live speed beside the power range (fan › Advanced): accent while the fan runs by hand. -->
+        <!-- The bulk bar without a selection: only its hint, no box that reads as a second, empty field (ux-review 0.6.1).
+             The frame keeps its thickness, so the frame adds no height; the bar's content does (KeepBelowInPlace). -->
+        <Style Selector="#FansSection Border.bulkBar.idle">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Padding" Value="0,8,10,8" />
+        </Style>
         <Style Selector="#FansSection TextBlock.liveRpm">
             <Setter Property="FontSize" Value="20" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -551,14 +558,11 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-        <Style Selector="#CurvesPage Border.pointList">
-            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
-            <Setter Property="Padding" Value="12" />
-        </Style>
         <Style Selector="#CurvesPage PathIcon.pointArrow">
             <Setter Property="RenderTransform" Value="rotate(-90deg)" />
+        </Style>
+        <Style Selector="#CurvesPage PathIcon.pointArrow.back">
+            <Setter Property="RenderTransform" Value="rotate(90deg)" />
         </Style>
         <Style Selector="#CurvesPage Border.fanBlock">
             <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
@@ -662,13 +666,20 @@
         <Style Selector="#OverviewScroller TextBlock.tileValue.big">
             <Setter Property="FontSize" Value="22" />
         </Style>
+        <!-- Wraps (German and a narrow window need a second line; a tile is 200 px at the least) and keeps the room for two
+             lines, so a live change between one and two lines moves nothing below. No MaxLines: Avalonia drops the words past
+             it without an ellipsis when the break falls between words. -->
         <Style Selector="#OverviewScroller TextBlock.tileSub">
             <Setter Property="FontSize" Value="12" />
+            <Setter Property="LineHeight" Value="16" />
+            <Setter Property="MinHeight" Value="32" />
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="#OverviewScroller TextBlock.tileSub.small">
             <Setter Property="FontSize" Value="11" />
+            <Setter Property="LineHeight" Value="15" />
+            <Setter Property="MinHeight" Value="30" />
             <Setter Property="Foreground" Value="{DynamicResource TextFaint}" />
         </Style>
         <Style Selector="#OverviewScroller Ellipse.statusDot">
@@ -887,7 +898,8 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <!-- A state such as "Full speed (after standstill)" takes the lines it needs in the narrow column. -->
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="#OverviewScroller TextBlock.controlText.muted">
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
@@ -1533,8 +1545,9 @@
                                                 <StackPanel ctrl:FlexRow.Basis="170" ctrl:FlexRow.Grow="1" Spacing="2" VerticalAlignment="Center">
                                                     <Button Classes="link" Command="{Binding EditCommand}" Content="{Binding Name}"
                                                             ToolTip.Tip="{l:Tr Overview.LoopEditTooltip}" />
+                                                    <!-- Wraps: "3 sensors, 1 without reading · Maximum" must be read whole. -->
                                                     <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource TextFaint}"
-                                                               TextTrimming="CharacterEllipsis" />
+                                                               TextWrapping="Wrap" />
                                                 </StackPanel>
                                                 <!-- Input -->
                                                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingMd}" VerticalAlignment="Center"
@@ -1623,8 +1636,8 @@
                                                     AutomationProperties.Name="{Binding Name}">
                                                 <StackPanel Spacing="{StaticResource SpacingXs}">
                                                     <Grid ColumnDefinitions="*,Auto">
-                                                        <TextBlock Classes="tileCaption" Text="{Binding Name}" />
-                                                        <PathIcon Grid.Column="1" Classes="tileChevron" Classes.open="{Binding IsOpen}"
+                                                        <TextBlock Classes="tileCaption" Text="{Binding Name}" TextWrapping="Wrap" />
+                                                        <PathIcon Grid.Column="1" Classes="tileChevron" VerticalAlignment="Top" Classes.open="{Binding IsOpen}"
                                                                   Data="{StaticResource IconChevronDown}" />
                                                     </Grid>
                                                     <StackPanel Orientation="Horizontal" Spacing="5">
@@ -1743,7 +1756,7 @@
                                                                               ToolTip.Tip="{l:Tr MainWindow.CalibrationRunning}" />
                                                                 </Grid>
                                                                 <TextBlock Text="{Binding Location}" FontSize="11" Foreground="{DynamicResource TextFaint}"
-                                                                           TextTrimming="CharacterEllipsis" />
+                                                                           TextWrapping="Wrap" />
                                                             </StackPanel>
                                                             <Grid Grid.Column="1" ColumnDefinitions="*,40" VerticalAlignment="Center">
                                                                 <ProgressBar Classes="meter" Classes.manual="{Binding IsManual}"
@@ -2037,7 +2050,7 @@
                                                                       OnContent="{l:Tr MainWindow.CurveOn}" OffContent="{l:Tr MainWindow.CurveOff}"
                                                                       IsChecked="{Binding $parent[Window].((c:MainController)DataContext).Editor.SelectedCurveEnabled, Mode=TwoWay}"
                                                                       IsEnabled="{Binding $parent[Window].((c:MainController)DataContext).Editor.IsConnected}"
-                                                                      ToolTip.Tip="{l:Tr MainWindow.CurveToggleTooltip}" ToolTip.ShowOnDisabled="True" />
+                                                                      ToolTip.Tip="{Binding ToggleTooltip}" ToolTip.ShowOnDisabled="True" />
                                                     </StackPanel>
                                                 </Grid>
 
@@ -2051,14 +2064,14 @@
                                                              FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                                                 </Grid>
 
-                                                <!-- The title keeps its width; the gesture hint gives way (trimmed) in a narrow window. -->
-                                                <Grid ColumnDefinitions="Auto,*" Margin="0,4,0,0">
-                                                    <TextBlock Grid.Column="0" Text="{l:Tr MainWindow.CurveEditorHint}" Foreground="{DynamicResource TextMuted}"
-                                                               VerticalAlignment="Bottom" />
-                                                    <TextBlock Grid.Column="1" Text="{l:Tr MainWindow.CurveChartGestures}" Foreground="{DynamicResource TextFaint}"
-                                                               FontSize="11" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="12,0,0,0"
-                                                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{l:Tr MainWindow.CurveChartGestures}" />
-                                                </Grid>
+                                                <!-- The hint wraps below the title in a narrow window: double-clicking is the only way to add with the mouse. -->
+                                                <WrapPanel ItemSpacing="12" LineSpacing="2" Margin="0,4,0,0">
+                                                    <TextBlock Text="{l:Tr MainWindow.CurveEditorHint}" Foreground="{DynamicResource TextMuted}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Name="CurveGestures" Text="{l:Tr MainWindow.CurveChartGestures}" Foreground="{DynamicResource TextFaint}"
+                                                               FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                                               ToolTip.Tip="{l:Tr MainWindow.CurveChartGesturesTooltip}" />
+                                                </WrapPanel>
                                                 <!-- Grey bands: the narrowest Min/Max of the controllable fans following the curve.
                                                      Orange band: the hysteresis around the live value. The point rules (at least one,
                                                      at most 128, no duplicate temperature) are the commands' CanExecute. -->
@@ -2071,10 +2084,52 @@
                                                                      LowerLimit="{Binding LowerLimit}" LowerLimitLabel="{Binding LowerLimitLabel}"
                                                                      UpperLimit="{Binding UpperLimit}" UpperLimitLabel="{Binding UpperLimitLabel}"
                                                                      Hysteresis="{Binding Hysteresis}" HysteresisLabel="{Binding HysteresisLabel}"
+                                                                     SelectedPoint="{Binding SelectedPoint}"
                                                                      AddPointCommand="{Binding AddPointAtCommand}"
-                                                                     Height="240" />
+                                                                     Height="240">
+                                                        <ctrl:CurveChart.KeyBindings>
+                                                            <KeyBinding Gesture="Insert" Command="{Binding AddPointCommand}" />
+                                                        </ctrl:CurveChart.KeyBindings>
+                                                    </ctrl:CurveChart>
                                                 </Border>
-                                                <StackPanel Spacing="{StaticResource SpacingXxs}" Margin="0,-6,0,0">
+                                                <!-- The point marked in the chart. Always there, so selecting one moves nothing. -->
+                                                <WrapPanel Name="PointBar" ItemSpacing="12" LineSpacing="8" IsEnabled="{Binding HasSelectedPoint}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXxs}">
+                                                        <Button Name="PreviousPoint" Classes="iconBtn" Command="{Binding SelectPreviousPointCommand}" Click="OnPointBarClick"
+                                                                AutomationProperties.Name="{l:Tr MainWindow.PreviousPoint}"
+                                                                ToolTip.Tip="{l:Tr MainWindow.PreviousPoint}">
+                                                            <PathIcon Classes="pointArrow back" Data="{StaticResource IconChevronDown}" Width="14" Height="14" />
+                                                        </Button>
+                                                        <TextBlock Name="PointLabel" Text="{Binding SelectedPointLabel}" MinWidth="104" TextAlignment="Center"
+                                                                   Foreground="{DynamicResource TextHeading}" VerticalAlignment="Center" />
+                                                        <Button Name="NextPoint" Classes="iconBtn" Command="{Binding SelectNextPointCommand}" Click="OnPointBarClick"
+                                                                AutomationProperties.Name="{l:Tr MainWindow.NextPoint}"
+                                                                ToolTip.Tip="{l:Tr MainWindow.NextPoint}">
+                                                            <PathIcon Classes="pointArrow" Data="{StaticResource IconChevronDown}" Width="14" Height="14" />
+                                                        </Button>
+                                                    </StackPanel>
+                                                    <!-- The temperature stays between the neighbouring points, like dragging. Wrapped as one: the two values belong together. -->
+                                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                                        <ctrl:Stepper Name="PointTemperature" Theme="{StaticResource Stepper}" Value="{Binding SelectedTemperature}"
+                                                                       Minimum="{Binding SelectedTemperatureMin}" Maximum="{Binding SelectedTemperatureMax}" Increment="1" InnerRightContent="°C" Width="120"
+                                                                       AutomationProperties.Name="{Binding SelectedTemperatureName}"
+                                                                       ToolTip.Tip="{l:Tr MainWindow.PointTempTooltip}" />
+                                                        <ctrl:Stepper Name="PointPercent" Theme="{StaticResource Stepper}" Value="{Binding SelectedPercent}"
+                                                                       Minimum="0" Maximum="100" Increment="1" InnerRightContent="%" Width="120"
+                                                                       AutomationProperties.Name="{Binding SelectedPercentName}"
+                                                                       ToolTip.Tip="{l:Tr MainWindow.PointPercentTooltip}" />
+                                                        <!-- Off at the last point: a curve keeps at least one. -->
+                                                        <Button Name="RemovePoint" Classes="iconBtn" Command="{Binding SelectedPoint.RemoveCommand}" Click="OnPointBarClick"
+                                                                AutomationProperties.Name="{l:Tr MainWindow.RemovePointTooltip}"
+                                                                ToolTip.Tip="{Binding RemovePointTooltip}" ToolTip.ShowOnDisabled="True">
+                                                            <PathIcon Data="{StaticResource IconDelete}" Width="15" Height="15" />
+                                                        </Button>
+                                                    </StackPanel>
+                                                </WrapPanel>
+                                                <TextBlock IsVisible="{Binding HasDecreasingPercent}" Foreground="{DynamicResource WarningText}"
+                                                           FontSize="11" TextWrapping="Wrap"
+                                                           Text="{l:Tr MainWindow.DecreasingPercentWarning}" />
+                                                <StackPanel Spacing="{StaticResource SpacingXxs}">
                                                     <TextBlock IsVisible="{Binding HasNoSource}" Foreground="{DynamicResource TextFaint}"
                                                                FontSize="11" TextWrapping="Wrap"
                                                                Text="{l:Tr MainWindow.NoSourceSensor}" />
@@ -2198,7 +2253,7 @@
                                                                VerticalAlignment="Center" Margin="0,0,12,10"
                                                                ToolTip.Tip="{l:Tr MainWindow.HysteresisTooltip}" />
                                                     <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="Auto,*" Margin="0,0,0,10">
-                                                        <NumericUpDown Grid.Column="0" Theme="{StaticResource Stepper}" Value="{Binding Hysteresis}"
+                                                        <ctrl:Stepper Grid.Column="0" Theme="{StaticResource Stepper}" Value="{Binding Hysteresis}"
                                                                        Minimum="0" Maximum="20" Increment="0.5" InnerRightContent="°C" Width="120"
                                                                        AutomationProperties.Name="{l:Tr MainWindow.Hysteresis}"
                                                                        ToolTip.Tip="{l:Tr MainWindow.HysteresisTooltip}" />
@@ -2211,7 +2266,7 @@
                                                                VerticalAlignment="Center" Margin="0,0,12,0"
                                                                ToolTip.Tip="{l:Tr MainWindow.SmoothingTooltip}" />
                                                     <Grid Grid.Row="4" Grid.Column="1" ColumnDefinitions="Auto,*">
-                                                        <NumericUpDown Grid.Column="0" Theme="{StaticResource Stepper}" Value="{Binding SmoothingSeconds}"
+                                                        <ctrl:Stepper Grid.Column="0" Theme="{StaticResource Stepper}" Value="{Binding SmoothingSeconds}"
                                                                        Minimum="0" Maximum="15" Increment="1" InnerRightContent="s" Width="120"
                                                                        AutomationProperties.Name="{l:Tr MainWindow.Smoothing}"
                                                                        ToolTip.Tip="{l:Tr MainWindow.SmoothingTooltip}" />
@@ -2220,79 +2275,6 @@
                                                                    Margin="12,0,0,0" />
                                                     </Grid>
                                                 </Grid>
-
-                                                <!-- Stützpunkte einklappbar (wie „Erweitert" im Geräte-Tab): der Header zeigt nur die
-                                                     Anzahl, der Graph oben bleibt die primäre Editierfläche. Die ⚠-Warnung steht bewusst
-                                                     außerhalb des Collapse → ein sicherheitsrelevanter Hinweis wird nie versteckt. -->
-                                                <!-- No Spacing on this panel: the gaps below the header live as Margins, so the one in
-                                                     front of the Collapsible expands with it instead of snapping in when it opens. -->
-                                                <StackPanel>
-                                                    <ToggleButton Classes="advHeader" IsChecked="{Binding ShowPoints}" Margin="0,4,0,0"
-                                                                  ToolTip.Tip="{l:Tr MainWindow.PointsToggleTooltip}">
-                                                        <Grid ColumnDefinitions="*,Auto">
-                                                            <TextBlock Grid.Column="0" Text="{Binding PointsLabel}"
-                                                                       Foreground="{DynamicResource TextMuted}" FontSize="12" VerticalAlignment="Center" />
-                                                            <PathIcon Grid.Column="1" Classes="chevron" Data="{StaticResource IconChevronDown}"
-                                                                      Width="11" Height="11" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Center" />
-                                                        </Grid>
-                                                    </ToggleButton>
-                                                    <TextBlock IsVisible="{Binding HasDecreasingPercent}" Foreground="{DynamicResource WarningText}"
-                                                               FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0"
-                                                               Text="{l:Tr MainWindow.DecreasingPercentWarning}" />
-                                                    <ctrl:Collapsible IsOpen="{Binding ShowPoints}">
-                                                    <Border Classes="pointList" Margin="0,14,0,0">
-                                                        <StackPanel Spacing="6">
-                                                            <Grid ColumnDefinitions="28,120,26,120,*" Margin="0,0,0,2">
-                                                                <TextBlock Grid.Column="1" Text="{l:Tr MainWindow.PointTemperature}"
-                                                                           Foreground="{DynamicResource TextFaint}" FontSize="11" Margin="10,0,0,0" />
-                                                                <TextBlock Grid.Column="3" Text="{l:Tr MainWindow.PointPercent}"
-                                                                           Foreground="{DynamicResource TextFaint}" FontSize="11" />
-                                                            </Grid>
-                                                            <ItemsControl ItemsSource="{Binding Points}">
-                                                                <ItemsControl.ItemsPanel>
-                                                                    <ItemsPanelTemplate>
-                                                                        <StackPanel Spacing="6" />
-                                                                    </ItemsPanelTemplate>
-                                                                </ItemsControl.ItemsPanel>
-                                                                <ItemsControl.ItemTemplate>
-                                                                    <DataTemplate x:DataType="c:PointRow">
-                                                                        <Grid ColumnDefinitions="28,120,26,120,*,Auto">
-                                                                            <TextBlock Grid.Column="0" Text="{Binding Number, StringFormat='{}{0}.'}"
-                                                                                       Foreground="{DynamicResource TextFaint}" FontSize="12"
-                                                                                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                                            <NumericUpDown Grid.Column="1" Theme="{StaticResource Stepper}" Value="{Binding Temperature}"
-                                                                                           Minimum="0" Maximum="120" Increment="1" InnerRightContent="°C"
-                                                                                           AutomationProperties.Name="{Binding TemperatureName}"
-                                                                                           ToolTip.Tip="{l:Tr MainWindow.PointTempTooltip}" />
-                                                                            <PathIcon Grid.Column="2" Classes="pointArrow" Data="{StaticResource IconChevronDown}"
-                                                                                      Width="14" Height="14" Foreground="{DynamicResource TextFaint}"
-                                                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                                            <NumericUpDown Grid.Column="3" Theme="{StaticResource Stepper}" Value="{Binding Percent}"
-                                                                                           Minimum="0" Maximum="100" Increment="1" InnerRightContent="%"
-                                                                                           AutomationProperties.Name="{Binding PercentName}"
-                                                                                           ToolTip.Tip="{l:Tr MainWindow.PointPercentTooltip}" />
-                                                                            <!-- Off at the last point: a curve keeps at least one (Delete in the chart
-                                                                                 runs the same command). -->
-                                                                            <Button Grid.Column="5" Classes="iconBtn" Command="{Binding RemoveCommand}"
-                                                                                    AutomationProperties.Name="{Binding RemoveName}"
-                                                                                    ToolTip.Tip="{l:Tr MainWindow.RemovePointTooltip}">
-                                                                                <PathIcon Data="{StaticResource IconDelete}" Width="15" Height="15" />
-                                                                            </Button>
-                                                                        </Grid>
-                                                                    </DataTemplate>
-                                                                </ItemsControl.ItemTemplate>
-                                                            </ItemsControl>
-                                                            <Button Command="{Binding AddPointCommand}" HorizontalAlignment="Left" Padding="8,3" FontSize="12"
-                                                                    Margin="0,4,0,0" ToolTip.Tip="{l:Tr MainWindow.AddPointTooltip}">
-                                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
-                                                                    <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
-                                                                    <TextBlock Text="{l:Tr MainWindow.AddPoint}" />
-                                                                </StackPanel>
-                                                            </Button>
-                                                        </StackPanel>
-                                                    </Border>
-                                                    </ctrl:Collapsible>
-                                                </StackPanel>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ContentControl.ContentTemplate>
@@ -2362,6 +2344,16 @@
                                                                 </DataTemplate>
                                                             </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
+                                                        <!-- The settings' section switch for the ticked fans. Last in the block, and it stays once shown: their
+                                                             ticks must not move anything under the pointer. The line sets it apart: it is no further fan. -->
+                                                        <Border Height="1" Background="{DynamicResource Divider}" Margin="0,4,0,2" IsVisible="{Binding ShowsSilentStop}" />
+                                                        <CheckBox Name="BlockSilentStop" Classes="triState" Padding="8,0,0,0"
+                                                                  IsChecked="{Binding SilentStopAll, Mode=OneWay}" Command="{Binding ToggleSilentStopCommand}"
+                                                                  IsVisible="{Binding ShowsSilentStop}"
+                                                                  ToolTip.Tip="{Binding SilentStopTooltip}" ToolTip.ShowOnDisabled="True"
+                                                                  AutomationProperties.Name="{Binding SilentStopName}">
+                                                            <TextBlock Text="{l:Tr SilentStop.Section}" FontSize="12" Foreground="{DynamicResource TextMuted}" />
+                                                        </CheckBox>
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -2439,7 +2431,7 @@
                                                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
                                                                 <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextPrimary}"
                                                                            FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{l:Tr MainWindow.CurveOffHardwareAuto}" Foreground="{DynamicResource TextFaint}"
+                                                                <TextBlock Text="{Binding OffLabel}" Foreground="{DynamicResource TextFaint}"
                                                                            FontSize="11" VerticalAlignment="Center" IsVisible="{Binding !Enabled}" />
                                                             </StackPanel>
                                                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
@@ -2575,9 +2567,10 @@
                                         <TextBlock Classes="hint" Text="{l:Tr MainWindow.SensorListSubtitle}" />
                                     </StackPanel>
 
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingMd}">
+                                    <!-- A FlexRow like the fans' search: the check moves below rather than squeeze the placeholder. -->
+                                    <ctrl:FlexRow Spacing="{StaticResource SpacingMd}" RowSpacing="{StaticResource SpacingSm}">
                                         <!-- Search: the hits while searching, × and Esc clear it. -->
-                                        <Border Classes="searchBox" Grid.Column="0">
+                                        <Border Classes="searchBox" ctrl:FlexRow.Basis="280" ctrl:FlexRow.Grow="1">
                                             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                                                 <PathIcon Grid.Column="0" Classes="searchIcon" Data="{StaticResource IconSearch}" />
                                                 <TextBox Grid.Column="1" x:Name="SensorSearchBox" Classes="searchField"
@@ -2597,10 +2590,10 @@
                                                 </Button>
                                             </Grid>
                                         </Border>
-                                        <CheckBox Grid.Column="1" IsChecked="{Binding Editor.ShowHiddenSensors}" IsEnabled="{Binding Editor.CanToggleHiddenSensors}"
+                                        <CheckBox IsChecked="{Binding Editor.ShowHiddenSensors}" IsEnabled="{Binding Editor.CanToggleHiddenSensors}"
                                                   Content="{Binding Editor.ShowHiddenSensorsLabel}" VerticalAlignment="Center"
                                                   ToolTip.Tip="{l:Tr MainWindow.ShowHiddenSensorsTooltip}" ToolTip.ShowOnDisabled="True" />
-                                    </Grid>
+                                    </ctrl:FlexRow>
 
                                     <!-- Group actions. Below the search instead of beside it: at the minimum width the row would
                                          squeeze the search field to nothing. -->
@@ -2729,8 +2722,8 @@
                                                                                       IsChecked="{Binding IsSelected}"
                                                                                       AutomationProperties.Name="{Binding SelectName}" />
                                                                             <!-- Placeholder = hardware label: an empty field, like the label itself, is saved as
-                                                                                 no own name, so the label follows the hardware. -->
-                                                                            <TextBox Grid.Row="0" Grid.Column="2" Classes="ghost" Text="{Binding Name}"
+                                                                                 no own name, so the label follows the hardware. Wraps like a fan's name. -->
+                                                                            <TextBox Grid.Row="0" Grid.Column="2" Classes="ghost" Text="{Binding Name}" TextWrapping="Wrap"
                                                                                      PlaceholderText="{Binding NamePlaceholder}" MaxLength="{Binding MaxNameLength}"
                                                                                      FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                                                             <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" Spacing="{StaticResource SpacingXs}"
@@ -2812,9 +2805,11 @@
                                     </StackPanel>
 
                                     <!-- No "show hidden" check here: fans LinFan leaves alone stand in the block "Nicht gesteuert" below. -->
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingMd}">
+                                    <!-- A FlexRow, not a grid: on a narrow window (or in German) the two actions move below the search
+                                         instead of squeezing its placeholder. -->
+                                    <ctrl:FlexRow Spacing="{StaticResource SpacingMd}" RowSpacing="{StaticResource SpacingSm}">
                                         <!-- Search: the hits while searching, × and Esc clear it. -->
-                                        <Border Classes="searchBox" Grid.Column="0">
+                                        <Border Classes="searchBox" ctrl:FlexRow.Basis="280" ctrl:FlexRow.Grow="1">
                                             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                                                 <PathIcon Grid.Column="0" Classes="searchIcon" Data="{StaticResource IconSearch}" />
                                                 <TextBox Grid.Column="1" x:Name="FanSearchBox" Classes="searchField"
@@ -2834,7 +2829,7 @@
                                                 </Button>
                                             </Grid>
                                         </Border>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
                                             <Button Classes="quiet" Name="CalibrateAllButton" VerticalAlignment="Center" Content="{l:Tr FanSections.CalibrateAll}"
                                                     Command="{Binding Editor.CalibrateAllCommand}"
                                                     ToolTip.Tip="{Binding Editor.CalibrateAllTooltip}" ToolTip.ShowOnDisabled="True" />
@@ -2847,12 +2842,26 @@
                                                 </StackPanel>
                                             </Button>
                                         </StackPanel>
-                                    </Grid>
+                                    </ctrl:FlexRow>
 
-                                    <!-- Bulk bar while fans are ticked: set their position, stop or resume controlling them (pumps stay
-                                         controlled), or clear the selection. -->
-                                    <Border Name="FanBulkBar" Classes="bulkBar" IsVisible="{Binding Editor.HasFanSelection}">
-                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingMd}">
+                                    <!-- Bulk bar and the calibration banners it opens, as one block that stays at the top of the
+                                         viewport while fans are ticked or a run goes (StickyTop: a render shift, no layout change) -
+                                         ticking a row further down keeps the actions at hand, and the run's progress stays in view.
+                                         ZIndex and background: drawn over the rows. -->
+                                    <StackPanel Name="FanBulkArea" Spacing="{StaticResource SpacingLg}" ZIndex="1"
+                                                Background="{DynamicResource BgWindow}"
+                                                ctrl:StickyTop.IsEnabled="{Binding Editor.KeepsBulkAreaInView}">
+                                    <!-- Always there: without a selection it says what ticking does; with one, set their position,
+                                         calibrate them, stop or resume controlling them (pumps stay controlled), or clear the
+                                         selection. Its height changes with the tick (and its texts): KeepBelowInPlace scrolls by the
+                                         difference, so the row just ticked stays under the pointer. -->
+                                    <Border Name="FanBulkBar" Classes="bulkBar" Classes.idle="{Binding !Editor.HasFanSelection}"
+                                            ctrl:KeepBelowInPlace.IsEnabled="True">
+                                        <Panel>
+                                        <TextBlock Name="FanBulkHint" Classes="hint" Text="{l:Tr FanSections.BulkHint}"
+                                                   VerticalAlignment="Center" IsVisible="{Binding !Editor.HasFanSelection}" />
+                                        <Grid IsVisible="{Binding Editor.HasFanSelection}"
+                                              ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpacingMd}">
                                             <WrapPanel Grid.Column="0" ItemSpacing="12" LineSpacing="8">
                                                 <TextBlock Text="{Binding Editor.FanSelectionText}" FontWeight="SemiBold"
                                                            VerticalAlignment="Center" />
@@ -2884,6 +2893,7 @@
                                                 <TextBlock Text="{l:Tr MainWindow.ClearSelection}" />
                                             </Button>
                                         </Grid>
+                                        </Panel>
                                     </Border>
 
                                     <!-- Calibrate (all / ticked / the notice's fans): the question first (loud, takes minutes), then progress with a
@@ -2937,6 +2947,7 @@
                                                         Command="{Binding Editor.DismissCalibrationResultCommand}" />
                                             </Grid>
                                         </Border>
+                                    </StackPanel>
                                     </StackPanel>
 
                                     <!-- One section per mounting position in use (coolers, intakes, exhausts, rest; "No position"
@@ -3012,8 +3023,9 @@
                                                                                   IsChecked="{Binding IsSelected}"
                                                                                   AutomationProperties.Name="{Binding SelectName}" />
                                                                         <!-- Placeholder = „Lüfter N", what an empty field is saved as (as in the setup assistant);
-                                                                             the hardware address stands below. -->
-                                                                        <TextBox Grid.Row="0" Grid.Column="2" Classes="ghost" Text="{Binding Name}"
+                                                                             the hardware address stands below. Wraps: beside the chips of a narrow row a long name
+                                                                             would be cut off without an ellipsis (a text box has none). -->
+                                                                        <TextBox Grid.Row="0" Grid.Column="2" Classes="ghost" Text="{Binding Name}" TextWrapping="Wrap"
                                                                                  PlaceholderText="{Binding DefaultName}" MaxLength="{Binding MaxNameLength}"
                                                                                  FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                                                         <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" Spacing="{StaticResource SpacingXs}"
@@ -3178,7 +3190,7 @@
                                                                                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
                                                                                                 <TextBlock Text="{l:Tr MainWindow.Min}" Foreground="{DynamicResource TextMuted}" Width="30"
                                                                                                            VerticalAlignment="Center" ToolTip.Tip="{Binding MinTooltip}" />
-                                                                                                <NumericUpDown Theme="{StaticResource Stepper}" Value="{Binding MinPercent}"
+                                                                                                <ctrl:Stepper Theme="{StaticResource Stepper}" Value="{Binding MinPercent}"
                                                                                                                Minimum="{Binding MinFloorPercent}" Maximum="{Binding MaxPercent}" Increment="1"
                                                                                                                InnerRightContent="%" Width="120"
                                                                                                                AutomationProperties.Name="{l:Tr MainWindow.Min}"
@@ -3188,12 +3200,12 @@
                                                                                             </StackPanel>
                                                                                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
                                                                                                 <TextBlock Text="{l:Tr MainWindow.Max}" Foreground="{DynamicResource TextMuted}" Width="30"
-                                                                                                           VerticalAlignment="Center" ToolTip.Tip="{l:Tr MainWindow.MaxTooltip}" />
-                                                                                                <NumericUpDown Theme="{StaticResource Stepper}" Value="{Binding MaxPercent}"
+                                                                                                           VerticalAlignment="Center" ToolTip.Tip="{Binding MaxTooltip}" />
+                                                                                                <ctrl:Stepper Theme="{StaticResource Stepper}" Value="{Binding MaxPercent}"
                                                                                                                Minimum="{Binding MaxFloorPercent}" Maximum="100" Increment="1"
                                                                                                                InnerRightContent="%" Width="120"
                                                                                                                AutomationProperties.Name="{l:Tr MainWindow.Max}"
-                                                                                                               ToolTip.Tip="{l:Tr MainWindow.MaxTooltip}" />
+                                                                                                               ToolTip.Tip="{Binding MaxTooltip}" />
                                                                                                 <TextBlock Text="{Binding MaxPwmText}" FontSize="11" Foreground="{DynamicResource TextFaint}"
                                                                                                            VerticalAlignment="Center" />
                                                                                             </StackPanel>
@@ -3805,6 +3817,7 @@
 
                                     <!-- Version and updates: selectable for bug reports; the service's line only while it runs another build. -->
                                     <Border Classes="block" Name="ProgramVersion">
+                                      <StackPanel Spacing="{StaticResource SpacingMd}">
                                         <ctrl:FlexRow Spacing="20" RowSpacing="12">
                                             <StackPanel ctrl:FlexRow.Basis="300" ctrl:FlexRow.Grow="1" Spacing="3" VerticalAlignment="Center">
                                                 <!-- Selectable for bug reports; TextBlock.blockTitle does not reach a SelectableTextBlock, hence set here. -->
@@ -3823,7 +3836,11 @@
                                                           ToolTip.Tip="{l:Tr Settings.CheckForUpdatesTooltip}" />
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}" VerticalAlignment="Center">
-                                                <Button Classes="primary" Command="{Binding Update.OpenReleaseCommand}" IsVisible="{Binding Update.NewerKnown}"
+                                                <!-- Install (Windows, setup-installed copy) or the release page - one of the two, same place. -->
+                                                <Button Name="InstallUpdate" Classes="primary" Command="{Binding Update.InstallCommand}"
+                                                        IsVisible="{Binding Update.OffersInstall}"
+                                                        Content="{l:Tr Program.UpdateInstall}" ToolTip.Tip="{Binding Update.InstallTooltip}" />
+                                                <Button Classes="primary" Command="{Binding Update.OpenReleaseCommand}" IsVisible="{Binding Update.OffersDownload}"
                                                         Content="{l:Tr Program.UpdateDownload}" ToolTip.Tip="{l:Tr Program.UpdateDownloadTooltip}" />
                                                 <Button Name="CheckForUpdatesNow" Command="{Binding Update.CheckNowCommand}">
                                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingXs}">
@@ -3833,6 +3850,20 @@
                                                 </Button>
                                             </StackPanel>
                                         </ctrl:FlexRow>
+                                        <!-- Below the row, so the buttons above never move when it appears. Bar and Cancel stay
+                                             as long as the slot does (Cancel only enabled while downloading): clicking Cancel
+                                             must not shrink the slot under the pointer. -->
+                                        <Grid Name="UpdateInstallStatus" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SpacingSm}" RowDefinitions="Auto,Auto"
+                                              IsVisible="{Binding Update.InstallText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                            <PathIcon Data="{StaticResource IconAlertCircle}" Width="14" Height="14" VerticalAlignment="Center"
+                                                      Foreground="{DynamicResource Warning}" IsVisible="{Binding Update.InstallFailed}" />
+                                            <TextBlock Grid.Column="1" Classes="hint" Text="{Binding Update.InstallText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                       AutomationProperties.LiveSetting="Polite" />
+                                            <Button Grid.Column="2" Grid.RowSpan="2" Command="{Binding Update.CancelInstallCommand}"
+                                                    Content="{l:Tr Program.UpdateCancel}" VerticalAlignment="Center" />
+                                            <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0" Minimum="0" Maximum="100" Value="{Binding Update.InstallPercent}" />
+                                        </Grid>
+                                      </StackPanel>
                                     </Border>
                                 </StackPanel>
 
@@ -4154,9 +4185,11 @@
                            AutomationProperties.LiveSetting="Polite" />
             </ctrl:Toast>
 
-            <!-- Calibration progress (live-bound card); X cancels/closes via the existing command. -->
+            <!-- Calibration progress (live-bound card); X cancels (a whole run from Settings › Fans) or closes. Not over
+                 Settings › Fans while a bulk run's banner reports the same fan (MainController.ShowsCalibrationToast). -->
             <ctrl:Toast Icon="{StaticResource IconGauge}" DismissCommand="{Binding CancelCalibrationCommand}"
-                        IsVisible="{Binding Calibration, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+                        DismissTip="{Binding CalibrationToastDismissTip}"
+                        IsVisible="{Binding ShowsCalibrationToast}">
                 <ctrl:CalibrationCard Headline="{Binding Calibration.Headline}"
                                       Detail="{Binding Calibration.Detail}"
                                       Progress="{Binding Calibration.Progress}"
@@ -4172,8 +4205,19 @@
                         <TextBlock Classes="toastText" Text="{l:Tr MainWindow.UpdateAvailable}" VerticalAlignment="Center" />
                         <TextBlock Classes="toastText" Text="{Binding Update.LatestVersion}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <Button Classes="primary" Content="{l:Tr MainWindow.UpdateOpen}" Command="{Binding Update.OpenReleaseCommand}"
-                            Padding="10,3" FontSize="12" HorizontalAlignment="Left" />
+                    <!-- Install where it is offered, else the release page; Cancel appears to the right, the status below -
+                         the clicked button stays where it is. -->
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpacingSm}">
+                        <Button Classes="primary" Content="{l:Tr Program.UpdateInstall}" Command="{Binding Update.InstallCommand}"
+                                IsVisible="{Binding Update.OffersInstall}" ToolTip.Tip="{Binding Update.InstallTooltip}"
+                                Padding="10,3" FontSize="12" />
+                        <Button Classes="primary" Content="{l:Tr MainWindow.UpdateOpen}" Command="{Binding Update.OpenReleaseCommand}"
+                                IsVisible="{Binding Update.OffersDownload}" Padding="10,3" FontSize="12" />
+                        <Button Content="{l:Tr Program.UpdateCancel}" Command="{Binding Update.CancelInstallCommand}"
+                                IsVisible="{Binding Update.IsDownloading}" Padding="10,3" FontSize="12" />
+                    </StackPanel>
+                    <TextBlock Classes="toastText" Text="{Binding Update.InstallText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               IsVisible="{Binding Update.InstallText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
             </ctrl:Toast>
 

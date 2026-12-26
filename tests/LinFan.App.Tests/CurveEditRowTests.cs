@@ -281,20 +281,6 @@ public sealed class CurveEditRowTests
     }
 
     [Fact]
-    public void Points_AreNumbered_InListOrder()
-    {
-        CurveEditRow row = MakeRow();
-        row.AddPointRow(30, 20);
-        row.AddPointRow(80, 100);
-        row.AddPointRow(50, 40);
-
-        Assert.Equal(new[] { 1, 2, 3 }, row.Points.Select(p => p.Number));
-        row.Points.RemoveAt(0);
-        Assert.Equal(new[] { 1, 2 }, row.Points.Select(p => p.Number));
-        Assert.Equal("Punkt 2 entfernen", row.Points[1].RemoveName);
-    }
-
-    [Fact]
     public void AddPoint_GoesTenDegreesAboveTheHottestPoint()
     {
         CurveEditRow row = MakeRow();
@@ -468,44 +454,107 @@ public sealed class CurveEditRowTests
         Assert.DoesNotContain(row.SensorChecks, c => c.Sensor.Id == "s1");
     }
 
-    // --- Punkte-Collapse: ShowPoints + PointsLabel („X Punkte", eingeklappt) ---------------------
+    // --- The selected point ----------------------------------------------------------------------
 
-    [Fact]
-    public void Points_StartCollapsed() =>
-        Assert.False(MakeRow().ShowPoints);
-
-    [Fact]
-    public void PointsLabel_Singular_AndPlural()
+    private static CurveEditRow ThreePoints()
     {
         CurveEditRow row = MakeRow();
-        Assert.Equal("0 Punkte", row.PointsLabel);
-
-        row.AddPointRow(40, 30);
-        Assert.Equal("1 Punkt", row.PointsLabel);
-
-        row.AddPointRow(60, 60);
-        Assert.Equal("2 Punkte", row.PointsLabel);
+        row.AddPointRow(30, 20);
+        row.AddPointRow(50, 40);
+        row.AddPointRow(80, 100);
+        return row;
     }
 
     [Fact]
-    public void PointsLabel_NotifiesAndUpdates_OnRemove()
+    public void ACurveWithPoints_AlwaysHasASelectedOne()
     {
         CurveEditRow row = MakeRow();
-        row.AddPointRow(40, 30);
-        row.AddPointRow(60, 60);
+        Assert.False(row.HasSelectedPoint);
+        Assert.Equal("Kein Punkt", row.SelectedPointLabel);
+        row.SelectedTemperature = 40; // nothing there to set
+        row.SelectedPercent = 40;
+
+        row = ThreePoints();
+        Assert.Equal("Punkt 1 von 3", row.SelectedPointLabel);
+        row.SelectedPoint = null;
+        row.SelectedPoint = new PointRow(10, 10);
+        Assert.Same(row.Points[0], row.SelectedPoint);
+
+        row.SelectedPoint = row.Points[1];
+        PointRow next = row.Points[2];
+        row.SelectedPoint.RemoveCommand!.Execute(null);
+        Assert.Same(next, row.SelectedPoint);
+        Assert.Equal("Punkt 2 von 2", row.SelectedPointLabel);
+        row.SelectedPoint.RemoveCommand!.Execute(null); // it was the last: the one before
+        Assert.Equal("Punkt 1 von 1", row.SelectedPointLabel);
+
+        row.AddPointAtCommand.Execute(new ChartPoint(60, 50));
+        Assert.Equal(60, row.SelectedTemperature); // a new point is the selected one
+    }
+
+    [Fact]
+    public void PreviousAndNext_WalkThePoints_AndEndAtTheEnds()
+    {
+        CurveEditRow row = ThreePoints();
+        Assert.False(row.SelectPreviousPointCommand.CanExecute(null));
+
+        row.SelectNextPointCommand.Execute(null);
+        row.SelectNextPointCommand.Execute(null);
+        Assert.Equal((80m, 100m), (row.SelectedTemperature, row.SelectedPercent));
+        Assert.False(row.SelectNextPointCommand.CanExecute(null));
+
+        row.SelectPreviousPointCommand.Execute(null);
+        Assert.Equal(50, row.SelectedTemperature);
+    }
+
+    [Theory]
+    [InlineData(1, 90, 79)] // one degree before the next point
+    [InlineData(1, 10, 31)]
+    [InlineData(1, 60, 60)]
+    [InlineData(0, -5, 0)]
+    [InlineData(2, 200, 120)]
+    public void TheSelectedTemperature_StaysBetweenTheNeighbours(int point, int wanted, int expected)
+    {
+        CurveEditRow row = ThreePoints();
+        row.SelectedPointIndex = point;
+        row.SelectedTemperature = wanted;
+        Assert.Equal(expected, row.SelectedTemperature);
+        Assert.Equal(expected, row.Points[point].Temperature);
+    }
+
+    [Fact]
+    public void TheSelectedTemperature_StaysWhereItIs_WithoutRoom()
+    {
+        CurveEditRow row = MakeRow();
+        row.AddPointRow(30, 20);
+        row.AddPointRow(31, 40);
+        row.AddPointRow(32, 60);
+        row.SelectedPointIndex = 1;
+        row.SelectedTemperature = 60;
+        Assert.Equal(31, row.SelectedTemperature);
+    }
+
+    [Fact]
+    public void DraggingTheSelectedPoint_UpdatesTheFields_AndSelectingIsNoEdit()
+    {
+        CurveEditRow row = ThreePoints();
+        int edits = 0;
+        row.ConfigChanged += (_, _) => edits++;
+        row.SelectedPointIndex = 1;
+        Assert.Equal(0, edits);
 
         var notified = new List<string?>();
         row.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
-
-        row.Points.RemoveAt(0);
-
-        Assert.Equal("1 Punkt", row.PointsLabel);
-        Assert.Contains(nameof(CurveEditRow.PointsLabel), notified);
+        row.Points[1].Percent = 45; // as the chart writes it
+        row.Points[1].Temperature = 55;
+        Assert.Contains(nameof(CurveEditRow.SelectedPercent), notified);
+        Assert.Contains(nameof(CurveEditRow.SelectedTemperature), notified);
+        Assert.Equal(2, edits);
     }
 
     /// <summary>Were hardcoded German and showed up that way in the English UI too.</summary>
     [Fact]
-    public void PointsLabel_AndSourceLabel_FollowLanguage()
+    public void PointLabel_AndSourceLabel_FollowLanguage()
     {
         CurveEditRow row = MakeRowWithSensors("s1", "s2");
         row.AddPointRow(40, 30);
@@ -514,11 +563,11 @@ public sealed class CurveEditRowTests
         try
         {
             Localizer.Instance.SetLanguage(LanguageChoice.English);
-            Assert.Equal("2 points", row.PointsLabel);
+            Assert.Equal("Point 1 of 2", row.SelectedPointLabel);
             Assert.EndsWith("2 sensors", row.Label);
 
             Localizer.Instance.SetLanguage(LanguageChoice.German);
-            Assert.Equal("2 Punkte", row.PointsLabel);
+            Assert.Equal("Punkt 1 von 2", row.SelectedPointLabel);
             Assert.EndsWith("2 Sensoren", row.Label);
         }
         finally

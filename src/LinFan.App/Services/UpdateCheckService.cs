@@ -60,11 +60,79 @@ public sealed class UpdateCheckService : IUpdateCheckService
                 ? h.GetString()
                 : null;
             return UpdateCheckResult.Available(
-                new UpdateInfo(latest.ToString(), ReleasePage(html) ?? $"https://github.com/{_slug}/releases/latest"));
+                new UpdateInfo(latest.ToString(), ReleasePage(html) ?? $"https://github.com/{_slug}/releases/latest",
+                    SetupAsset(root, latest)));
         }
         catch
         {
             return UpdateCheckResult.Failed; // Netz-/Parse-/Abbruchfehler
+        }
+    }
+
+    /// <summary>A setup larger than this is no LinFan setup (about 40 MB today) - it would only fill the temp folder.</summary>
+    private const long MaxSetupSize = 512L * 1024 * 1024;
+
+    /// <summary>
+    /// The release's Windows setup, or <c>null</c> when it lists none, or one whose URL, size or digest is unusable - the
+    /// GUI then offers the release page only. Only the exact name the release pipeline gives this version's setup
+    /// (<c>OutputBaseFilename</c> in <c>linfan.iss</c>) counts, so a renamed or extra asset never gets run.
+    /// </summary>
+    private UpdateSetupAsset? SetupAsset(JsonElement release, SemVer version)
+    {
+        if (!release.TryGetProperty("assets", out JsonElement assets) || assets.ValueKind != JsonValueKind.Array)
+            return null;
+        string name = $"LinFan-Setup-{version}-win-x64.exe";
+        // SemVer keeps any prerelease text; a name that is not a plain file name never becomes a path.
+        if (!string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal) || name.Contains('\\'))
+            return null;
+        foreach (JsonElement asset in assets.EnumerateArray())
+        {
+            if (asset.ValueKind != JsonValueKind.Object
+                || !asset.TryGetProperty("name", out JsonElement n) || n.ValueKind != JsonValueKind.String
+                || !string.Equals(n.GetString(), name, StringComparison.Ordinal))
+                continue;
+            if (!asset.TryGetProperty("browser_download_url", out JsonElement u) || u.ValueKind != JsonValueKind.String
+                || ReleaseDownload(u.GetString(), name) is not { } url
+                || !asset.TryGetProperty("size", out JsonElement s) || !s.TryGetInt64(out long size)
+                || size is <= 0 or > MaxSetupSize
+                || !asset.TryGetProperty("digest", out JsonElement d) || d.ValueKind != JsonValueKind.String
+                || Sha256Digest(d.GetString()) is not { } sha256)
+                return null;
+            return new UpdateSetupAsset(name, version.ToString(), url, size, sha256);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// <paramref name="url"/> if it downloads <paramref name="name"/> from a release of this repo on github.com, else
+    /// <c>null</c> - like <see cref="ReleasePage"/>, whoever answers in place of the API cannot point the download
+    /// elsewhere. GitHub redirects it to its asset host; the hash and the signature check what arrives.
+    /// </summary>
+    private Uri? ReleaseDownload(string? url, string name) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
+        && uri.IsDefaultPort
+        && uri.UserInfo.Length == 0
+        && uri.Query.Length == 0
+        && uri.AbsolutePath.StartsWith($"/{_slug}/releases/download/", StringComparison.OrdinalIgnoreCase)
+        && uri.AbsolutePath.EndsWith("/" + name, StringComparison.Ordinal)
+            ? uri
+            : null;
+
+    /// <summary>The 32 bytes of a <c>sha256:&lt;64 hex&gt;</c> digest, else <c>null</c> (missing, another algorithm, malformed).</summary>
+    private static byte[]? Sha256Digest(string? digest)
+    {
+        const string prefix = "sha256:";
+        if (digest is null || !digest.StartsWith(prefix, StringComparison.Ordinal) || digest.Length != prefix.Length + 64)
+            return null;
+        try
+        {
+            return Convert.FromHexString(digest.AsSpan(prefix.Length));
+        }
+        catch (FormatException)
+        {
+            return null;
         }
     }
 

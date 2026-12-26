@@ -49,6 +49,10 @@ namespace LinFan.App.Services;
 /// not connected, another platform, a daemon that predates the report).</param>
 /// <param name="CalibrationRevision">The revision the service stamps new calibrations with; <c>null</c> = a service that
 /// does not report it (not mapped from the IPC snapshot yet).</param>
+/// <param name="Connection">Counts the connections to the service: a command sent on an earlier one may never have arrived,
+/// even if no snapshot ever said "not connected".</param>
+/// <param name="CurveInputs">What the service evaluated each curve at, by curve id. A curve that is not in it was not
+/// evaluated in that tick; <c>null</c> = a service that does not report it.</param>
 public sealed record MonitorSnapshot(
     string Status,
     IReadOnlyList<SensorReading> Sensors,
@@ -78,7 +82,9 @@ public sealed record MonitorSnapshot(
     CpuThermal? Cpu = null,
     double? FailSafeMaxC = null,
     SensorDriverReading? SensorDriver = null,
-    int? CalibrationRevision = null)
+    int? CalibrationRevision = null,
+    int Connection = 0,
+    IReadOnlyDictionary<string, CurveInput>? CurveInputs = null)
 {
     /// <summary>
     /// Why there is no live data, and what consumers read: <see cref="Services.ConnectionProblem.None"/> exactly while

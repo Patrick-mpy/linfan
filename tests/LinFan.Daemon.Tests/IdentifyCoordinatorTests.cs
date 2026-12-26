@@ -346,4 +346,20 @@ public class IdentifyCoordinatorTests
         Assert.Equal(3, resume);            // auch bei Abbruch genau einmal je Lüfter freigegeben
         Assert.True(hw.RestoreCount >= 1);
     }
+
+    [Fact]
+    public async Task CanceledWhileThrottling_ThrottlesNoFurtherFan_AndRestores()
+    {
+        var hw = Rig();
+        using var cts = new CancellationTokenSource();
+        IdentifyCoordinator? co = null;
+        hw.OnSetPwm = () => co!.Cancel();
+        co = New(hw, cts.Token);
+
+        co.Start(new FanId("f1"));
+        await co.StopAsync();
+
+        Assert.Single(hw.Writes);
+        Assert.True(hw.RestoreCount >= 1);
+    }
 }

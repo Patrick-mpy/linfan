@@ -523,6 +523,18 @@
   <data name="Overview.HintCurveUnreadableHandedBack" xml:space="preserve">
     <value>Curve “{0}”: no readable sensor - its fans keep running safely, but not by this curve.</value>
   </data>
+  <data name="Overview.HintCurvePartialOne" xml:space="preserve">
+    <value>Curve “{0}”: sensor “{1}” gives no reading - the curve runs on its other sensors, more cautiously, until it reads again.</value>
+  </data>
+  <data name="Overview.HintCurvePartial" xml:space="preserve">
+    <value>Curve “{0}”: {1} of its {2} sensors give no reading ({3}) - the curve runs on the others, more cautiously, until they read again.</value>
+  </data>
+  <data name="Overview.HintFanGone" xml:space="preserve">
+    <value>“{0}” is not detected right now (unplugged, or its controller is unavailable). Its settings apply again as soon as it is back. Removed for good? Tick it under Settings › Fans and choose “Stop controlling”.</value>
+  </data>
+  <data name="Overview.HintPumpGone" xml:space="preserve">
+    <value>Pump “{0}” is not detected right now - LinFan can neither control nor watch it. Check its cable and whether the water cooling is running. Its settings apply again as soon as it is back.</value>
+  </data>
   <data name="Overview.HintCurveNoFan" xml:space="preserve">
     <value>Curve “{0}” drives no fan.</value>
   </data>
@@ -559,6 +571,9 @@
   <data name="Overview.NoLoops" xml:space="preserve">
     <value>No curve with a sensor and a fan in the running profile.</value>
   </data>
+  <data name="Overview.LoopSourcesPartial" xml:space="preserve">
+    <value>{0} sensors, {1} without reading · {2}</value>
+  </data>
   <data name="Overview.LoopSources" xml:space="preserve">
     <value>{0} sensors · {1}</value>
   </data>
@@ -575,7 +590,7 @@
     <value>off</value>
   </data>
   <data name="Overview.LoopOutputTooltip" xml:space="preserve">
-    <value>Approximate: the background service smooths the input and applies the hysteresis and the fans’ limits.</value>
+    <value>Approximate: the background service applies the hysteresis and the fans’ limits.</value>
   </data>
   <data name="Overview.SensorCountOne" xml:space="preserve">
     <value>1 sensor</value>
@@ -647,7 +662,7 @@
     <value>Not calibrated yet</value>
   </data>
   <data name="Overview.CalibratedStartAt" xml:space="preserve">
-    <value>Calibrated · starts at {0} %</value>
+    <value>Calibrated · starts at {0} %</value>
   </data>
   <data name="Overview.CalibratedNoSafeStart" xml:space="preserve">
     <value>Calibrated · no safe start point</value>
@@ -1259,7 +1274,7 @@
     <value>Curve (temperature → power)</value>
   </data>
   <data name="MainWindow.CurveChartGestures" xml:space="preserve">
-    <value>Drag points · double-click adds · Del removes</value>
+    <value>Double-click adds a point · drag to move · Del removes</value>
   </data>
   <data name="MainWindow.ChartLimitsCaption" xml:space="preserve">
     <value>Grey: power limits of the assigned fans (Settings › Fans › Advanced).</value>
@@ -1295,7 +1310,7 @@
     <value>Hysteresis</value>
   </data>
   <data name="MainWindow.HysteresisTooltip" xml:space="preserve">
-    <value>Dead band in °C: prevents constant readjustment on small temperature fluctuations.</value>
+    <value>Dead band in °C: prevents constant readjustment on small temperature fluctuations. With "Stop at 0 %", a fan stops only once it is cooler by this much than where the curve leaves 0 %.</value>
   </data>
   <data name="MainWindow.HysteresisHint" xml:space="preserve">
     <value>Dead band - prevents constant readjusting on small fluctuations.</value>
@@ -1306,32 +1321,17 @@
   <data name="MainWindow.SmoothingTooltip" xml:space="preserve">
     <value>Averages the temperature over this many seconds before the curve is applied. Absorbs the brief spikes that make fans surge and drop back (typical of AMD CPUs). 0 turns it off. The over-temperature protection is unaffected and keeps reacting immediately.</value>
   </data>
-  <data name="MainWindow.PointsToggleTooltip" xml:space="preserve">
-    <value>Expand/collapse the point list.</value>
-  </data>
   <data name="MainWindow.DecreasingPercentWarning" xml:space="preserve">
     <value>Power drops as temperature rises - the fan then cools less the hotter it gets.</value>
   </data>
-  <data name="MainWindow.PointTemperature" xml:space="preserve">
-    <value>Temperature</value>
-  </data>
-  <data name="MainWindow.PointPercent" xml:space="preserve">
-    <value>Power</value>
-  </data>
   <data name="MainWindow.PointTempTooltip" xml:space="preserve">
-    <value>Temperature of the point (°C).</value>
+    <value>Temperature of this point. It stays between the neighbouring points - to go further, move the neighbour first.</value>
   </data>
   <data name="MainWindow.PointPercentTooltip" xml:space="preserve">
     <value>Fan power at this point (%).</value>
   </data>
   <data name="MainWindow.RemovePointTooltip" xml:space="preserve">
     <value>Remove this point.</value>
-  </data>
-  <data name="MainWindow.AddPointTooltip" xml:space="preserve">
-    <value>Adds a point to the curve.</value>
-  </data>
-  <data name="MainWindow.AddPoint" xml:space="preserve">
-    <value>Add point</value>
   </data>
   <data name="MainWindow.FansOfCurve" xml:space="preserve">
     <value>Fans on this curve</value>
@@ -1537,7 +1537,7 @@
     <value>Loading curves …</value>
   </data>
   <data name="OnboardingCtrl.CouplingStarting" xml:space="preserve">
-    <value>Coupling speed sensor - fan {0} of {1} …</value>
+    <value>Looking for the speed sensor of “{0}” …</value>
   </data>
   <data name="OnboardingCtrl.CouplingNoTacho" xml:space="preserve">
     <value>{0}: no speed signal found - calibration skipped</value>
@@ -1549,7 +1549,7 @@
     <value>{0}: coupling failed - {1}</value>
   </data>
   <data name="OnboardingCtrl.CouplingTimeout" xml:space="preserve">
-    <value>Coupling fan {0} of {1}: timed out</value>
+    <value>“{0}”: no speed sensor found in time - skipped.</value>
   </data>
   <data name="OnboardingFanRow.Coupling" xml:space="preserve">
     <value>coupling sensor</value>
@@ -1597,16 +1597,16 @@
     <value>Error on {0}: {1}</value>
   </data>
   <data name="OnboardingCtrl.CalibrationDone" xml:space="preserve">
-    <value>“{0}” calibrated: starts at {1} %.</value>
+    <value>“{0}” calibrated: starts at {1} %.</value>
   </data>
   <data name="OnboardingCtrl.CalibrationPhase" xml:space="preserve">
     <value>{0}, {1} RPM</value>
   </data>
   <data name="OnboardingCtrl.CalibrationStarting" xml:space="preserve">
-    <value>Fan {0}/{1} - starting …</value>
+    <value>“{0}” - starting …</value>
   </data>
   <data name="OnboardingCtrl.CalibrationTimeout" xml:space="preserve">
-    <value>Fan {0}/{1}: timed out - aborted.</value>
+    <value>“{0}”: timed out - aborted.</value>
   </data>
   <data name="OnboardingCtrl.CalibrationInterrupted" xml:space="preserve">
     <value>Calibration interrupted: {0}</value>
@@ -2028,12 +2028,6 @@
   <data name="CurveChart.NoPoints" xml:space="preserve">
     <value>No points</value>
   </data>
-  <data name="CurveEditRow.PointsOne" xml:space="preserve">
-    <value>1 point</value>
-  </data>
-  <data name="CurveEditRow.PointsMany" xml:space="preserve">
-    <value>{0} points</value>
-  </data>
   <data name="CurveEditRow.SmoothingOff" xml:space="preserve">
     <value>Off - the curve reacts at once. The overheat protection always reacts at once.</value>
   </data>
@@ -2070,15 +2064,6 @@
   <data name="FanCurveCheck.MoveHint" xml:space="preserve">
     <value>In “{0}” - ticking moves it here</value>
   </data>
-  <data name="PointRow.TemperatureName" xml:space="preserve">
-    <value>Temperature of point {0} in °C</value>
-  </data>
-  <data name="PointRow.PercentName" xml:space="preserve">
-    <value>Power of point {0} in %</value>
-  </data>
-  <data name="PointRow.RemoveName" xml:space="preserve">
-    <value>Remove point {0}</value>
-  </data>
   <data name="CurveEditRow.SourceCount" xml:space="preserve">
     <value>{0} sensors</value>
   </data>
@@ -2113,13 +2098,19 @@
     <value>Aborted: {0}</value>
   </data>
   <data name="FanAssignRow.CalibDone" xml:space="preserve">
-    <value>Done. The fan starts at {0} %.</value>
+    <value>Done. The fan starts at {0} %.</value>
   </data>
   <data name="FanAssignRow.CalibDoneNoSafeStart" xml:space="preserve">
     <value>Done. LinFan found no safe start point.</value>
   </data>
+  <data name="FanAssignRow.CalibDonePump" xml:space="preserve">
+    <value>Done. The pump turns from {0} % on.</value>
+  </data>
+  <data name="FanAssignRow.CalibDonePumpIrregular" xml:space="preserve">
+    <value>Done. The pump turns from {0} % on, but its speed rose while the PWM fell - check the sensor and the connection.</value>
+  </data>
   <data name="FanAssignRow.CalibDoneIrregular" xml:space="preserve">
-    <value>Done. The fan starts at {0} %, but its speed fell while the PWM rose - check the sensor and the connection.</value>
+    <value>Done. The fan starts at {0} %, but its speed fell while the PWM rose - check the sensor and the connection.</value>
   </data>
   <data name="FanAssignRow.PowerRangeTitle" xml:space="preserve">
     <value>Power range</value>
@@ -2155,7 +2146,7 @@
     <value>none found</value>
   </data>
   <data name="FanAssignRow.ChipCalibrating" xml:space="preserve">
-    <value>running … {0} %</value>
+    <value>running … {0} %</value>
   </data>
   <data name="FanAssignRow.ChipNotCalibrated" xml:space="preserve">
     <value>not calibrated</value>
@@ -2173,7 +2164,7 @@
     <value>Recalibrate</value>
   </data>
   <data name="FanAssignRow.CancelCalibration" xml:space="preserve">
-    <value>Cancel · {0} %</value>
+    <value>Cancel · {0} %</value>
   </data>
   <data name="FanAssignRow.CancelCalibrationTooltip" xml:space="preserve">
     <value>Cancels the running calibration.</value>
@@ -2248,13 +2239,19 @@
     <value>Calibration aborted: {0}</value>
   </data>
   <data name="CalibrationStatus.Done" xml:space="preserve">
-    <value>Calibration done. The fan starts at {0} %.</value>
+    <value>Calibration done. The fan starts at {0} %.</value>
   </data>
   <data name="CalibrationStatus.DoneNoSafeStart" xml:space="preserve">
     <value>Calibration done. LinFan found no safe start point.</value>
   </data>
+  <data name="CalibrationStatus.DonePump" xml:space="preserve">
+    <value>Calibration done. The pump turns from {0} % on.</value>
+  </data>
+  <data name="CalibrationStatus.DonePumpIrregular" xml:space="preserve">
+    <value>Calibration done. The pump turns from {0} % on, but its speed rose while the PWM fell - check the sensor and the connection.</value>
+  </data>
   <data name="CalibrationStatus.DoneIrregular" xml:space="preserve">
-    <value>Calibration done. The fan starts at {0} %, but its speed fell while the PWM rose - check the sensor and the connection.</value>
+    <value>Calibration done. The fan starts at {0} %, but its speed fell while the PWM rose - check the sensor and the connection.</value>
   </data>
   <data name="CalibrationStatus.Calibrating" xml:space="preserve">
     <value>Calibrating {0}</value>
@@ -2263,7 +2260,7 @@
     <value>Calibrated: no safe start point found</value>
   </data>
   <data name="CalibrationBadge.StartAt" xml:space="preserve">
-    <value>Calibrated: starts at {0} %</value>
+    <value>Calibrated: starts at {0} %</value>
   </data>
   <data name="IpcLiveMonitor.Unreachable" xml:space="preserve">
     <value>Background service unreachable ({0}) - reconnecting …</value>
@@ -2290,7 +2287,7 @@
     <value>Measuring at {0} % power</value>
   </data>
   <data name="Ipc.Fail.Canceled" xml:space="preserve">
-    <value>Aborted</value>
+    <value>Cancelled</value>
   </data>
   <data name="Ipc.Fail.OverTemperature" xml:space="preserve">
     <value>Overtemperature {0:0.0} °C ≥ {1:0.0} °C - fail-safe triggered.</value>
@@ -3128,8 +3125,14 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   <data name="Overview.HintCalibrationOtherSensor" xml:space="preserve">
     <value>{0}: the calibration was measured with another speed sensor than the current one - recalibrating is recommended.</value>
   </data>
+  <data name="Overview.HintCalibrationNowDc" xml:space="preserve">
+    <value>{0} now runs in DC mode, but was calibrated in PWM mode - was the BIOS setting changed? Recalibrating is recommended.</value>
+  </data>
+  <data name="Overview.HintCalibrationNowPwm" xml:space="preserve">
+    <value>{0} now runs in PWM mode, but was calibrated in DC mode - was the BIOS setting changed? Recalibrating is recommended.</value>
+  </data>
   <data name="Overview.HintCalibrationStalls" xml:space="preserve">
-    <value>{0} barely turns at {1} % although its calibration expects it to - recalibrating is recommended.</value>
+    <value>{0} barely turns at {1} % although its calibration expects it to - recalibrating is recommended.</value>
   </data>
   <data name="Overview.HintCalibrationStalledBefore" xml:space="preserve">
     <value>{0} stalled earlier at a setting where its calibration says it should turn - recalibrating is recommended.</value>
@@ -3138,10 +3141,10 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>{0} did not start again after stopping, so LinFan ran it at full speed until it turned. Until you recalibrate it, it won’t stop at 0 % - after a computer restart, LinFan tries again. Check the fan and its cable, then recalibrate.</value>
   </data>
   <data name="Overview.HintCalibrationOutdatedOne" xml:space="preserve">
-    <value>New: fans can stop completely at 0 %. A new calibration checks whether 1 of your fans can. Until then everything runs as before.</value>
+    <value>New: fans can stop completely at 0 %. A new calibration checks whether 1 of your fans can. Until then everything runs as before.</value>
   </data>
   <data name="Overview.HintCalibrationOutdated" xml:space="preserve">
-    <value>New: fans can stop completely at 0 %. A new calibration checks whether {0} of your fans can. Until then everything runs as before.</value>
+    <value>New: fans can stop completely at 0 %. A new calibration checks whether {0} of your fans can. Until then everything runs as before.</value>
   </data>
   <data name="Overview.HintDismissTooltip" xml:space="preserve">
     <value>You can show it again under Settings › Diagnostics.</value>
@@ -3376,6 +3379,12 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   </data>
   <data name="Onboarding.PumpSwitchSaving" xml:space="preserve">
     <value>One moment - LinFan is saving the change.</value>
+  </data>
+  <data name="Onboarding.DoneTileCalibratedPump" xml:space="preserve">
+    <value>Fans and pumps calibrated</value>
+  </data>
+  <data name="Onboarding.DoneTileCalibratedPumps" xml:space="preserve">
+    <value>Pumps calibrated</value>
   </data>
   <data name="Onboarding.DoneTileCalibrated" xml:space="preserve">
     <value>Fans calibrated</value>
@@ -3659,6 +3668,48 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   <data name="Program.UpdateDownloadTooltip" xml:space="preserve">
     <value>Opens the release page on GitHub.</value>
   </data>
+  <data name="Program.UpdateInstall" xml:space="preserve">
+    <value>Install update</value>
+  </data>
+  <data name="Program.UpdateInstallTooltip" xml:space="preserve">
+    <value>Downloads the new version, checks it and installs it. Windows asks for your permission. During the update your computer controls the fans by itself for a moment, then LinFan starts again on its own. Your settings are kept.</value>
+  </data>
+  <data name="Program.UpdateCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Program.UpdateDownloading" xml:space="preserve">
+    <value>Downloading the update … {0} %</value>
+  </data>
+  <data name="Program.UpdateVerifying" xml:space="preserve">
+    <value>Checking the download …</value>
+  </data>
+  <data name="Program.UpdateSetupRunning" xml:space="preserve">
+    <value>Windows will ask whether LinFan's setup may make changes: click “Yes”. LinFan then closes, your computer controls the fans for a moment, and LinFan starts again by itself.</value>
+  </data>
+  <data name="Program.UpdateDownloadFailed" xml:space="preserve">
+    <value>The download did not work. Check the internet connection and try again.</value>
+  </data>
+  <data name="Program.UpdateCorrupt" xml:space="preserve">
+    <value>The download arrived incomplete or damaged, so nothing was installed. Try again.</value>
+  </data>
+  <data name="Program.UpdateUntrusted" xml:space="preserve">
+    <value>LinFan could not confirm that this download really comes from LinFan, so it did not install it. Nothing was changed. Try again later, or look for notes on the download page.</value>
+  </data>
+  <data name="Program.UpdateNotStarted" xml:space="preserve">
+    <value>Windows could not start the update. Try again.</value>
+  </data>
+  <data name="Program.UpdateCancelled" xml:space="preserve">
+    <value>Update cancelled.</value>
+  </data>
+  <data name="Program.UpdateBlockedUnsaved" xml:space="preserve">
+    <value>Apply or discard your changes first: LinFan closes for the update.</value>
+  </data>
+  <data name="Program.UpdateBlockedBusy" xml:space="preserve">
+    <value>Wait until the calibration or test has finished: LinFan closes for the update.</value>
+  </data>
+  <data name="Program.UpdateSetupEnded" xml:space="preserve">
+    <value>The update was not installed: the Windows question was answered with “No”, or the installation stopped early. Try again.</value>
+  </data>
   <data name="Settings.UpdateChecking" xml:space="preserve">
     <value>LinFan is looking for updates on GitHub …</value>
   </data>
@@ -3881,6 +3932,9 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   <data name="Onboarding.RecalibrateFanButton" xml:space="preserve">
     <value>Recalibrate</value>
   </data>
+  <data name="Onboarding.CalibratePumpTooltip" xml:space="preserve">
+    <value>Measures this pump only: from which power it turns reliably. It never stops.</value>
+  </data>
   <data name="Onboarding.CalibrateFanTooltip" xml:space="preserve">
     <value>Measures this fan only: when it starts to turn and how fast it gets at most.</value>
   </data>
@@ -3999,7 +4053,7 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>Stop at 0 %</value>
   </data>
   <data name="SilentStop.Tooltip" xml:space="preserve">
-    <value>When it is cool enough for the curve to ask for 0 %, the fan stops completely - as quiet as it gets. When the curve rises, it starts again with a short push.</value>
+    <value>When it is cool enough for the curve to ask for 0 %, the fan stops completely - as quiet as it gets. So that it does not keep switching on and off, it waits until it is a little cooler still. When the curve rises, it starts again with a short push.</value>
   </data>
   <data name="SilentStop.SwitchName" xml:space="preserve">
     <value>{0}: stop at 0 %</value>
@@ -4077,16 +4131,16 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>Calibrate {0} fans?</value>
   </data>
   <data name="FanSections.CalibrateConfirmTitleOne" xml:space="preserve">
-    <value>Calibrate this fan?</value>
+    <value>Calibrate “{0}”?</value>
   </data>
   <data name="FanSections.CalibrateConfirmText" xml:space="preserve">
-    <value>The fans are tested one after another and briefly spin up and down. This takes a few minutes and is loud. You can cancel at any time; fans already calibrated keep their results.</value>
+    <value>The fans are tested one after another: each briefly stops and then speeds up. This takes a few minutes and is loud. You can cancel at any time; fans already calibrated keep their results.</value>
   </data>
   <data name="FanSections.CalibrateSkippedOne" xml:space="preserve">
-    <value>1 fan without a speed sensor is skipped.</value>
+    <value>“{0}” has no speed sensor and is skipped.</value>
   </data>
   <data name="FanSections.CalibrateSkipped" xml:space="preserve">
-    <value>{0} fans without a speed sensor are skipped.</value>
+    <value>Skipped for lack of a speed sensor: {0}.</value>
   </data>
   <data name="FanSections.CalibrateStart" xml:space="preserve">
     <value>Start calibration</value>
@@ -4107,19 +4161,19 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>Measure the ticked fans one after the other so LinFan knows their speed range.</value>
   </data>
   <data name="FanSections.CalibrateConfirmTextPump" xml:space="preserve">
-    <value>The fans and pumps are tested one after another and briefly spin up and down. This takes a few minutes and is loud. You can cancel at any time; fans and pumps already calibrated keep their results.</value>
+    <value>They are tested one after another: each fan briefly stops and then speeds up; each pump only slows down step by step and never stops. This takes a few minutes and is loud. You can cancel at any time; whatever is already calibrated keeps its result.</value>
   </data>
   <data name="FanSections.CalibrateResult" xml:space="preserve">
     <value>Calibration finished: {0} of {1} fans measured.</value>
   </data>
   <data name="FanSections.CalibrateResultStop" xml:space="preserve">
-    <value>{0} of them can stop at 0 % - switch on “Stop at 0 %” above their section. They only stop where their curve asks for 0 % (e.g. in the “{1}” profile).</value>
+    <value>{0} of them can stop at 0 % - switch on “Stop at 0 %” above their section. They only stop where their curve asks for 0 % (e.g. in the “{1}” profile).</value>
   </data>
   <data name="FanSections.CalibrateResultStopNoProfile" xml:space="preserve">
-    <value>{0} of them can stop at 0 % - switch on “Stop at 0 %” above their section. They only stop where their curve asks for 0 %.</value>
+    <value>{0} of them can stop at 0 % - switch on “Stop at 0 %” above their section. They only stop where their curve asks for 0 %.</value>
   </data>
   <data name="FanSections.CalibrateResultNoStop" xml:space="preserve">
-    <value>None of them stops completely at 0 % - many fans don't. They keep running at their minimum power.</value>
+    <value>None of them stops completely at 0 % - many fans don't. They keep running at their minimum power.</value>
   </data>
   <data name="FanSections.CalibrateResultFailed" xml:space="preserve">
     <value>Could not measure “{0}”: {1}</value>
@@ -4143,10 +4197,10 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
     <value>Calibration cancelled: {0} of {1} fans and pumps measured.</value>
   </data>
   <data name="FanSections.CalibrateResultStopOne" xml:space="preserve">
-    <value>1 of them can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 % (e.g. in the “{0}” profile).</value>
+    <value>1 of them can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 % (e.g. in the “{0}” profile).</value>
   </data>
   <data name="FanSections.CalibrateResultStopOneNoProfile" xml:space="preserve">
-    <value>1 of them can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 %.</value>
+    <value>1 of them can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 %.</value>
   </data>
   <data name="FanSections.CalibrateFailUnknown" xml:space="preserve">
     <value>reason unknown - see the log</value>
@@ -4183,5 +4237,146 @@ In the backup - fans: {0} · profiles: {1} · curves: {2}</value>
   </data>
   <data name="Overview.ControlPumpLatchedTooltip" xml:space="preserve">
     <value>This pump stood still and has run at full speed since. Check its connection - “Acknowledge” on the overview returns it to its curve.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitlePumps" xml:space="preserve">
+    <value>Calibrate {0} pumps?</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextOne" xml:space="preserve">
+    <value>The fan stops briefly and then speeds up. This takes a few minutes and is loud. You can cancel at any time.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextOnePump" xml:space="preserve">
+    <value>The pump starts at full power and then slows down step by step - it never stops. This takes a few minutes. You can cancel at any time.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextPumps" xml:space="preserve">
+    <value>The pumps are tested one after another: each starts at full power and then slows down step by step - none of them stops. This takes a few minutes. You can cancel at any time; pumps already calibrated keep their results.</value>
+  </data>
+  <data name="FanSections.CalibrateNotControlledOne" xml:space="preserve">
+    <value>“{0}” is skipped: LinFan doesn't control it - switch on “Controlled by LinFan” first.</value>
+  </data>
+  <data name="FanSections.CalibrateNotControlled" xml:space="preserve">
+    <value>Skipped because LinFan doesn't control them: {0}.</value>
+  </data>
+  <data name="FanSections.CalibrateResultOne" xml:space="preserve">
+    <value>Calibration finished: “{0}” is measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultOneNone" xml:space="preserve">
+    <value>Calibration finished: “{0}” was not measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStoppedOne" xml:space="preserve">
+    <value>Calibration cancelled: “{0}” was not measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultPumps" xml:space="preserve">
+    <value>Calibration finished: {0} of {1} pumps measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStoppedPumps" xml:space="preserve">
+    <value>Calibration cancelled: {0} of {1} pumps measured.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopSingle" xml:space="preserve">
+    <value>It can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 % (e.g. in the “{0}” profile).</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopSingleNoProfile" xml:space="preserve">
+    <value>It can stop at 0 % - switch on “Stop at 0 %” above its section. It only stops where its curve asks for 0 %.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStopSingle" xml:space="preserve">
+    <value>It does not stop completely at 0 % - many fans don't. It keeps running at its minimum power.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStopSinglePump" xml:space="preserve">
+    <value>The fan does not stop completely at 0 % - many fans don't. It keeps running at its minimum power; a pump never stops anyway.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStopPump" xml:space="preserve">
+    <value>None of the fans stops completely at 0 % - many fans don't. They keep running at their minimum power; a pump never stops anyway.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitleOne" xml:space="preserve">
+    <value>Calibration: “{0}”</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitlePump" xml:space="preserve">
+    <value>Calibration: {0} of {1}</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitlePumps" xml:space="preserve">
+    <value>Calibration: pump {0} of {1}</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitleOne" xml:space="preserve">
+    <value>Calibration done</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitlePump" xml:space="preserve">
+    <value>Calibration done: {0} of {1} fans and pumps</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitlePumps" xml:space="preserve">
+    <value>Calibration done: {0} of {1} pumps</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTextOne" xml:space="preserve">
+    <value>“{0}” is not calibrated. You can calibrate it later under Settings › Fans.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTextPump" xml:space="preserve">
+    <value>{0} of {1} fans and pumps are calibrated. You can calibrate the rest later under Settings › Fans.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTextPumps" xml:space="preserve">
+    <value>{0} of {1} pumps are calibrated. You can calibrate the rest later under Settings › Fans.</value>
+  </data>
+  <data name="CalibrationStatus.Canceled" xml:space="preserve">
+    <value>Calibration cancelled.</value>
+  </data>
+  <data name="MainWindow.MaxPumpTooltip" xml:space="preserve">
+    <value>Upper limit: the pump is never driven above this power.</value>
+  </data>
+  <data name="MainWindow.CalibrateTooltipPump" xml:space="preserve">
+    <value>Finds the lowest power at which the pump turns reliably. It starts at full power and slows down step by step - it never stops.</value>
+  </data>
+  <data name="MainWindow.CoupleSensorTooltipPump" xml:space="preserve">
+    <value>Looks for this pump's speed sensor: LinFan spins it up, throttles the fans and takes the sensor that responds.</value>
+  </data>
+  <data name="MainWindow.CurveOffHardwareAutoPump" xml:space="preserve">
+    <value>off → hardware auto, pumps at full speed</value>
+  </data>
+  <data name="MainWindow.CurveOffFullSpeed" xml:space="preserve">
+    <value>off → full speed</value>
+  </data>
+  <data name="Overview.HintCalibrationSlowerPump" xml:space="preserve">
+    <value>{0} turns much slower than its calibration suggests - was the pump replaced? Recalibrating is recommended.</value>
+  </data>
+  <data name="Overview.HintCalibrationFasterPump" xml:space="preserve">
+    <value>{0} turns much faster than its calibration suggests - was the pump replaced, or has it stopped reacting to its setting (check its plug)? Recalibrating is recommended.</value>
+  </data>
+  <data name="Overview.HintCalibrationStalledBeforePump" xml:space="preserve">
+    <value>{0} stalled earlier at a setting where its calibration says it should turn - recalibrating is recommended.</value>
+  </data>
+  <data name="FanSections.BulkHint" xml:space="preserve">
+    <value>Tick fans to change several at once: position, calibration, control.</value>
+  </data>
+  <data name="FanSections.CalibrateRunTitle" xml:space="preserve">
+    <value>Calibration: “{2}” ({0} of {1})</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationNoneTitle" xml:space="preserve">
+    <value>Calibration gave no result</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationNoneText" xml:space="preserve">
+    <value>Nothing was measured because LinFan no longer controls the fan. You can calibrate it later under Settings › Fans.</value>
+  </data>
+  <data name="SilentStop.BlockTooltip" xml:space="preserve">
+    <value>Lets the ticked fans here stop completely once the curve asks for 0 % and it is a little cooler still. Only fans that can safely start again do so - pumps always keep running. The setting applies in every profile.</value>
+  </data>
+  <data name="CurveEditRow.SelectedPoint" xml:space="preserve">
+    <value>Point {0} of {1}</value>
+  </data>
+  <data name="CurveEditRow.NoPoint" xml:space="preserve">
+    <value>No point</value>
+  </data>
+  <data name="MainWindow.PreviousPoint" xml:space="preserve">
+    <value>Previous point</value>
+  </data>
+  <data name="MainWindow.NextPoint" xml:space="preserve">
+    <value>Next point</value>
+  </data>
+  <data name="MainWindow.CurveChartGesturesTooltip" xml:space="preserve">
+    <value>Drag a point to move it; double-click an empty spot to add one. Keyboard (after clicking the chart): arrow keys move the selected point, Del removes it, Ins adds one at the end of the curve.</value>
+  </data>
+  <data name="CurveEditRow.SelectedTemperatureName" xml:space="preserve">
+    <value>Temperature of point {0} in °C</value>
+  </data>
+  <data name="CurveEditRow.SelectedPercentName" xml:space="preserve">
+    <value>Power of point {0} in %</value>
+  </data>
+  <data name="CurveEditRow.LastPointTooltip" xml:space="preserve">
+    <value>A curve needs at least one point.</value>
   </data>
 </root>

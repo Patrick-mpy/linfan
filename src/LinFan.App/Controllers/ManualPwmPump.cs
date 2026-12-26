@@ -22,6 +22,8 @@ internal sealed class ManualPwmPump
     private bool _sending;
     private bool _active = true; // false → ein laufender Durchlauf sendet nichts Neues mehr (Stop)
     private Task _pumpTask = Task.CompletedTask;
+    private int? _connection;
+    private int? _quietSnapshots; // new snapshots without a send since the connection changed; null = it did not
 
     public ManualPwmPump(string fanId) => _fanId = fanId;
 
@@ -38,6 +40,9 @@ internal sealed class ManualPwmPump
     public void Set(byte pwm)
     {
         _active = true;
+        if (_quietSnapshots is not null)
+            _lastSentPwm = -1; // the connection changed: what was sent may be lost, so the same value goes out as well
+        _quietSnapshots = null;
         _pendingPwm = pwm;
         Start();
     }
@@ -46,8 +51,26 @@ internal sealed class ManualPwmPump
     public void Stop()
     {
         _active = false;
+        _quietSnapshots = null;
         _pendingPwm = -1;
         _lastSentPwm = -1;
+    }
+
+    /// <summary>
+    /// Whether the last value may have been lost with the connection it was sent on, so that the caller has to show the
+    /// daemon's value instead of its own (and then <see cref="Stop"/> the pump). Never answered by sending again: the
+    /// daemon may have ended the manual value on purpose. Called with each new snapshot; true from the second one on
+    /// that came over a new connection with nothing being sent - the first may predate a value still on its way.
+    /// </summary>
+    public bool MayHaveLostValue(int connection)
+    {
+        if (_connection is { } known && known != connection)
+            _quietSnapshots = 0;
+        _connection = connection;
+        if (_quietSnapshots is not { } quiet)
+            return false;
+        _quietSnapshots = _sending ? 0 : quiet + 1;
+        return _quietSnapshots >= 2;
     }
 
     private void Start()

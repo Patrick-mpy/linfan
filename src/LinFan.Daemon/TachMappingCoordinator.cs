@@ -137,6 +137,7 @@ internal sealed class TachMappingCoordinator
                 await _delay(cooldownWait, ct).ConfigureAwait(false);
 
             TachMappingResult result = await DriveAsync(target, fans, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested(); // canceled after its last measurement: the comparison cannot be trusted
 
             // A pump marked or unmarked while it ran: the pump guard floored other writes than the run assumed.
             if (!ThrottledFans.Pumps(_pumps).SetEquals(pumps))
@@ -150,9 +151,14 @@ internal sealed class TachMappingCoordinator
             switch (result.Outcome)
             {
                 case TachMappingOutcome.Matched when result.Tachometer is { } tach:
-                    _status = new IpcTachMapping(target.Value, TachMappingPhase.Matched, Running: false,
-                        MatchedTachId: tach.Value, RiseRpm: result.RiseRpm);
-                    _onMatched(target.Value, tach.Value);
+                    bool published = _run.TryPublish(() =>
+                    {
+                        _status = new IpcTachMapping(target.Value, TachMappingPhase.Matched, Running: false,
+                            MatchedTachId: tach.Value, RiseRpm: result.RiseRpm);
+                        _onMatched(target.Value, tach.Value);
+                    });
+                    if (!published)
+                        throw new OperationCanceledException(ct);
                     _log.LogInformation("Tach coupling: {Fan} → {Tach} (+{Rise} RPM).",
                         target.Value, tach.Value, result.RiseRpm);
                     break;

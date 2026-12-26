@@ -76,9 +76,14 @@ public sealed class LinuxDellSmmGroupTests : IDisposable
     private void Release(string file)
     {
         string path = Path.Combine(_dir, file);
+        string plain = path + ".plain";
+        File.WriteAllText(plain, "128");
         var reader = Task.Run(() =>
         {
             using var fifo = new FileStream(path, FileMode.Open, FileAccess.Read);
+            // Swapped while the FIFO has its reader: the next write could otherwise open it after the reader is gone, and
+            // hang for good.
+            File.Move(plain, path, overwrite: true);
             fifo.CopyTo(Stream.Null);
         });
         if (!reader.Wait(TimeSpan.FromSeconds(10)))
@@ -86,8 +91,6 @@ public sealed class LinuxDellSmmGroupTests : IDisposable
             using (new FileStream(path, FileMode.Open, FileAccess.Write)) { } // frees the reader
             Assert.Fail("nothing was writing to the FIFO");
         }
-        File.Delete(path);
-        File.WriteAllText(path, "128");
     }
 
     /// <summary>
@@ -556,6 +559,61 @@ public sealed class LinuxDellSmmGroupTests : IDisposable
         _backend.SetPwm(Pwm2, 100);
 
         Assert.Equal("255", Read("pwm1"));
+    }
+
+    /// <summary>See LinuxAutoModeTests: a firmware may leave a fan it takes over at a low value standing.</summary>
+    [Fact]
+    public void ADrivenMember_IsHandedBackFromFullSpeed_WithoutWritingItAgain()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        _backend.SetPwm(Pwm1, 0);
+        _backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal(("2", "255"), (Read("pwm1_enable"), Read("pwm1")));
+
+        _backend.SetPwm(Pwm1, 0);
+        _backend.SetPwm(Pwm2, 0);
+        _backend.RestoreDefaults();
+        Assert.Equal(("2", "255", "255"), (Read("pwm1_enable"), Read("pwm1"), Read("pwm2")));
+
+        File.WriteAllText(Path.Combine(_dir, "pwm1"), "90");    // the BIOS's own value: no slow SMM call every tick
+        _backend.RestoreDefaults();
+        Assert.Equal("90", Read("pwm1"));
+    }
+
+    [Fact]
+    public void AGroupHandBackThatFailedAltogether_IsMadeUpFor_FromFullSpeed()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        _backend.SetPwm(Pwm1, 0);
+        Unwritable("pwm1");
+        Unwritable("pwm1_enable");
+        Assert.ThrowsAny<Exception>(() => _backend.SetMode(Pwm1, FanMode.Auto));
+
+        foreach ((string file, string value) in new[] { ("pwm1", "0"), ("pwm1_enable", "1") })
+        {
+            File.Delete(Path.Combine(_dir, file));
+            File.WriteAllText(Path.Combine(_dir, file), value);
+        }
+        _backend.SetMode(Pwm1, FanMode.Auto);
+
+        Assert.Equal(("2", "255"), (Read("pwm1_enable"), Read("pwm1")));
+    }
+
+    [Fact]
+    public void ANewProcess_HandsEveryMemberBackFromFullSpeed()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        _backend.SetPwm(Pwm1, 0);
+        _backend.SetPwm(Pwm2, 0);
+        new LinuxHwmonBackend(_rig.HwmonRoot, _rig.ModuleRoot).RestoreDefaults();
+
+        Assert.Equal(("2", "255", "255"), (Read("pwm1_enable"), Read("pwm1"), Read("pwm2")));
     }
 
     [Fact]

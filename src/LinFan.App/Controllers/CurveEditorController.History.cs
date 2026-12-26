@@ -41,7 +41,7 @@ public partial class CurveEditorController
     }
 
     /// <summary>The selection the history stores with a step and puts back on undo.</summary>
-    private EditSelection CurrentSelection() => new(SelectedProfile?.Id, SelectedCurve?.Id, Pane);
+    private EditSelection CurrentSelection() => new(SelectedProfile?.Id, SelectedCurve?.Id, Pane, SelectedCurve?.SelectedPointIndex ?? -1);
 
     /// <summary>
     /// Runs a programmatic change - a rebuild, a selection, a live update - without recording it: the edit
@@ -144,7 +144,10 @@ public partial class CurveEditorController
                 config.Fans.Select(f => new ProfileAssignment(f.FanId, f.AssignedCurveId)).ToList());
 
         if (Curves.FirstOrDefault(c => c.Id == selection.CurveId) is { } curve)
+        {
             SelectedCurve = curve;
+            curve.SelectedPointIndex = selection.PointIndex;
+        }
         Pane = selection.Pane == CurveTabPane.Curve && SelectedCurve is null ? CurveTabPane.Profile : selection.Pane;
         NotifyProfileActivationChanged();
         RefreshCurveActivity();

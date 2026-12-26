@@ -14,30 +14,32 @@ public sealed record CalibrationOptions
     public TimeSpan SettleTime { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// After <see cref="SettleTime"/> the speed is read again at this interval until two reads agree - a fan that
-    /// has just started overshoots or is still spinning up, and a fixed wait alone stores that as its speed.
+    /// After <see cref="SettleTime"/> the speed is read again at this interval until it is steady - a fan that has just
+    /// started overshoots or is still spinning up, and a fixed wait alone stores that as its speed.
     /// </summary>
     public TimeSpan StabilizeInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// How long a driver may hand out the same cached speed: it87 and nct6775 refresh their registers only every 1.5 s
-    /// (HZ + HZ/2), so two reads <see cref="StabilizeInterval"/> apart can be one value read twice. A read equal to the one
-    /// before counts as agreeing only this long after the last read that counted; a read that differs shows a fresh value
-    /// and counts at once.
+    /// How long the speed must stay the same to count as steady: over this time it moved by less than the tolerance on
+    /// average, so a tach that only jitters settles too. Two reads in a row are not enough - a slow fan changes by less than the tolerance from one to the next long before it is there (seen on a
+    /// Nuvoton chip: 25 RPM a second, 9-21 s to its final speed), and it87 and nct6775 refresh their registers only every
+    /// 1.5 s (HZ + HZ/2), so both can be one cached value.
     /// </summary>
-    public TimeSpan TachRefreshTime { get; init; } = TimeSpan.FromSeconds(2);
+    public TimeSpan SteadyTime { get; init; } = TimeSpan.FromSeconds(4);
 
     /// <summary>
     /// How long after the write a fan that it started from standstill is first read instead of <see cref="SettleTime"/>.
     /// One that still read standing at the settle time gets the part of it after the settle time (6 s by default) from its
-    /// first turning read on. At a low PWM it spins up so
-    /// slowly that two reads a second apart already agree halfway (seen on a Nuvoton chip: 217 RPM after 3 s, 448 after
-    /// 6 s, about 550 running); its speed is then also only taken once three reads agree.
+    /// first turning read on. At a low PWM it spins up
+    /// slowly (seen on a Nuvoton chip: 217 RPM after 3 s, 448 after 6 s, about 550 running).
     /// </summary>
     public TimeSpan SpinUpTime { get; init; } = TimeSpan.FromSeconds(8);
 
-    /// <summary>The most extra time per step spent waiting for a steady speed; then the last read counts.</summary>
-    public TimeSpan MaxStabilizeTime { get; init; } = TimeSpan.FromSeconds(8);
+    /// <summary>
+    /// The most extra time per step spent waiting for a steady speed; then the last read counts. Long enough for a slow
+    /// fan (see <see cref="SteadyTime"/>).
+    /// </summary>
+    public TimeSpan MaxStabilizeTime { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// The most time the fan may take at PWM 0 before the first sample - it comes from hardware auto, possibly at full

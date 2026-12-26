@@ -208,6 +208,8 @@ internal static class ConfigMapper
     /// full speed for good - so MinPwm stays and only the series (<see cref="FanConfig.Calibration"/>) is stored
     /// (fail-safe). A fan that never turned does not get here: its
     /// calibration fails (<see cref="LinFan.Core.Services.FanNeverTurnedException"/>) and the stored one stays.
+    /// A pump's MinPwm is only ever raised to the start point, never lowered
+    /// (<see cref="PumpProtection.MinAfterCalibration"/>).
     /// <para>
     /// A calibration that found a start point measured the device behind the id now (<paramref name="device"/>, from
     /// its descriptor), and its MinPwm belongs to that device: the entry records it from here on - also where it recorded
@@ -228,7 +230,9 @@ internal static class ConfigMapper
             ? baseFan with
             {
                 Calibration = cal,
-                MinPwm = cal.StartPwm,
+                MinPwm = PumpProtection.IsPump(current.Fans, fanId)
+                    ? PumpProtection.MinAfterCalibration(baseFan.MinPwm, cal.StartPwm)
+                    : cal.StartPwm,
                 Device = device ?? baseFan.Device,
             }
             : baseFan with { Calibration = cal };

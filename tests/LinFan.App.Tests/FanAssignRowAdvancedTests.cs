@@ -299,9 +299,9 @@ public sealed class FanAssignRowAdvancedTests
         row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Measuring, 120, 1500,
             Running: true, Done: false, StartPwm: null, FailReason: null));
 
-        Assert.Equal("läuft … 47 %", row.CalibrationChipText); // 120/255 ≈ 47 %
+        Assert.Equal("läuft … 47\u00a0%", row.CalibrationChipText); // 120/255 ≈ 47 %
         Assert.Equal(StatusTone.Busy, row.CalibrationChipTone);
-        Assert.Equal("Abbrechen · 47 %", row.CancelCalibrationLabel);
+        Assert.Equal("Abbrechen · 47\u00a0%", row.CancelCalibrationLabel);
         Assert.False(row.HasCalibrationResult);
         Assert.Contains("pwm 120", row.CalibrationProgress);
     }
@@ -337,6 +337,18 @@ public sealed class FanAssignRowAdvancedTests
         Assert.True(row.HasCalibrationResult);
         Assert.Equal(tone, row.CalibrationResultTone);
         Assert.Equal(reason is null, row.StartPwm == 46);
+    }
+
+    /// <summary>A cancel is no error and says so once: not „Fehler: Abgebrochen".</summary>
+    [Fact]
+    public void ACancelledCalibration_SaysItOnce()
+    {
+        FanAssignRow row = Row();
+
+        row.ApplyCalibration(new CalibrationStatus("hwmon7/pwm1", CalibrationPhase.Failed, 0, 0, Running: false, Done: false,
+            StartPwm: null, FailReason: CalibrationFailReason.Canceled));
+
+        Assert.Equal("Kalibrierung abgebrochen.", row.CalibrationProgress);
     }
 
     /// <summary>A run can end „done" without a start point (the fan never spun) - nothing to show in green.</summary>

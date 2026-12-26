@@ -4,7 +4,7 @@ Cross-platform fan control for **Linux, Windows, and macOS** - modern, minimal, 
 
 LinFan reads temperature sensors and fans, calibrates them automatically on first start, and drives fan speed with freely definable curves (temperature → power). A background service with administrator rights does the fan control and falls back to safe speeds if anything goes wrong; the app itself runs as a normal user and talks to that service.
 
-![LinFan overview in each of its seven themes in turn - dark, light, terminal, blueprint, cockpit, brutal and high contrast - then in dark with the accent colours violet, pink, orange, emerald and indigo: status tiles with the notices that need attention below them, one control loop row per curve, temperature tiles per sensor group and the fan table](docs/images/themes.gif)
+![LinFan overview in each of its seven themes in turn - dark, light, terminal, blueprint, cockpit, brutal and high contrast, then dark in violet, light in emerald, terminal in orange, blueprint in pink and cockpit in indigo as accent colours: status tiles with the notices that need attention below them, one control loop row per airflow curve, temperature tiles per sensor group and the fan table](docs/images/themes.gif)
 
 <details>
 <summary><b>More screenshots</b> - overview, profiles & curves, fan settings</summary>
@@ -13,9 +13,9 @@ LinFan reads temperature sensors and fans, calibrates them automatically on firs
 
 ![Overview: status tiles with the notices that need attention listed below them, one control loop row per curve (input temperature with its history, a mini curve with the approximate output, the fans it drives, an on/off switch), temperature tiles per sensor group, and a fan table with power, speed, history and what controls each fan](docs/images/overview.jpg)
 
-![Profiles & curves: the profiles as a tree with the running one marked and its curves below, and the curve editor with a spline curve of five draggable points, the live operating point inside the hysteresis band, the assigned fans' lower power limit shaded, source sensors in collapsible sections per group, segmented controls for mix and shape, steppers for hysteresis and smoothing, and the fans on this curve grouped by position](docs/images/curves.jpg)
+![Profiles & curves: the silent, balanced and performance profiles from the setup assistant as a tree with the running one marked and its airflow curves below, and the curve editor with a spline curve of five draggable points, the live operating point inside the hysteresis band, the assigned fans' lower power limit shaded, source sensors in collapsible sections per group, segmented controls for mix and shape, steppers for hysteresis and smoothing, and the fans on this curve grouped by position](docs/images/curves.jpg)
 
-![Fan settings: fans in one section per mounting position, each with a "stop at 0 %" option, each row with a drag handle, a selection checkbox, live speed, a switch to leave the fan to LinFan or the hardware, hardware path, an identify button and a position menu; the CPU fan's advanced part is open in two blocks - the power range as one slider with two handles, the calibrated start point marked on it, min/max steppers with their raw PWM and a stop-at-0 % switch; a "control manually" switch, and the current power and live speed beside the slider; and calibration & tach with the coupled speed sensor and the start point, each with a status mark, and the recalibrate and couple buttons](docs/images/settings.jpg)
+![Fan settings: fans in one section per mounting position, each with a "stop at 0 %" option, each row with a drag handle, a selection checkbox, live speed, a switch to leave the fan to LinFan or the hardware, hardware path, an identify button and a position menu; the CPU fan's advanced part is open in two blocks - the power range as one slider with two handles, the calibrated start point marked on it, min/max steppers with their raw PWM and a stop-at-0 % switch; a "control manually" switch, and the current power and live speed beside the slider; calibration & tach with the coupled speed sensor and the start point, each with a status mark, and the recalibrate and couple buttons; and a choice of whether a fan or a water pump is connected](docs/images/settings.jpg)
 
 </details>
 
@@ -26,10 +26,10 @@ LinFan reads temperature sensors and fans, calibrates them automatically on firs
 - **Auto-calibration** on first start: couples each fan to its speed sensor, then ramps it 0→100 % to find the
   start-up point and the PWM→RPM characteristic. Calibrate all fans, or the ones you tick, from Settings › Fans.
   Fans calibrated by an older version should be calibrated again (the overview suggests it).
-- **Silent stop:** a calibrated fan can stop while its curve is at 0 % (per fan or per mounting position in
-  Settings › Fans). It is restarted with a kick and checked to turn, and above 0 % it runs at least at its start
-  point; where a fan cannot stop safely (pumps, fans that never stood still during calibration) it keeps running at
-  its minimum.
+- **Silent stop:** a calibrated fan can stop while its curve is at 0 % (per fan, per mounting position in
+  Settings › Fans, or for all fans of a curve in the curve editor). It is restarted with a kick and checked to turn,
+  and above 0 % it runs at least at its start point; where a fan cannot stop safely (pumps, fans that never stood
+  still during calibration) it keeps running at its minimum.
 - **Curve editor** as a graph: temperature → power, draggable points, hysteresis, smoothing against
   short temperature spikes, live operating point, the assigned fans' power limits; new curves start from
   templates. A curve can be assigned to one or more fans. Every edit can be undone and redone.
@@ -46,8 +46,10 @@ LinFan reads temperature sensors and fans, calibrates them automatically on firs
 - **Themes:** light, dark, terminal, high contrast, blueprint, brutal and cockpit, each with its own or a chosen accent
   colour (presets or a colour picker) - terminal, blueprint and cockpit take on its hue entirely; English and German.
 - **Fail-safe:** over-temperature, a crash, or shutdown → fans to hardware auto / 100 %.
-- **Update notice:** on start the app asks GitHub whether a newer release exists - a notice only, nothing is downloaded;
-  switch it off in Settings › Program.
+- **Update notice:** on start the app asks GitHub whether a newer release exists - the only network access LinFan makes
+  on its own; switch it off in Settings › Program. On Windows, **Install update** downloads the new setup from GitHub
+  only when you click it, checks it against the release (SHA256, version, and the signature once releases are signed),
+  and installs it after one Windows prompt - LinFan then starts again by itself.
 
 ## Quick start
 
@@ -69,10 +71,14 @@ tar xzf linfan-<version>-linux-x64.tar.gz && ./linfan-<version>-linux-x64/packag
 
 On **Windows**, install [PawnIO](https://pawnio.eu) first - without it LinFan sees only graphics cards and USB fan
 controllers, not the mainboard's fans. Then run `LinFan-Setup-<version>-win-x64.exe` (or unpack the ZIP and, in a PowerShell started as administrator, run
-`powershell -ExecutionPolicy Bypass -File .\win\Install-LinFan.ps1`). Every route installs the background service and adds you
+`powershell -ExecutionPolicy Bypass -File .\win\Install-LinFan.ps1`). Every download route installs the background service and adds you
 to the group that may talk to it (`linfan` on Linux, `LinFan Users` on Windows) - **log out and back in once**, then start
 "LinFan". Details - privileges, service,
 uninstall - in **[docs/INSTALL.md](docs/INSTALL.md)**.
+
+Once the first submissions are accepted, the same releases are also available from **winget**
+(`winget install LinFan.LinFan`, Windows) and the **AUR** (`yay -S linfan-bin`, or any AUR helper, Arch-based distros).
+The AUR package does not enable the service - its install message says how.
 
 ### Build from source
 
@@ -128,6 +134,40 @@ report one.
 - **The Windows binaries/installer are unsigned** - SmartScreen warns on first run (*More info → Run
   anyway*); verify the download against `SHA256SUMS.txt` on the release page, see
   **[docs/INSTALL.md](docs/INSTALL.md#windows-protected-your-pc-smartscreen)**.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+**Status:** signing through the SignPath Foundation is not active yet. Until it is switched on for a release, the
+Windows files are unsigned (see *Known issues*); the release notes say when a release is signed.
+
+What is signed: the Windows executables `LinFan.App.exe` and `LinFan.Daemon.exe` (inside the setup and the ZIP) and
+the setup `LinFan-Setup-<version>-win-x64.exe` itself. They are built from this repository by the
+[Windows release workflow](.github/workflows/windows-release.yml) on GitHub-hosted runners, and only that build is
+submitted for signing. Every signing request is approved by hand.
+
+Roles:
+
+- Committers and reviewers: [Patrick Machynia](https://github.com/Patrick-mpy)
+- Approvers: [Patrick Machynia](https://github.com/Patrick-mpy)
+
+Changes from outside contributors are reviewed by a committer before they are merged.
+
+## Privacy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user
+or the person installing or operating it - with one exception, the **update notice**: when the app starts (or when you
+click *Check now*), it asks GitHub's public API (`api.github.com`) for the latest LinFan release. The request carries
+no data about you, your computer or your hardware; GitHub sees your IP address and the user agent
+`LinFan-UpdateCheck`, as with any web request, and
+[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
+applies. Nothing is downloaded or installed. Switch it off in **Settings › Program**.
+
+The background service never uses the network (on Linux its systemd unit takes network access away from it). A
+diagnosis ZIP (**Settings › Diagnostics**) is only written when you ask for it, and leaves your computer only if you
+send it yourself.
 
 ## Contributing
 

@@ -6,8 +6,14 @@ using LinFan.Core.Models;
 namespace LinFan.Core.Tests;
 
 /// <summary>In-Memory-Backend für Tests: implementiert beide Hardware-Rollen, scriptbar und protokollierend.</summary>
-internal sealed class FakeHardware : ISensorBackend, IFanController
+internal sealed class FakeHardware : ISensorBackend, IFanController, IFanOutputModes
 {
+    /// <summary>What a header reports as its output mode; a fan not listed: not known.</summary>
+    public Dictionary<string, FanOutputMode> OutputModes { get; } = new();
+
+    public FanOutputMode? OutputModeOf(FanId fan) =>
+        OutputModes.TryGetValue(fan.Value, out FanOutputMode mode) ? mode : null;
+
     public List<SensorDescriptor> Sensors { get; } = new();
     public List<FanDescriptor> Fans { get; } = new();
     public Dictionary<string, double> Values { get; } = new();

@@ -79,6 +79,7 @@ public sealed class TachometerMappingService
             _fans.SetMode(fanId, FanMode.Manual);
             foreach (FanId o in others)
             {
+                ct.ThrowIfCancellationRequested(); // canceled meanwhile (fail-safe, a resume): no further fan goes down
                 _fans.SetMode(o, FanMode.Manual);
                 _fans.SetPwm(o, options.QuietPwm(o));
             }

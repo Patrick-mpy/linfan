@@ -775,7 +775,7 @@ public class CalibrationServiceTests
         {
             await svc.CalibrateAsync(new FanId("hwmon7/pwm1"), new CalibrationOptions(), progress: progress);
         }
-        catch (NoSpeedResponseException)
+        catch (Exception ex) when (ex is NoSpeedResponseException or FanNeverTurnedException)
         {
             // a speed that only falls answers no PWM - the run-out is what this test is about
         }
@@ -1129,11 +1129,104 @@ public class CalibrationServiceTests
         Assert.All(result.Samples.Where(s => s.Pwm > 0), s => Assert.Equal(900, s.Rpm));
     }
 
+    /// <summary>
+    /// A fan that approaches each new speed slowly, on a chip that refreshes the speed only every 2 s - as measured on an
+    /// NCT6776: 559 to 726 RPM in about 20 s, by less than the tolerance from one value to the next.
+    /// </summary>
     [Theory]
-    [InlineData(2.0, true)]
+    [InlineData(4.0, true)]
+    [InlineData(0.0, false)] // negative control: two reads in a row agree while the fan still speeds up
+    public async Task Calibrate_ASlowFan_IsReadOnceItsSpeedStoppedChanging(double steadySeconds, bool measuresItsSpeed)
+    {
+        static double Steady(byte pwm) => pwm < 16 ? 0 : 400 + pwm * 6;
+        double rpm = 0;
+        double target = 0;
+        double clock = 0;
+        var hw = FanRig(40, _ => 0);
+        hw.RpmForPwm = pwm =>
+        {
+            target = Steady(pwm);
+            return (int)hw.Values["hwmon7/fan1"]; // the write itself changes no speed
+        };
+        Task Elapse(TimeSpan span, CancellationToken _)
+        {
+            double refreshes = Math.Floor(clock / 2);
+            clock += span.TotalSeconds;
+            rpm = target + (rpm - target) * Math.Exp(-span.TotalSeconds / 6);
+            if (Math.Floor(clock / 2) > refreshes)
+                hw.Values["hwmon7/fan1"] = Math.Round(rpm);
+            return Task.CompletedTask;
+        }
+        var svc = new CalibrationService(hw, hw, Elapse);
+        var options = new CalibrationOptions { SteadyTime = TimeSpan.FromSeconds(steadySeconds) };
+
+        var result = await svc.CalibrateAsync(new FanId("hwmon7/pwm1"), options);
+
+        Assert.Equal(measuresItsSpeed, result.Samples.Where(s => s.Pwm >= 16)
+            .All(s => Math.Abs(s.Rpm - Steady(s.Pwm)) <= 0.05 * Steady(s.Pwm)));
+    }
+
+    /// <summary>
+    /// Runs fast at duty 0 and starts at 70 from standstill, but holds any PWM while it turns; its tach jitters. Whatever
+    /// the jitter hides, no PWM that does not start the fan may become its start point.
+    /// </summary>
+    [Theory]
+    [InlineData(0.01)]
+    [InlineData(0.02)]
+    [InlineData(0.03)]
+    [InlineData(0.05)]
+    public async Task Calibrate_AJitteringTach_NeverGetsAStartPointThatDoesNotStartTheFan(double jitter)
+    {
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var random = new Random(seed);
+            double speed = 1500;
+            var hw = FanRig(40, _ => 0);
+            int Read() => speed <= 0 ? 0 : (int)(speed * (1 + jitter * (random.NextDouble() + random.NextDouble()
+                + random.NextDouble() + random.NextDouble() - 2) * Math.Sqrt(3)));
+            hw.RpmForPwm = pwm =>
+            {
+                speed = pwm == 0 ? 1500 : speed > 0 || pwm >= 70 ? 300 + pwm * 4 : 0;
+                return Read();
+            };
+            hw.Values["hwmon7/fan1"] = 1500;
+            Task Elapse(TimeSpan _, CancellationToken __)
+            {
+                hw.Values["hwmon7/fan1"] = Read();
+                return Task.CompletedTask;
+            }
+
+            var result = await new CalibrationService(hw, hw, Elapse)
+                .CalibrateAsync(new FanId("hwmon7/pwm1"), new CalibrationOptions());
+
+            Assert.True(result.StartPwm >= 70, $"seed {seed}: start point {result.StartPwm}");
+        }
+    }
+
+    [Fact]
+    public async Task Calibrate_ATachThatJittersByTwoPercent_StillSettlesOnEveryStep()
+    {
+        var random = new Random(1);
+        int steady = 0;
+        var hw = FanRig(40, pwm => steady = pwm == 0 ? 0 : 300 + pwm * 4);
+        Task Jitter(TimeSpan _, CancellationToken __)
+        {
+            hw.Values["hwmon7/fan1"] = (int)(steady * (0.98 + random.NextDouble() * 0.04));
+            return Task.CompletedTask;
+        }
+        var progress = new Collect();
+
+        await new CalibrationService(hw, hw, Jitter)
+            .CalibrateAsync(new FanId("hwmon7/pwm1"), new CalibrationOptions(), progress: progress);
+
+        Assert.All(progress.Steps, s => Assert.True(s.Settled));
+    }
+
+    [Theory]
+    [InlineData(4.0, true)]
     [InlineData(0.0, false)] // negative control: two reads of one cached value pass for a steady speed
     public async Task Calibrate_ADriverThatCachesTheSpeed_IsNotTakenAsSteadyFromOneValueReadTwice(
-        double refreshSeconds, bool measuresTheSteadySpeed)
+        double steadySeconds, bool measuresTheSteadySpeed)
     {
         // As it87/nct6775: the speed file changes only every 1.5 s, so reads 1 s apart may return the same old value.
         var fan = new BoostingFan(boost: 2000, steady: 900, decayPerSecond: 200);
@@ -1151,7 +1244,7 @@ public class CalibrationServiceTests
             return Task.CompletedTask;
         }
         var svc = new CalibrationService(hw, hw, Elapse);
-        var options = new CalibrationOptions { TachRefreshTime = TimeSpan.FromSeconds(refreshSeconds) };
+        var options = new CalibrationOptions { SteadyTime = TimeSpan.FromSeconds(steadySeconds) };
 
         var result = await svc.CalibrateAsync(new FanId("hwmon7/pwm1"), options);
 
@@ -1350,5 +1443,26 @@ public class CalibrationServiceTests
             svc.CalibrateAsync(new FanId("hwmon7/pwm1"), new CalibrationOptions { FailSafeTempC = 90 }));
 
         Assert.True(hw.RestoreCount >= 1);
+    }
+
+    [Theory]
+    [InlineData(FanOutputMode.Dc, false)]
+    [InlineData(FanOutputMode.Pwm, true)]
+    [InlineData(null, false)]
+    public async Task TheOutputMode_ItWasMeasuredIn_IsRecorded(FanOutputMode? mode, bool pump)
+    {
+        var hw = new FakeHardware();
+        hw.AddTempSensor("t", 40);
+        hw.AddFanSensor("tach", 0);
+        hw.AddFan("f", tachId: "tach");
+        hw.TachId = "tach";
+        hw.RpmForPwm = pwm => 300 + pwm * 5;
+        if (mode is { } known)
+            hw.OutputModes["f"] = known;
+
+        FanCalibration result = await new CalibrationService(hw, hw, (_, _) => Task.CompletedTask).CalibrateAsync(
+            new FanId("f"), new CalibrationOptions { Couplings = [new FanConfig { FanId = "f", IsPump = pump }] });
+
+        Assert.Equal(mode, result.OutputMode);
     }
 }

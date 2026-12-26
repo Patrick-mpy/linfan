@@ -39,12 +39,21 @@ public sealed record CalibrationStatus(
     /// come from <see cref="Detail"/>), afterwards the result or failure line.
     /// </summary>
     public string Headline => FailReason is { } reason
-        ? Localizer.Instance.Format("CalibrationStatus.Aborted", IpcStatusText.Fail(reason, OverTempC, OverLimitC, Pump))
+        // A cancel is its own message: „Calibration aborted: Aborted" would say it twice.
+        ? reason == CalibrationFailReason.Canceled ? Localizer.Instance["CalibrationStatus.Canceled"]
+            : Localizer.Instance.Format("CalibrationStatus.Aborted", IpcStatusText.Fail(reason, OverTempC, OverLimitC, Pump))
         : !Done
             ? Localizer.Instance.Format("CalibrationStatus.Calibrating", DisplayName)
             : StartPwm is { } start && !CalibrationBadge.HasSafeStart((byte)Math.Clamp(start, 0, 255))
                 ? Localizer.Instance["CalibrationStatus.DoneNoSafeStart"]
-                : Localizer.Instance.Format(Irregular ? "CalibrationStatus.DoneIrregular" : "CalibrationStatus.Done",
+                : Localizer.Instance.Format(
+                    (Pump, Irregular) switch
+                    {
+                        (true, true) => "CalibrationStatus.DonePumpIrregular",
+                        (true, false) => "CalibrationStatus.DonePump",
+                        (false, true) => "CalibrationStatus.DoneIrregular",
+                        _ => "CalibrationStatus.Done",
+                    },
                     StartPwm is { } s ? PwmScale.ToPercent((byte)Math.Clamp(s, 0, 255)) : "");
 
     /// <summary>The live detail line (phase · PWM · RPM); filled only while the run goes.</summary>

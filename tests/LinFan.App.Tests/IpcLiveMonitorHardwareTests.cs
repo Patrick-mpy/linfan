@@ -110,6 +110,7 @@ public sealed class IpcLiveMonitorHardwareTests
     [InlineData("Slower", CalibrationMismatch.Slower)]
     [InlineData("Faster", CalibrationMismatch.Faster)]
     [InlineData("OtherSensor", CalibrationMismatch.OtherSensor)]
+    [InlineData("OutputMode", CalibrationMismatch.OutputMode)]
     [InlineData(null, null)]       // fits, cannot be judged, or an older daemon
     [InlineData("Wobbles", null)]  // a finding of a newer daemon
     [InlineData("slower", null)]   // names only, exact case
@@ -131,6 +132,17 @@ public sealed class IpcLiveMonitorHardwareTests
         var fan = new IpcFan("f1", "CPU", 900, 128, "Curve", CanControl: true, SilentStop: sent);
 
         Assert.Equal(read, Assert.Single(IpcLiveMonitor.Convert(Snapshot(null, fan)).Fans).SilentStop);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, false)] // a daemon that predates the field
+    public void Gone_IsCarriedIntoTheReading(bool? sent, bool read)
+    {
+        var fan = new IpcFan("f1", "CPU", null, 0, "Unknown", CanControl: true, Gone: sent);
+
+        Assert.Equal(read, Assert.Single(IpcLiveMonitor.Convert(Snapshot(null, fan)).Fans).Gone);
     }
 
     [Theory]
@@ -295,5 +307,17 @@ public sealed class IpcLiveMonitorHardwareTests
 
         SensorDriverReading unknown = IpcLiveMonitor.Convert(With(new IpcSensorDriver("SomethingNew"))).SensorDriver!;
         Assert.Null(unknown.Problem);
+    }
+
+    [Theory]
+    [InlineData("Dc", FanOutputMode.Dc)]
+    [InlineData("Pwm", FanOutputMode.Pwm)]
+    [InlineData(null, null)]
+    [InlineData("Hybrid", null)]
+    public void OutputMode_IsReadByName(string? sent, FanOutputMode? read)
+    {
+        var fan = new IpcFan("f1", "CPU", 900, 128, "Manual", CanControl: true, OutputMode: sent);
+
+        Assert.Equal(read, Assert.Single(IpcLiveMonitor.Convert(Snapshot(null, fan)).Fans).OutputMode);
     }
 }

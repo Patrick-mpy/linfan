@@ -135,11 +135,17 @@ public partial class SensorOption : ObservableObject
     [RelayCommand]
     private void ToggleVisible() => Visible = !Visible;
 
-    /// <summary>Übernimmt den Live-Messwert (NaN → „n/a").</summary>
-    public void SetLive(double value) =>
-        LiveValue = double.IsNaN(value)
-            ? "n/a"
-            : string.Create(CultureInfo.InvariantCulture, $"{value:0.0} {_unit}");
+    /// <summary>Whether the last live value was readable; <c>true</c> until one arrives.</summary>
+    public bool Readable { get; private set; } = true;
+
+    /// <summary>Takes the live value (NaN → "n/a").</summary>
+    public void SetLive(double value)
+    {
+        Readable = !double.IsNaN(value);
+        LiveValue = Readable
+            ? string.Create(CultureInfo.InvariantCulture, $"{value:0.0} {_unit}")
+            : "n/a";
+    }
 
     /// <summary>The language changed: „Ungruppiert" and the accessible names have to be read again.</summary>
     internal void NotifyLanguageChanged()

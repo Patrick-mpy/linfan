@@ -22,8 +22,13 @@ namespace LinFan.Core.Services;
 /// calibration's third turning sample only a speed no start boost explains counts - more than 1.3 × the fastest sample up
 /// to it (a start boost distorts the lowest steps most, and a fan that turned before runs faster there than the
 /// calibration measured from standstill). Either has to hold for <see cref="MismatchTime"/>. Once reported a finding
-/// stays until the fan's calibration or speed sensor changes, or the process ends, so it does not come and go with the
-/// PWM.
+/// stays until the fan's calibration or speed sensor changes, its header changes between DC and PWM, or the process ends,
+/// so it does not come and go with the PWM.
+/// </para>
+/// <para>
+/// A header that drives the fan in another mode than the calibration measured in (<see cref="CalibrationMismatch.OutputMode"/>)
+/// is reported at once, whoever drives the fan, and only while it lasts. It explains a speed that differs, so it takes
+/// the place of that finding, but never that of a standing fan.
 /// </para>
 /// <para>
 /// The tolerances are wide on purpose: fans differ from their calibration with dust, temperature and age, and a notice
@@ -107,16 +112,22 @@ public sealed class CalibrationPlausibility
         var found = new Dictionary<string, CalibrationMismatch>(StringComparer.Ordinal);
         foreach (FanObservation fan in fans)
         {
-            if (Observe(fan, now, paused: dryRun || failSafe) is { } mismatch)
-                found[fan.FanId] = mismatch;
+            CalibrationMismatch? mismatch = Observe(fan, now, paused: dryRun || failSafe);
+            if (mismatch != CalibrationMismatch.Stalls && OtherOutputMode(fan))
+                mismatch = CalibrationMismatch.OutputMode;
+            if (mismatch is { } reported)
+                found[fan.FanId] = reported;
         }
         return found;
     }
 
+    private static bool OtherOutputMode(FanObservation fan) =>
+        fan.Calibration?.OutputMode is { } measuredIn && fan.OutputMode is { } now && measuredIn != now;
+
     private CalibrationMismatch? Observe(FanObservation fan, long now, bool paused)
     {
-        if (!_tracks.TryGetValue(fan.FanId, out Track? track) || !track.Fits(fan.Calibration, fan.Tachometer))
-            _tracks[fan.FanId] = track = new Track(fan.Calibration, fan.Tachometer);
+        if (!_tracks.TryGetValue(fan.FanId, out Track? track) || !track.Fits(fan.Calibration, fan.Tachometer, fan.OutputMode))
+            _tracks[fan.FanId] = track = new Track(fan.Calibration, fan.Tachometer, fan.OutputMode);
         if (track.Reported is { } reported)
             return reported;
 
@@ -239,16 +250,18 @@ public sealed class CalibrationPlausibility
     {
         private FanCalibration? _calibration;
         private readonly string? _tachometer;
+        private FanOutputMode? _outputMode;
         private readonly CalibrationSample[]? _curve;
         private readonly int _maxRpm;
         private readonly int _startRegionEnd;
         private readonly double _startRegionCeiling;
         private readonly int _judgedFrom;
 
-        public Track(FanCalibration? calibration, string? tachometer)
+        public Track(FanCalibration? calibration, string? tachometer, FanOutputMode? outputMode)
         {
             _calibration = calibration;
             _tachometer = tachometer;
+            _outputMode = outputMode;
             _curve = calibration?.Samples is { } samples ? CurveOf(samples) : null;
             _maxRpm = _curve?.Max(p => p.Rpm) ?? 0;
             if (_curve is { } points)
@@ -313,10 +326,16 @@ public sealed class CalibrationPlausibility
         /// <summary>Whether <paramref name="rpm"/> is a tach glitch against the calibration's fastest sample (<see cref="TachGlitch"/>).</summary>
         public bool IsGlitch(double rpm) => rpm > TachGlitch.Ceiling(_maxRpm);
 
-        public bool Fits(FanCalibration? calibration, string? tachometer)
+        public bool Fits(FanCalibration? calibration, string? tachometer, FanOutputMode? outputMode)
         {
             if (!string.Equals(tachometer, _tachometer, StringComparison.Ordinal) || !SameValue(calibration, _calibration))
                 return false;
+            if (outputMode is not null)
+            {
+                if (_outputMode is { } before && before != outputMode)
+                    return false; // what was found in the other mode says nothing about this one
+                _outputMode = outputMode; // a mode that cannot be read right now changes nothing
+            }
             _calibration = calibration; // the same by value: from now on the reference check settles it
             return true;
         }

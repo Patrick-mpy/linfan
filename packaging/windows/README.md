@@ -63,6 +63,13 @@ stay installed. Setup then ends with exit code 10, which is all a silent install
 Users", which needs a new sign-in, and without `/NORESTART` a silent setup restarts Windows for that without asking
 (`/VERYSILENT`, and `/SILENT` with `/SUPPRESSMSGBOXES`).
 
+The GUI's **Install update** runs the setup with `/SP- /SILENT /NORESTART /CLOSEAPPLICATIONS /RELAUNCH`
+(`UpdateInstaller.SetupArguments`). The GUI starts it unelevated and the setup raises the one UAC prompt itself
+(`PrivilegesRequired=admin`). `/SILENT` without `/SUPPRESSMSGBOXES` keeps setup's error boxes - the only report of a
+failed update. `/SP-` skips the start-up question, and `/CLOSEAPPLICATIONS` lets the Restart Manager close the running
+GUI (`CloseApplications=force`). `/RELAUNCH` activates the `[Run]` entry that starts the GUI again after the installation
+(`Check: RelaunchRequested`, `runasoriginaluser`). That entry runs in silent mode too, and only when the switch is given.
+
 Extra over the script path, **"Launch LinFan" on the finish page** - started `runasoriginaluser`, so the GUI runs
 unprivileged despite the elevated installer. Shown on **upgrades only**: on a first install the GUI user was just
 added to `LinFan Users`, whose membership needs a re-login - the finish page then offers a **restart** instead (a GUI
@@ -83,7 +90,38 @@ Restart Manager closes the GUI, which holds `App\*`. The GUI treats that request
 of hiding into the tray - `CloseApplications=force` closes an older GUI that still hides, so the upgrade
 never stops at "unable to automatically close all applications". `RestartApplications=no` keeps the
 Restart Manager from relaunching the GUI afterwards: it would inherit Setup's elevated token, and the GUI
-must stay unprivileged (that is what the finish-page `runasoriginaluser` launch is for).
+must stay unprivileged (that is what the finish-page `runasoriginaluser` launch is for). The `/RELAUNCH` entry
+above is the separate case: it starts the GUI again, unelevated, only when the setup was started with that switch.
+
+Before it stops the service, setup refuses while a daemon started by hand from the install folder runs (`App\`, or
+`Daemon\` up to 0.5): in a silent setup the Restart Manager would close it without asking, killed if it does not end in
+time, and it would skip handing the fans back. From just before the first replaced file until the service is registered
+again, it is set to manual start, so a boot in between (setup killed, power lost) does not start it from a folder that
+holds both versions. If setup ends unfinished - Cancel, or an error answered with Abort - `DeinitializeSetup()` starts
+the old service again only when no file was touched yet. Otherwise the service stays stopped, on manual start and
+without failure restart (the fans stay on their BIOS control, or at full speed where LinFan could not hand them back),
+and a message box asks to run setup again. Silent installs show it too, unless `/SUPPRESSMSGBOXES` is given; a setup log
+written with `/LOG` has it either way. A silent caller sees exit code 7 for a refusal (daemon started by hand, service
+that would not stop) and 5 for a cancel or abort during the installation.
+
+Setup can also finish with old files among the new ones: a file still in use brings up an error box (**Try again** /
+**Skip this file** / **Cancel installation**) in which Skip keeps the old copy, and **Do not close the applications** on
+the Preparing page (or `/NOCLOSEAPPLICATIONS`) leads there. Daemon and GUI share `App\` and one .NET runtime, so a
+skipped runtime or LinFan DLL would end up under the new daemon. `RegisterService()` therefore first compares every
+installed file of `App\` and both scripts with the SHA-256 that ISPP recorded from the payload at compile time (about 2 s
+for the full build; the compile stops if the walk did not find `LinFan.Daemon.exe`). A file that cannot be read is read
+twice more, a second apart. On a difference it does not run `Install-LinFan.ps1`: the service stays stopped, on manual
+start and without failure restart (stopped first if it runs - the held file may be the daemon itself), the message box
+and the setup log name the first file that differs (and a daemon started by hand, if one runs by now), neither GUI
+launch in `[Run]` starts the GUI from the mixed folder, and setup ends with exit code 10. Close what held the file and
+run setup again. A skipped file that did not change between the versions passes. A silent setup with
+`/SUPPRESSMSGBOXES` never gets here: it answers the error box with Abort (exit code 5, see above).
+
+The uninstaller refuses the same way while a daemon started by hand from the install folder runs
+(`InitializeUninstall()`, the same check as the setup's): it ends with exit code 1 and removes nothing. Under Inno,
+`Uninstall-LinFan.ps1` runs only after the uninstall has begun, too late to keep the files of such a daemon. The check
+fails closed: while WMI itself fails (`winmgmt` stopped or its repository broken), neither the uninstaller nor the
+script uninstalls - repair WMI first.
 
 ## Testing calibration without the GUI
 
@@ -103,10 +141,10 @@ not rise with the PWM as a warning, also after a GUI calibration (`Calibration .
 
 ## Architecture notes
 
-- **Code signing:** `sign-windows-binaries.sh` signs the executables and the installer through SignPath
-  from CI. It stays **inert until the signing credentials are configured**, so builds are currently
-  unsigned - SmartScreen warns on first run, and a download is verified against the `SHA256SUMS.txt`
-  published with each release (see `docs/INSTALL.md`).
+- **Code signing:** the GitHub release workflow (`.github/workflows/windows-release.yml`) signs the executables and
+  the installer through SignPath, once the SignPath application is accepted and the workflow is switched on (see the
+  code signing policy in the README). Until then the files are **unsigned** - SmartScreen warns on first run, and a
+  download is verified against the `SHA256SUMS.txt` published with each release (see `docs/INSTALL.md`).
 - **Service = LocalSystem.** Writing PWM via LibreHardwareMonitor/PawnIO needs admin; the slim daemon
   encapsulates the privileged part, the GUI runs unprivileged.
 - **IPC = named pipe `\\.\pipe\linfan`.** The DACL grants SYSTEM/administrators full control and the
@@ -132,7 +170,7 @@ not rise with the PWM as a warning, also after a GUI calibration (`Calibration .
   service that waited next to a daemon started by hand stops with exit code 4 once that one ends, and is started again
   freshly. If the service's control loop hangs for 30 s, its hang watchdog restores the fans, ends the process
   (`TerminateProcess`, exit code 5) and the failure restart brings it back 3 s later (`docs/ARCHITECTURE.md` §7.6).
-  An installer that rolls back removes the failure actions - the service then stays stopped. But: Windows has **no** firmware auto-reversion like `thinkpad_acpi`.
+  An installer that ends unfinished after replacing files removes the failure actions - the service then stays stopped. But: Windows has **no** firmware auto-reversion like `thinkpad_acpi`.
   If the daemon is killed hard (no clean shutdown), the fans may stay at the last PWM set until the
   service runs again - if it does not come back, start it (`Start-Service LinFan`). Closing the console window of a
   daemon started by hand, or of `set`/`calibrate`, is a clean stop: the process waits (up to 4 s) for the hand-back.

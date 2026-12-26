@@ -17,7 +17,7 @@ namespace LinFan.App.UiTests;
 
 /// <summary>
 /// Editing on the <see cref="CurveChart"/> through the real input pipeline (headless mouse/keyboard): double-click
-/// adds, Delete removes, arrow keys nudge, Tab walks the points, dragging stays between the neighbours. The bands
+/// adds, Delete removes, arrow keys nudge, dragging stays between the neighbours. The bands
 /// are checked on the drawings the chart records into a <see cref="DrawingGroup"/>, since headless drawing renders
 /// no pixels.
 /// </summary>
@@ -85,20 +85,6 @@ public class CurveChartInteractionTests
         Assert.Empty(added);
     }
 
-    [AvaloniaFact]
-    public void DoubleClick_SelectsTheAddedPoint()
-    {
-        ObservableCollection<PointRow> points = Points((20, 30), (80, 90));
-        var (window, chart, _) = Show(points);
-        chart.AddPointCommand = new RelayCommand<ChartPoint>(p => points.Add(new PointRow(p.Temperature, p.Percent)));
-
-        DoubleClick(window, At(chart, window, 45, 40));
-        PointRow added = Assert.Single(points, r => r.Temperature == 45);
-        Press(window, Key.Up, PhysicalKey.ArrowUp);
-
-        Assert.Equal(41m, added.Percent);
-    }
-
     // --- removing --------------------------------------------------------------
 
     [AvaloniaFact]
@@ -119,7 +105,7 @@ public class CurveChartInteractionTests
         Assert.Equal(new[] { middle }, removed);
         Assert.Equal(2, points.Count);
 
-        // The removed point is no longer selected: a second key press removes nothing more.
+        // What to select next is the controller's part: a removed point itself is none any more.
         Press(window, Key.Back, PhysicalKey.Backspace);
         Assert.Single(removed);
     }
@@ -141,17 +127,17 @@ public class CurveChartInteractionTests
     // --- selecting -------------------------------------------------------------
 
     [AvaloniaFact]
-    public void PressOnTheEmptyPlot_ClearsTheSelection()
+    public void PressOnTheEmptyPlot_KeepsTheSelection()
     {
         ObservableCollection<PointRow> points = Points((20, 30), (80, 90));
-        List<PointRow> removed = WireRemove(points, canRemove: () => true);
         var (window, chart, _) = Show(points);
 
         Click(window, At(chart, window, 20, 30));
         Click(window, At(chart, window, 55, 10));
-        Press(window, Key.Delete, PhysicalKey.Delete);
 
-        Assert.Empty(removed);
+        Assert.Same(points[0], chart.SelectedPoint);
+        Press(window, Key.Up, PhysicalKey.ArrowUp);
+        Assert.Equal(31m, points[0].Percent);
     }
 
     [AvaloniaFact]
@@ -168,7 +154,7 @@ public class CurveChartInteractionTests
     }
 
     [AvaloniaFact]
-    public void SelectedHandle_ShowsARing_OnlyWhileTheChartHasTheFocus()
+    public void SelectedHandle_HasAHalo_AndItsRingOnlyWhileTheChartHasTheFocus()
     {
         var chart = new CurveChart { Points = Points((20, 30), (80, 90)) };
         var other = new Button { Content = "other" };
@@ -181,14 +167,14 @@ public class CurveChartInteractionTests
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, Rings(chart));
+        Assert.Empty(Halos(chart));
 
         Click(window, At(chart, window, 80, 90));
-        Assert.Equal(1, Rings(chart));
+        Assert.NotNull(Assert.Single(Halos(chart)).Pen);
 
         other.Focus();
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, Rings(chart));
+        Assert.Null(Assert.Single(Halos(chart)).Pen);
     }
 
     [AvaloniaFact]
@@ -205,33 +191,31 @@ public class CurveChartInteractionTests
         Assert.Equal(79m, last.Temperature);
     }
 
+    /// <summary>Points and selection are bound one after the other: the keys never move a point of the curve shown before.</summary>
     [AvaloniaFact]
-    public void SwappingOrResettingThePoints_ClearsTheSelection()
+    public void APointOfAnotherCurve_IsNoTargetOfTheKeys()
     {
         ObservableCollection<PointRow> points = Points((20, 30), (50, 50), (80, 90));
         var (window, chart, _) = Show(points);
         PointRow middle = points[1];
+        List<PointRow> removed = WireRemove(points, canRemove: () => true);
 
         Click(window, At(chart, window, 50, 50));
         chart.Points = Points((10, 10));
-        chart.Points = points; // the same row is back, but no longer selected
         Press(window, Key.Right, PhysicalKey.ArrowRight);
-        Assert.Equal(50m, middle.Temperature);
+        Press(window, Key.Delete, PhysicalKey.Delete);
 
-        Click(window, At(chart, window, 50, 50));
-        points.Clear(); // Reset
-        points.Add(middle);
-        Press(window, Key.Right, PhysicalKey.ArrowRight);
         Assert.Equal(50m, middle.Temperature);
+        Assert.Empty(removed);
     }
 
     [AvaloniaFact]
-    public void Tab_EntersAtAnEnd_WalksThePoints_AndLeavesPastTheLast()
+    public void Tab_PassesTheChartInOneStep_AndKeepsTheSelection()
     {
-        ObservableCollection<PointRow> points = Points((80, 90), (20, 30), (50, 50)); // collection order != temperature order
+        ObservableCollection<PointRow> points = Points((20, 30), (50, 50), (80, 90));
         var before = new Button { Content = "before" };
         var after = new Button { Content = "after" };
-        var chart = new CurveChart { Points = points, Height = 200 };
+        var chart = new CurveChart { Points = points, SelectedPoint = points[1], Height = 200 };
         var window = new Window
         {
             Content = new StackPanel { Children = { before, chart, after } },
@@ -245,26 +229,14 @@ public class CurveChartInteractionTests
 
         Press(window, Key.Tab, PhysicalKey.Tab);
         Assert.True(chart.IsFocused);
-        Press(window, Key.Up, PhysicalKey.ArrowUp); // first point by temperature
-        Assert.Equal(31m, points[1].Percent);
-
-        Press(window, Key.Tab, PhysicalKey.Tab);
         Press(window, Key.Up, PhysicalKey.ArrowUp);
-        Assert.Equal(51m, points[2].Percent);
+        Assert.Equal(51m, points[1].Percent);
 
         Press(window, Key.Tab, PhysicalKey.Tab);
-        Press(window, Key.Tab, PhysicalKey.Tab); // past the last point
         Assert.True(after.IsFocused);
-
         Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
         Assert.True(chart.IsFocused);
-        Press(window, Key.Down, PhysicalKey.ArrowDown); // Shift+Tab enters at the last point
-        Assert.Equal(89m, points[0].Percent);
-
-        Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
-        Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
-        Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift); // past the first point
-        Assert.True(before.IsFocused);
+        Assert.Same(points[1], chart.SelectedPoint);
     }
 
     // --- moving ----------------------------------------------------------------
@@ -653,7 +625,7 @@ public class CurveChartInteractionTests
     }
 
     /// <summary>
-    /// The translucent fills of a render - only the bands draw any (the recorder turns rectangles into platform
+    /// The translucent fills of a render - without a selected point only the bands draw any (the recorder turns rectangles into platform
     /// geometries, so they are told apart by their brush; the hit-test fill is a fully transparent colour).
     /// </summary>
     private static List<(Rect Rect, double Opacity)> Bands(CurveChart chart) =>
@@ -664,10 +636,9 @@ public class CurveChartInteractionTests
 
     private static int TextRuns(CurveChart chart) => Record(chart).OfType<GlyphRunDrawing>().Count();
 
-    /// <summary>Unfilled two-dimensional outlines - without an evaluator only the selection ring is one (lines are flat).</summary>
-    private static int Rings(CurveChart chart) =>
-        Record(chart).OfType<GeometryDrawing>()
-            .Count(d => d is { Brush: null, Geometry.Bounds: { Width: > 0, Height: > 0 } });
+    /// <summary>The translucent circles around handles - in a chart without bands.</summary>
+    private static List<GeometryDrawing> Halos(CurveChart chart) =>
+        Record(chart).OfType<GeometryDrawing>().Where(d => d is { Geometry: not null, Brush.Opacity: < 1 }).ToList();
 
     private static bool Near(Rect a, Rect b) =>
         Math.Abs(a.X - b.X) < 0.01 && Math.Abs(a.Y - b.Y) < 0.01

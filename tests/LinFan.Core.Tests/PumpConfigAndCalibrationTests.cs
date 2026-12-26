@@ -129,6 +129,20 @@ public class PumpConfigAndCalibrationTests
         Assert.Equal(new[] { "a" }, PumpProtection.PumpIds(config).ToArray());
     }
 
+    /// <summary>
+    /// A recalibration only raises a pump's minimum to the new start point: one the user set higher stays, one below
+    /// is raised, and none ends below the pump floor.
+    /// </summary>
+    [Theory]
+    [InlineData(153, 96, 153)] // the user's 60 % stays above a start point of 38 %
+    [InlineData(96, 96, 96)]
+    [InlineData(80, 110, 110)] // below the new start point: raised to it
+    [InlineData(0, 77, 77)]
+    [InlineData(0, 40, 77)]    // never below the floor, whatever the result says
+    [InlineData(255, 96, 255)]
+    public void MinAfterCalibration_OnlyRaisesAPumpsMinimum(byte current, byte start, byte expected) =>
+        Assert.Equal(expected, PumpProtection.MinAfterCalibration(current, start));
+
     // --- Calibration ----------------------------------------------------------------------------
 
     private static (FakeHardware Hw, CalibrationOptions Options) PumpRig(Func<byte, int> rpmForPwm)

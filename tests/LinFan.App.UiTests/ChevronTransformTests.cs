@@ -31,12 +31,15 @@ public class ChevronTransformTests
         window.Find<TabControl>().Single().SelectedIndex = 1; // Kurven-Tab
         Dispatcher.UIThread.RunJobs();
 
-        // The points section's chevron - the source-sensor sections carry their own (DataContext SensorCheckGroup).
-        PathIcon chevron = Assert.Single(
-            window.Find<PathIcon>(), p => p.Classes.Contains("chevron") && p.IsEffectivelyVisible && p.DataContext is CurveEditRow);
+        // A source sensor group's chevron.
+        PathIcon chevron = window.Find<PathIcon>()
+            .First(p => p.Classes.Contains("chevron") && p.IsEffectivelyVisible && p.DataContext is SensorCheckGroup);
+        var group = (SensorCheckGroup)chevron.DataContext!;
+        group.IsOpen = false;
+        SettleAnimation(() => chevron.RenderTransform is null or TransformOperations { Value.M22: >= 1 - 1e-6 });
         Rect collapsed = ClipOf(chevron);
 
-        controller.Editor.SelectedCurve!.ShowPoints = true;
+        group.IsOpen = true;
         SettleAnimation(() => chevron.RenderTransform is TransformOperations t && t.Value.M22 <= -1 + 1e-6);
 
         // Same visible rectangle as before the flip: the icon stays inside its own 11x11 box.

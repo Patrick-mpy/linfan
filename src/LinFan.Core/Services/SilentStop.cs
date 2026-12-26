@@ -24,8 +24,9 @@ public static class SilentStop
     public static readonly TimeSpan KickTime = TimeSpan.FromSeconds(8);
 
     /// <summary>
-    /// After a restart the fan runs at least this long before it may stop again: a curve hovering around its 0 % edge
-    /// would otherwise stop and kick it every few seconds. It only delays a stop, never a start.
+    /// After a restart the fan runs at least this long before it may stop again: a temperature swinging across the 0 %
+    /// edge by more than the curve's hysteresis would otherwise stop and kick it every few seconds. It only delays a stop,
+    /// never a start.
     /// </summary>
     public static readonly TimeSpan MinRunTime = TimeSpan.FromSeconds(60);
 

@@ -180,7 +180,7 @@ public class ControlLoopSilentStopTests
     }
 
     [Fact]
-    public void EnteringAStop_WaitsForTheHysteresis()
+    public void EnteringAStop_WaitsUntilItIsCoolerThanTheEdgeByTheHysteresis()
     {
         var time = new FakeTimeProvider();
         var hw = Rig(temp: 41, rpm: 900);
@@ -192,10 +192,12 @@ public class ControlLoopSilentStopTests
         time.Advance(SilentStop.MinRunTime);
         loop.Tick(config);
 
-        hw.Values["cpu"] = 38;                                      // 0 %, but only 3 K away
+        hw.Values["cpu"] = 47;
+        loop.Tick(config);
+        hw.Values["cpu"] = 38;                                      // out of the band, but only 2 K below the edge
         FanAction a = Only(loop.Tick(config));
 
-        Assert.Equal((FanActionKind.Held, FanControlState.Curve), (a.Kind, a.State));
+        Assert.Equal((FanActionKind.Applied, FanControlState.Curve), (a.Kind, a.State));
         Assert.DoesNotContain((byte)0, Written(hw));
     }
 
@@ -431,6 +433,80 @@ public class ControlLoopSilentStopTests
 
         Assert.Equal((FanControlState.Stopped, FanActionKind.Applied), (a.State, a.Kind));
         Assert.Equal((byte)0, hw.Writes[^1].Pwm);
+    }
+
+    /// <summary>Seen live: a temperature resting on the 0 % edge stopped and kicked the fan every 90 s.</summary>
+    [Fact]
+    public void ATemperatureRestingOnTheEdge_DoesNotStopAndKickTheFanOverAndOver()
+    {
+        var time = new FakeTimeProvider();
+        var hw = Rig(temp: 30, rpm: 900);
+        var loop = new ControlLoop(hw, hw, time: time);
+        AppConfig config = Config(Fan());
+        loop.Tick(config);                                          // stopped
+
+        for (int i = 0; i < 600; i++)
+        {
+            hw.Values["cpu"] = i % 5 == 0 ? 40.2 : 40.0;            // 0 % up to 40 °C
+            loop.Tick(config);
+            time.Advance(1);
+        }
+
+        Assert.Single(Written(hw), (byte)96);                       // one start
+        Assert.Single(Written(hw), (byte)0);                        // and only the first stop
+    }
+
+    [Theory]
+    [InlineData(InterpolationMode.Linear)]
+    [InlineData(InterpolationMode.Step)]
+    [InlineData(InterpolationMode.Spline)]
+    public void ARunningFan_StopsOnceItIsCoolerThanTheEdgeByTheHysteresis_WhateverTheBandHolds(InterpolationMode mode)
+    {
+        var time = new FakeTimeProvider();
+        var hw = Rig(temp: 30, rpm: 900);
+        var loop = new ControlLoop(hw, hw, time: time);
+        // The edge is 40 °C in every mode: a step curve jumps there, the others rise from there.
+        CurvePoint[] points = mode == InterpolationMode.Step
+            ? [new(20, 0), new(40, 40), new(80, 100)]
+            : [new(20, 0), new(40, 0), new(80, 100)];
+        AppConfig config = Config(Fan(), Curve(points: points) with { InterpolationMode = mode });
+        loop.Tick(config);                                          // stopped
+        hw.Values["cpu"] = 41;
+        loop.Tick(config);                                          // kick
+        time.Advance(SilentStop.KickTime);
+        loop.Tick(config);
+        time.Advance(SilentStop.MinRunTime);
+
+        hw.Values["cpu"] = 38.5;                                    // 0 %, but not 2 K below the edge; applied: the band is left
+        Assert.Equal((FanControlState.Curve, (byte)64), (Only(loop.Tick(config)).State, hw.Writes[^1].Pwm));
+        hw.Values["cpu"] = 37.9;                                    // inside the band around 38.5
+        FanAction a = Only(loop.Tick(config));
+
+        Assert.Equal((FanControlState.Stopped, FanActionKind.Applied), (a.State, a.Kind));
+        Assert.Equal((byte)0, hw.Writes[^1].Pwm);
+    }
+
+    [Fact]
+    public void ASave_KeepsWhetherTheFanRunsOrStands_BetweenTheTwoThresholds()
+    {
+        var time = new FakeTimeProvider();
+        var hw = Rig(temp: 30, rpm: 900);
+        var loop = new ControlLoop(hw, hw, time: time);
+        AppConfig config = Config(Fan());
+        loop.Tick(config);                                          // stopped
+
+        hw.Values["cpu"] = 39;                                      // between: 0 %, less than 2 K below the edge
+        loop.ConfigChanged();
+        Assert.Equal(FanControlState.Stopped, Only(loop.Tick(config)).State);
+
+        hw.Values["cpu"] = 45;
+        loop.Tick(config);                                          // kick
+        time.Advance(SilentStop.KickTime);
+        loop.Tick(config);
+        time.Advance(SilentStop.MinRunTime);
+        hw.Values["cpu"] = 39;
+        loop.ConfigChanged();
+        Assert.Equal(FanControlState.Curve, Only(loop.Tick(config)).State);
     }
 
     // --- the 30-s refresh and failed writes -------------------------------------------------------------------------
@@ -1016,6 +1092,27 @@ public class ControlLoopSilentStopTests
         time.Advance(1);
         Assert.Equal(FanControlState.CurveHolding, Only(loop.Tick(config)).State);
         Assert.Equal(3, hw.Writes.Count);                           // held, not written every tick
+    }
+
+    [Fact]
+    public void AStoppedFan_HeldBlind_RunsAtItsMinimum_WhereThatIsAboveTheStartPoint_AlsoOnceTheSourceIsBack()
+    {
+        var time = new FakeTimeProvider();
+        var hw = BlindRig();
+        hw.Values["gpu"] = 37;
+        var loop = new ControlLoop(hw, hw, time: time);
+        AppConfig config = Config(Fan(minPwm: 102), Curve(source: "gpu"));
+        Assert.Equal(FanControlState.Stopped, Only(loop.Tick(config)).State);
+
+        hw.Values["gpu"] = double.NaN;
+        loop.Tick(config);                                          // kick
+        time.Advance(SilentStop.KickTime);
+        loop.Tick(config);
+        Assert.Equal((byte)102, hw.Writes[^1].Pwm);
+
+        hw.Values["gpu"] = 38.5;                                    // inside the band around 37, too warm to stop
+        loop.Tick(config);
+        Assert.Equal((byte)102, hw.Writes[^1].Pwm);
     }
 
     [Fact]

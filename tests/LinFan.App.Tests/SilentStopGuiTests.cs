@@ -580,4 +580,58 @@ public sealed class SilentStopGuiTests
         Assert.Equal("Neu kalibrieren", front.StatusText);
         Assert.Contains("Einmal neu kalibrieren", front.StopAtZeroNote, StringComparison.Ordinal);
     }
+
+    // --- The switch in the curve editor's fan blocks ----------------------------------------------
+
+    [Fact]
+    public void TheBlockSwitch_SwitchesOnlyTheFansOfTheCurve_InOneStep()
+    {
+        CurveEditorController ctrl = Editor(Snapshot(FrontFan(stop: true), RearFan() with { Location = FanLocation.CaseFrontIntake }));
+        FanCheckGroup block = Assert.Single(ctrl.SelectedCurveFanGroups);
+        Assert.True(block.HasSilentStop);
+        Assert.Null(block.SilentStopAll);
+        Assert.Contains("1 von 2", block.SilentStopTooltip, StringComparison.Ordinal);
+        Assert.Contains("1 von 2", block.SilentStopName, StringComparison.Ordinal);
+
+        block.ToggleSilentStopCommand.Execute(null);
+        Assert.True(block.SilentStopAll);
+        Assert.All(ctrl.Fans, f => Assert.True(f.StopAtZero));
+        ctrl.UndoCommand.Execute(null);
+        block = Assert.Single(ctrl.SelectedCurveFanGroups);
+        Assert.Null(block.SilentStopAll);
+        Assert.False(Row(ctrl, Rear).StopAtZero);
+
+        block.Fans.Single(f => f.Fan.FanId == Front).Assigned = false; // left: the rear fan, off
+        Assert.False(block.SilentStopAll);
+        block.ToggleSilentStopCommand.Execute(null);
+        block.ToggleSilentStopCommand.Execute(null);
+        Assert.False(Row(ctrl, Rear).StopAtZero);
+        Assert.True(Row(ctrl, Front).StopAtZero); // follows another curve or none: untouched
+
+        block.Fans.Single(f => f.Fan.FanId == Rear).Assigned = false;
+        Assert.False(block.HasSilentStop);
+        Assert.True(block.ShowsSilentStop); // it stays in place, locked
+        Assert.False(block.ToggleSilentStopCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void TheBlockSwitch_StaysAway_WhenNoFanCanStop()
+    {
+        CurveEditorController ctrl = Editor(Snapshot(FrontFan(Cal(TachFront, stopPwm: null)), RearFan(Cal(TachRear, stopPwm: null))));
+        Assert.All(ctrl.SelectedCurveFanGroups, b => Assert.False(b.ShowsSilentStop));
+    }
+
+    [Fact]
+    public void TheBlockSwitch_FollowsAFansOwnSwitch()
+    {
+        CurveEditorController ctrl = Editor(Snapshot(FrontFan(), RearFan() with { Location = FanLocation.CaseFrontIntake }));
+        FanCheckGroup block = Assert.Single(ctrl.SelectedCurveFanGroups);
+        var changed = new List<string?>();
+        block.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Row(ctrl, Front).StopAtZero = true;
+
+        Assert.Contains(nameof(FanCheckGroup.SilentStopAll), changed);
+        Assert.Null(block.SilentStopAll);
+    }
 }

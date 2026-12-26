@@ -50,6 +50,8 @@ public partial class ManualControl : ObservableObject
         }
     }
 
+    private bool _takingDaemonValue; // the setting follows the daemon: nothing to send
+
     private bool SetActive(bool value)
     {
         if (!SetProperty(ref _isActive, value, nameof(IsActive)))
@@ -151,7 +153,7 @@ public partial class ManualControl : ObservableObject
 
     partial void OnPercentChanged(double value)
     {
-        if (IsActive && CanControl)
+        if (IsActive && CanControl && !_takingDaemonValue)
             _pump.Set(PwmScale.ToPwm(value));
     }
 
@@ -169,10 +171,19 @@ public partial class ManualControl : ObservableObject
     /// Mirrors whether the daemon holds a manual override for the fan. Fed by the owning row with each <b>new</b> daemon
     /// snapshot only - the GUI re-applies the last one every second, also while the daemon ticks slower, and counting
     /// those would end the grace period before the confirmation could arrive. While the switch is on and the daemon
-    /// reports none - past the grace ticks after engaging - the switch goes off.
+    /// reports none - past the grace ticks after engaging - the switch goes off. A setting that may have been lost with
+    /// its connection (<paramref name="connection"/>, see <see cref="MonitorSnapshot.Connection"/>) gives way to the power
+    /// the daemon holds (<see cref="LivePercent"/>, set before).
     /// </summary>
-    public void ApplyDaemonOverride(bool manualOverride)
+    public void ApplyDaemonOverride(bool manualOverride, int connection = 0)
     {
+        if (_pump.MayHaveLostValue(connection) && _isActive && manualOverride && LivePercent is { } held)
+        {
+            _takingDaemonValue = true;
+            Percent = held;
+            _takingDaemonValue = false;
+            _pump.Stop();
+        }
         if (!_isActive || manualOverride)
         {
             _engagePending = false;

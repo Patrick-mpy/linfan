@@ -135,7 +135,7 @@ public partial class FanRow : ObservableObject
 
     /// <summary>The fan is marked as a water pump (mirrored from the config every tick) - the table shows a badge.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SliderMinimum))]
+    [NotifyPropertyChangedFor(nameof(SliderMinimum), nameof(CalibrateTooltip))]
     private bool _isPump;
 
     /// <summary>
@@ -180,7 +180,7 @@ public partial class FanRow : ObservableObject
 
     public string CalibrateTooltip => CalibrateBlockedReason.Length > 0
         ? CalibrateBlockedReason
-        : Localizer.Instance["MainWindow.CalibrateTooltip"];
+        : Localizer.Instance[IsPump ? "MainWindow.CalibrateTooltipPump" : "MainWindow.CalibrateTooltip"];
 
     /// <summary>The daemon runs dry: it writes no fan, a manual value included.</summary>
     [ObservableProperty]
@@ -315,7 +315,8 @@ public partial class FanRow : ObservableObject
     /// The reading comes from a new daemon snapshot - the GUI applies the last one every second, also while the daemon
     /// ticks slower, and only a new one may count against a pending switch.
     /// </param>
-    public void Update(FanReading f, bool fresh = true)
+    /// <param name="connection">The connection the reading came over (<see cref="MonitorSnapshot.Connection"/>).</param>
+    public void Update(FanReading f, bool fresh = true, int connection = 0)
     {
         Name = f.Name; // Custom-Name kann sich nach dem Speichern ändern → live übernehmen
         bool hasRpm = f.Rpm is { } r && !double.IsNaN(r);
@@ -360,6 +361,14 @@ public partial class FanRow : ObservableObject
             IsManual = f.ManualOverride;
             if (!f.ManualOverride || becameManual)
                 SliderPercent = f.Pwm * 100.0 / 255; // im Auto-Modus folgt der Slider dem Live-Wert (nur Anzeige)
+        }
+        // A value lost with its connection: the slider shows what the daemon holds. Not while the fail-safe or a device
+        // action drives the fan - its PWM is not the manual value then.
+        if (fresh && _pump.MayHaveLostValue(connection) && IsManual && f.ManualOverride
+            && f.ControlState is FanControlState.Manual)
+        {
+            SliderPercent = f.Pwm * 100.0 / 255;
+            _pump.Stop();
         }
         _applyingSnapshot = false;
 

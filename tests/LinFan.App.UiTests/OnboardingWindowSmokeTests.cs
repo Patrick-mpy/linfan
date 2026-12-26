@@ -3,6 +3,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
@@ -10,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LinFan.App.Controllers;
 using LinFan.App.Controls;
+using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.App.Views;
 using LinFan.Core.Models;
@@ -235,6 +237,67 @@ public class OnboardingWindowSmokeTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal("performance", ctrl.SelectedProfileId);
+    }
+
+    /// <summary>The profiles are radio rows (the picked one not on the accent fill), and "Skip" does not look disabled.</summary>
+    [AvaloniaFact]
+    public void Onboarding_ProfileList_IsARadioList_AndSkipReadsAsAButton()
+    {
+        var (ctrl, window) = ShowWizard();
+        ctrl.CurrentStep = OnboardingStep.Airflow;
+        Dispatcher.UIThread.RunJobs();
+
+        ListBox profiles = Assert.Single(window.Find<ListBox>(), l => l.Name == "ProfileList");
+        Assert.Contains("choiceList", profiles.Classes);
+        Assert.Equal(ctrl.ProfileOptions.Count, profiles.GetVisualDescendants().OfType<Ellipse>().Count(e => e.Classes.Contains("radio")));
+
+        Button skip = Nav(window, Localizer.Instance["Onboarding.SkipWizard"]);
+        Assert.Contains("quiet", skip.Classes);
+        Assert.Equal(ResourceColor(window, "TextMuted"), ColorOf(skip.Foreground));
+    }
+
+    /// <summary>Identify is a chip beside the hardware address, so the selected fan's card does not grow by a wrapped button row.</summary>
+    [AvaloniaFact]
+    public void Onboarding_FansStep_IdentifySitsBesideTheAddress()
+    {
+        var (ctrl, window) = ShowWizard();
+        ctrl.Apply(ThreeFans(), fresh: true);
+        ctrl.CurrentStep = OnboardingStep.Fans;
+        ctrl.SelectedFan = ctrl.Fans[1];
+        Dispatcher.UIThread.RunJobs();
+
+        Button identify = Assert.Single(window.Find<Button>(), b => b.Name == "IdentifyChip");
+        TextBlock address = Assert.Single(window.Find<TextBlock>(), t => t.Text == "f2");
+        Assert.Same(ctrl.Fans[1].IdentifyCommand, identify.Command);
+        Assert.Same(address.Parent, identify.Parent);
+        Assert.True(identify.IsEffectivelyVisible);
+    }
+
+    /// <summary>
+    /// Eight fans on the fans step at the window's own size (880 × 780), in German: the list beside the case shows every
+    /// one without scrolling - the selected fan's card below it does not wrap a button row any more.
+    /// </summary>
+    [AvaloniaFact]
+    public void Onboarding_FansStep_EightFans_FitTheListWithoutScrolling()
+    {
+        var (ctrl, window) = ShowWizard();
+        ctrl.Apply(new MonitorSnapshot(
+            "test",
+            [new SensorReading("k10temp/temp1", "Tctl", SensorKind.Temperature, "°C", 50)],
+            [.. Enumerable.Range(1, 8).Select(i => new FanReading($"nct6798/pwm{i}", $"Fan {i}", 900, 100, CanControl: true))],
+            AppConfig.Empty), fresh: true);
+        ctrl.CurrentStep = OnboardingStep.Fans;
+        Dispatcher.UIThread.RunJobs();
+        for (int i = 0; i < 4; i++)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        ListBox list = Assert.Single(window.Find<ListBox>(), l => l.Name == "FanList");
+        ScrollViewer scroller = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        Assert.True(scroller.Extent.Height <= scroller.Viewport.Height + 0.5,
+            $"The list scrolls: {scroller.Extent.Height} in {scroller.Viewport.Height}");
     }
 
     private static Color ResourceColor(OnboardingWindow w, string key)

@@ -850,4 +850,21 @@ public partial class MainWindow : Window
             _onboardingWindow = null;
         }
     }
+
+    /// <summary>
+    /// An arrow at the end of the curve (or the bin at the last point) switches itself off, and with it goes the keyboard
+    /// focus: hand it to the next control of the bar that still works.
+    /// </summary>
+    private void OnPointBarClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { IsFocused: true } pressed || pressed.FindAncestorOfType<WrapPanel>() is not { } bar)
+            return;
+        NavigationMethod method = pressed.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Unspecified;
+        // Click comes before the command runs.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!pressed.IsEffectivelyEnabled)
+                bar.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("iconBtn") && b.IsEffectivelyEnabled)?.Focus(method);
+        });
+    }
 }

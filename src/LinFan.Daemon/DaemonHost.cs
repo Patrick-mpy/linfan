@@ -227,8 +227,8 @@ internal static class DaemonHost
         if (OperatingSystem.IsWindows() && (asWindowsService ?? WindowsServiceHelpers.IsWindowsService()))
         {
             AddLoopHangWatchdog(services);
-            if (fans is ISystemShutdownNotice notice)
-                AddSystemShutdownLifetime(services, notice);
+            if (fans is ISystemPowerNotice notice)
+                AddSystemPowerLifetime(services, notice);
         }
         services.AddHostedService<ControlLoopService>();
     }
@@ -238,8 +238,8 @@ internal static class DaemonHost
     /// goes to the raw backend: the wrappers around it only pass writes on.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    private static void AddSystemShutdownLifetime(IServiceCollection services, ISystemShutdownNotice notice) =>
-        services.AddSingleton<IHostLifetime>(sp => ActivatorUtilities.CreateInstance<SystemShutdownServiceLifetime>(sp, notice));
+    private static void AddSystemPowerLifetime(IServiceCollection services, ISystemPowerNotice notice) =>
+        services.AddSingleton<IHostLifetime>(sp => ActivatorUtilities.CreateInstance<SystemPowerServiceLifetime>(sp, notice));
 
     /// <summary>
     /// Over the same wrapper the loop writes through, so its latch and pump guard apply to the watchdog's restore.

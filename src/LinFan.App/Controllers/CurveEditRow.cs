@@ -35,16 +35,6 @@ public partial class CurveEditRow : ObservableObject
     /// </summary>
     public Func<Curve, double, double> CurveEvaluator => CurveEngine.Evaluate;
 
-    /// <summary>Ob die Stützpunkt-Liste aufgeklappt ist - reiner View-Zustand pro Zeile, analog
-    /// <see cref="FanAssignRow"/>.ShowAdvanced. Default eingeklappt: der Graph bleibt die primäre
-    /// Editierfläche, die Zahlenliste ist sekundäres Detail.</summary>
-    [ObservableProperty] private bool _showPoints;
-
-    /// <summary>Zusammenfassung der eingeklappten Punkte-Sektion (Header-Beschriftung).</summary>
-    public string PointsLabel => Points.Count == 1
-        ? Localizer.Instance["CurveEditRow.PointsOne"]
-        : Localizer.Instance.Format("CurveEditRow.PointsMany", Points.Count);
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Label))]
     private string _name;
@@ -203,7 +193,7 @@ public partial class CurveEditRow : ObservableObject
     /// <summary>The texts built in code follow a language switch (called by the controller).</summary>
     internal void NotifyLanguageChanged()
     {
-        OnPropertyChanged(nameof(PointsLabel));
+        NotifySelectedTexts();
         OnPropertyChanged(nameof(SmoothingHint));
         OnPropertyChanged(nameof(ActivityHint));
         OnPropertyChanged(nameof(LowerLimitLabel));
@@ -212,16 +202,43 @@ public partial class CurveEditRow : ObservableObject
             check.Sensor.Name = UndetectedName(check.Sensor.Id);
         OnPropertyChanged(nameof(SourceSummary));
         OnPropertyChanged(nameof(Label));
-        foreach (PointRow point in Points)
-            point.NotifyLanguageChanged();
+        NotifyPumpsChanged();
     }
 
-    /// <summary>Re-evaluiert das Aktiv-Badge (vom Controller bei Zuordnungswechsel aufgerufen).</summary>
+    /// <summary>
+    /// What "off" does, beside the name of a curve that is off: the fans go to hardware auto - a pump never does, it runs
+    /// at full speed instead (ARCHITECTURE §7.4).
+    /// </summary>
+    public string OffLabel
+    {
+        get
+        {
+            List<FanAssignRow> fans = AssignedFans.ToList();
+            int pumps = fans.Count(f => f.IsPump);
+            return Localizer.Instance[pumps == 0 ? "MainWindow.CurveOffHardwareAuto"
+                : pumps == fans.Count ? "MainWindow.CurveOffFullSpeed"
+                : "MainWindow.CurveOffHardwareAutoPump"];
+        }
+    }
+
+    /// <summary>Tooltip of the curve's on/off switch - with a pump among its fans it says the pump runs at full speed.</summary>
+    public string ToggleTooltip =>
+        Localizer.Instance[AssignedFans.Any(f => f.IsPump) ? "Overview.LoopToggleTooltipPump" : "MainWindow.CurveToggleTooltip"];
+
+    /// <summary>A fan was assigned, unassigned or marked as a pump: the texts about "off" follow.</summary>
+    internal void NotifyPumpsChanged()
+    {
+        OnPropertyChanged(nameof(OffLabel));
+        OnPropertyChanged(nameof(ToggleTooltip));
+    }
+
+    /// <summary>Re-evaluates the active badge (called by the controller when the assignment changes).</summary>
     public void NotifyActiveChanged()
     {
         OnPropertyChanged(nameof(IsActive));
         OnPropertyChanged(nameof(ActivityHint));
         OnPropertyChanged(nameof(AssignedFans));
+        NotifyPumpsChanged();
         NotifyLimitsChanged();
     }
 
@@ -381,7 +398,7 @@ public partial class CurveEditRow : ObservableObject
     private PointRow CreatePointRow(decimal temperature, decimal percent)
     {
         var row = new PointRow(temperature, percent);
-        // The row's own command, so the remove button and Delete in the chart share one rule.
+        // The row's own command, so the bar's button and Delete in the chart share one rule.
         row.RemoveCommand = new RelayCommand(() =>
         {
             if (CanRemovePoint)
@@ -390,19 +407,153 @@ public partial class CurveEditRow : ObservableObject
         return row;
     }
 
-    /// <summary>Inserts before the first hotter point - a sorted list stays sorted, so the numbering follows the curve.</summary>
+    // --- The selected point (the chart's marked handle, the bar below it) --------------------------
+
+    private PointRow? _selectedPoint;
+
+    /// <summary>
+    /// The point the bar below the chart edits. There always is one while the curve has points: the first to begin with, a
+    /// neighbour once it is removed. View state, no edit. Anything that is not a point of this curve is ignored.
+    /// </summary>
+    public PointRow? SelectedPoint
+    {
+        get => _selectedPoint;
+        set
+        {
+            if (value is not null && Points.Contains(value))
+                SetSelectedPoint(value);
+        }
+    }
+
+    private void SetSelectedPoint(PointRow? point)
+    {
+        if (ReferenceEquals(_selectedPoint, point))
+            return;
+        _selectedPoint = point;
+        OnPropertyChanged(nameof(SelectedPoint));
+        OnPropertyChanged(nameof(HasSelectedPoint));
+        NotifySelectedPosition();
+        NotifySelectedBounds();
+        OnPropertyChanged(nameof(SelectedTemperature));
+        OnPropertyChanged(nameof(SelectedPercent));
+    }
+
+    /// <summary>False only for a curve without any point.</summary>
+    public bool HasSelectedPoint => _selectedPoint is not null;
+
+    /// <summary>
+    /// The selected point's place on the curve, from 0; <c>-1</c> without points. A place past the end selects the last. While
+    /// <see cref="ConfigChanged"/> reports an added or removed point it is still the place before that: undo goes back there.
+    /// </summary>
+    internal int SelectedPointIndex
+    {
+        get => _selectedPointIndex;
+        set
+        {
+            if (Points.Count > 0 && value >= 0)
+                SetSelectedPoint(Points[Math.Min(value, Points.Count - 1)]);
+        }
+    }
+
+    private int _selectedPointIndex = -1;
+
+    /// <summary>„Punkt 2 von 5".</summary>
+    public string SelectedPointLabel => HasSelectedPoint
+        ? Localizer.Instance.Format("CurveEditRow.SelectedPoint", SelectedPointIndex + 1, Points.Count)
+        : Localizer.Instance["CurveEditRow.NoPoint"];
+
+    /// <summary>
+    /// The selected point's temperature. As when dragging it, it stays between the neighbouring points
+    /// (<see cref="SelectedTemperatureMin"/>, <see cref="SelectedTemperatureMax"/>).
+    /// </summary>
+    public decimal SelectedTemperature
+    {
+        get => _selectedPoint?.Temperature ?? 0;
+        set
+        {
+            if (_selectedPoint is { } point)
+                point.Temperature = Math.Clamp(value, SelectedTemperatureMin, SelectedTemperatureMax);
+        }
+    }
+
+    /// <summary>The lowest temperature the selected point can take. It always covers the present one, also without any room.</summary>
+    public decimal SelectedTemperatureMin => _selectedPoint is { } p ? Math.Min(p.Temperature, SelectedBounds(p).Lo) : 0;
+
+    /// <summary>The highest temperature the selected point can take, see <see cref="SelectedTemperatureMin"/>.</summary>
+    public decimal SelectedTemperatureMax => _selectedPoint is { } p ? Math.Max(p.Temperature, SelectedBounds(p).Hi) : 0;
+
+    private (decimal Lo, decimal Hi) SelectedBounds(PointRow point) =>
+        point.TemperatureBounds(Points, (decimal)ConfigSanitizer.MaxPointTempC);
+
+    /// <summary>The selected point's power in percent.</summary>
+    public decimal SelectedPercent
+    {
+        get => _selectedPoint?.Percent ?? 0;
+        set
+        {
+            if (_selectedPoint is { } point)
+                point.Percent = Math.Clamp(value, 0, 100);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSelectPreviousPoint))]
+    private void SelectPreviousPoint() => SelectedPointIndex--;
+
+    private bool CanSelectPreviousPoint() => SelectedPointIndex > 0;
+
+    [RelayCommand(CanExecute = nameof(CanSelectNextPoint))]
+    private void SelectNextPoint() => SelectedPointIndex++;
+
+    private bool CanSelectNextPoint() => HasSelectedPoint && SelectedPointIndex < Points.Count - 1;
+
+    /// <summary>Accessible names of the bar's fields: which point they belong to is only next to them.</summary>
+    public string SelectedTemperatureName => Localizer.Instance.Format("CurveEditRow.SelectedTemperatureName", SelectedPointIndex + 1);
+
+    public string SelectedPercentName => Localizer.Instance.Format("CurveEditRow.SelectedPercentName", SelectedPointIndex + 1);
+
+    /// <summary>The remove button's tooltip; the last point stays, and it says so.</summary>
+    public string RemovePointTooltip =>
+        Localizer.Instance[CanRemovePoint ? "MainWindow.RemovePointTooltip" : "CurveEditRow.LastPointTooltip"];
+
+    private void NotifySelectedBounds()
+    {
+        OnPropertyChanged(nameof(SelectedTemperatureMin));
+        OnPropertyChanged(nameof(SelectedTemperatureMax));
+    }
+
+    private void NotifySelectedPosition()
+    {
+        _selectedPointIndex = _selectedPoint is null ? -1 : Points.IndexOf(_selectedPoint);
+        NotifySelectedTexts();
+        SelectPreviousPointCommand.NotifyCanExecuteChanged();
+        SelectNextPointCommand.NotifyCanExecuteChanged();
+    }
+
+    private void NotifySelectedTexts()
+    {
+        OnPropertyChanged(nameof(SelectedPointLabel));
+        OnPropertyChanged(nameof(SelectedTemperatureName));
+        OnPropertyChanged(nameof(SelectedPercentName));
+        OnPropertyChanged(nameof(RemovePointTooltip));
+    }
+
+    /// <summary>
+    /// Inserts before the first hotter point - a sorted list stays sorted, so its order is the curve's - and selects the new one.
+    /// </summary>
     private void InsertPoint(decimal temperature, decimal percent)
     {
         int index = 0;
         while (index < Points.Count && Points[index].Temperature <= temperature)
             index++;
-        Points.Insert(index, CreatePointRow(temperature, percent));
+        PointRow row = CreatePointRow(temperature, percent);
+        Points.Insert(index, row);
+        SelectedPoint = row;
     }
 
     private bool IsTemperatureFree(decimal temperature) => Points.All(p => p.Temperature != temperature);
 
     /// <summary>
-    /// The point „Punkt hinzufügen" adds: 10 °C above the hottest point at its percentage; once that point is above
+    /// The point the Insert key adds in the chart: 10 °C above the hottest point at its percentage; once that point is above
     /// 90 °C, halfway between it and the one before. <c>null</c> when there is no room (point limit, or the
     /// temperature is taken).
     /// </summary>
@@ -461,15 +612,15 @@ public partial class CurveEditRow : ObservableObject
             foreach (PointRow row in added.OfType<PointRow>())
                 row.PropertyChanged += OnPointPropertyChanged;
 
-        for (int i = 0; i < Points.Count; i++)
-        {
-            Points[i].Number = i + 1;
-            (Points[i].RemoveCommand as IRelayCommand)?.NotifyCanExecuteChanged(); // the count crossed 1 or not
-        }
+        foreach (PointRow row in Points)
+            (row.RemoveCommand as IRelayCommand)?.NotifyCanExecuteChanged(); // the count crossed 1 or not
+        RaiseConfigChanged(); // Stützpunkt hinzugefügt/entfernt - before the selection follows, see SelectedPointIndex
+        if (_selectedPoint is null || !Points.Contains(_selectedPoint))
+            SetSelectedPoint(Points.Count == 0 ? null : Points[Math.Clamp(e.OldStartingIndex, 0, Points.Count - 1)]);
+        NotifySelectedPosition(); // its number or the count may have changed
+        NotifySelectedBounds();
         NotifyAddPointChanged();
-        OnPropertyChanged(nameof(PointsLabel)); // Zähler im eingeklappten Header folgt Add/Remove
         RecomputeDecreasing();
-        RaiseConfigChanged();                   // Stützpunkt hinzugefügt/entfernt
     }
 
     private void OnPointPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -477,7 +628,12 @@ public partial class CurveEditRow : ObservableObject
         if (e.PropertyName is nameof(PointRow.Temperature) or nameof(PointRow.Percent))
         {
             if (e.PropertyName == nameof(PointRow.Temperature))
+            {
                 NotifyAddPointChanged(); // which temperatures are taken changed
+                NotifySelectedBounds();
+            }
+            if (ReferenceEquals(sender, _selectedPoint))
+                OnPropertyChanged(e.PropertyName == nameof(PointRow.Temperature) ? nameof(SelectedTemperature) : nameof(SelectedPercent));
             RecomputeDecreasing();
             RaiseConfigChanged();               // Stützpunkt-Wert geändert
         }

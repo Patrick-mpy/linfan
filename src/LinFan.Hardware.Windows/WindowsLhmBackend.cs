@@ -47,7 +47,7 @@ namespace LinFan.Hardware.Windows;
 /// </para>
 /// </summary>
 public sealed class WindowsLhmBackend : ISensorBackend, IFanController, IBackendDiagnostics, IHeldChannels,
-    IHardwareRescan, ISystemShutdownNotice
+    IHardwareRescan, ISystemPowerNotice, IResumeDetection
 {
     /// <summary>
     /// LHM 0.9.6 reaches the mainboard's sensor chip and the CPU only through the PawnIO driver (WinRing0 is gone);
@@ -112,6 +112,17 @@ public sealed class WindowsLhmBackend : ISensorBackend, IFanController, IBackend
 
     /// <summary>Windows is powering off or restarting (<see cref="SystemShuttingDown"/>); set once, never cleared.</summary>
     private volatile bool _systemShuttingDown;
+
+    /// <summary>1 once Windows reported a wake-up (<see cref="SystemResumed"/>) nobody asked about yet.</summary>
+    private int _resumed;
+
+    /// <summary>
+    /// Channels whose next software write has to reach the chip whatever LHM believes is there: LHM forwards a write only
+    /// when its mode or value changes (0.9.6), but the chip lost both in a sleep. Filled by
+    /// <see cref="ResumedSinceLastCheck"/>, emptied per channel once a software write went through. Guarded by
+    /// <see cref="_gate"/>.
+    /// </summary>
+    private readonly HashSet<FanId> _writeAgain = new();
 
     /// <summary>
     /// LHM's <c>Computer.Close()</c> would write fans here: a control outside the Super-I/O and the GPUs exists in LHM's
@@ -247,13 +258,17 @@ public sealed class WindowsLhmBackend : ISensorBackend, IFanController, IBackend
 
     /// <summary>
     /// The only place that calls LHM's <c>SetSoftware</c> (caller holds <see cref="_gate"/>): records a channel without a
-    /// working hand-back in <see cref="_autoLost"/> first - also if the write throws, LHM may have saved before.
+    /// working hand-back in <see cref="_autoLost"/> first - also if the write throws, LHM may have saved before. After a
+    /// sleep a neighbouring value goes first, so LHM forwards <paramref name="percent"/> even if it is what LHM remembers.
     /// </summary>
     private void SetSoftwareLocked(ControlChannel fan, ILhmControl control, float percent)
     {
         if (fan.HandBack != HandBack.FirmwareAuto)
             _autoLost.Add(fan.Id);
+        if (_writeAgain.Contains(fan.Id))
+            control.SetSoftware(percent >= 100f ? 99f : 100f);
         control.SetSoftware(percent);
+        _writeAgain.Remove(fan.Id); // only now: a write that threw is due again
     }
 
     /// <summary>
@@ -447,7 +462,7 @@ public sealed class WindowsLhmBackend : ISensorBackend, IFanController, IBackend
                         // fan manual at a saved value or a controller's fixed one. The channel behaves like one without
                         // an auto mode instead: full speed (written only if it is not there already - the loop asks
                         // every tick) and KeptAtFullSpeedException, which callers handle as "no auto mode".
-                        if (!AtFullSpeed(control))
+                        if (!AtFullSpeed(control) || _writeAgain.Contains(id))
                         {
                             _written.Add(id);
                             SetSoftwareLocked(fan, control, 100);
@@ -637,6 +652,26 @@ public sealed class WindowsLhmBackend : ISensorBackend, IFanController, IBackend
 
     /// <inheritdoc/>
     public void SystemShuttingDown() => _systemShuttingDown = true;
+
+    /// <inheritdoc/>
+    public void SystemResumed() => Interlocked.Exchange(ref _resumed, 1);
+
+    /// <inheritdoc/>
+    public bool ResumedSinceLastCheck()
+    {
+        if (Interlocked.Exchange(ref _resumed, 0) == 0)
+            return false;
+        lock (_gate)
+        {
+            // Every channel: the mark alone writes nothing, so one this process never wrote stays as it is.
+            _writeAgain.UnionWith(_catalog.Fans.Values.Where(f => f.CanControl).Select(f => f.Id));
+        }
+        return true;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Like a start: a USB controller's channel this process never wrote is left to its controller.</remarks>
+    public bool ResumedStateUnknown => false;
 
     /// <inheritdoc/>
     public void SetHeldChannels(IReadOnlySet<string> fanIds)

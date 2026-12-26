@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: LinFan.LinFan
+PackageVersion: @VERSION@
+InstallerType: inno
+Scope: machine
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RESTARTEXITCODE=3010
+  SilentWithProgress: /SP- /SILENT /SUPPRESSMSGBOXES /NORESTART /RESTARTEXITCODE=3010
+ExpectedReturnCodes:
+- InstallerReturnCode: 3010
+  ReturnResponse: rebootRequiredToFinish
+- InstallerReturnCode: 7
+  ReturnResponse: packageInUse
+- InstallerReturnCode: 10
+  ReturnResponse: contactSupport
+  ReturnResponseUrl: https://github.com/Patrick-mpy/linfan/issues
+UpgradeBehavior: install
+ElevationRequirement: elevatesSelf
+ProductCode: LinFan_is1
+AppsAndFeaturesEntries:
+- DisplayName: LinFan Fan Control
+  Publisher: LinFan
+  ProductCode: LinFan_is1
+Dependencies:
+  PackageDependencies:
+  - PackageIdentifier: namazso.PawnIO
+    MinimumVersion: 2.0.0
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/Patrick-mpy/linfan/releases/download/v@VERSION@/LinFan-Setup-@VERSION@-win-x64.exe
+  InstallerSha256: @SHA256@
+ManifestType: installer
+ManifestVersion: 1.28.0

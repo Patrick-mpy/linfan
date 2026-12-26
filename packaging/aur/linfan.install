@@ -1,0 +1,78 @@
+# pacman scriptlets for linfan-bin. The service is not enabled on install (Arch convention) - the user decides when the
+# daemon takes over the fans. Before an upgrade or removal every daemon running from /opt/linfan is stopped while its
+# files are still in place: on stop it hands every fan back to the hardware, and the unit's ExecStopPost restore runs
+# that same binary - after a removal it would be gone.
+
+_unit=linfan-daemon.service
+_was_active=/run/linfan-bin.was-active
+
+# Stops the service, then any LinFan.Daemon still running from /opt/linfan outside it (started by hand, or a system
+# without systemd). SIGTERM runs the daemon's own restore; it gets as long as the unit's TimeoutStopSec plus a margin.
+_stop_daemons() {
+  if [ -d /run/systemd/system ]; then
+    systemctl stop "$_unit" || true
+    if systemctl -q is-active "$_unit"; then
+      echo "==> LinFan: WARNING - $_unit is still running; it may run on replaced files until it is restarted."
+    fi
+  fi
+  local pids="" pid
+  for pid in $(pgrep -x LinFan.Daemon); do
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = /opt/linfan/LinFan.Daemon ] && pids="$pids $pid"
+  done
+  [ -n "$pids" ] || return 0
+  echo "==> LinFan: stopping a daemon running outside the service (PID$pids) - its fans go back to the hardware."
+  kill -TERM $pids 2>/dev/null || true
+  local i
+  for i in $(seq 1 25); do
+    kill -0 $pids 2>/dev/null || return 0
+    sleep 1
+  done
+  echo "==> LinFan: WARNING - PID$pids did not stop; check the fans."
+}
+
+post_install() {
+  cat <<EOF
+==> LinFan: start the daemon and let your user reach it without sudo:
+      sudo systemctl enable --now $_unit
+      sudo usermod -aG linfan \$USER     (then log out and back in)
+    Then start 'linfan' or LinFan from the app menu.
+    Writing PWM may need a driver option first (e.g. thinkpad_acpi fan_control=1):
+    https://github.com/Patrick-mpy/linfan/blob/main/docs/HARDWARE.md
+EOF
+  if [ -e /etc/systemd/system/$_unit ]; then
+    echo "==> LinFan: WARNING - /etc/systemd/system/$_unit (from a tarball or .run install) overrides this package's unit; delete it."
+  fi
+}
+
+pre_upgrade() {
+  rm -f "$_was_active"
+  if [ -d /run/systemd/system ] && systemctl -q is-active "$_unit"; then
+    touch "$_was_active"
+  fi
+  _stop_daemons
+}
+
+post_upgrade() {
+  [ -d /run/systemd/system ] || return 0
+  systemctl daemon-reload
+  # Back on where it ran before the upgrade; restart also replaces a daemon whose stop failed.
+  if [ -e "$_was_active" ] || systemctl -q is-active "$_unit"; then
+    systemctl restart "$_unit" || echo "==> LinFan: WARNING - $_unit did not start again; see journalctl -u $_unit."
+  fi
+  rm -f "$_was_active"
+  echo "==> LinFan: restart the LinFan app if it is open, so it runs the new version."
+}
+
+pre_remove() {
+  if [ -d /run/systemd/system ]; then
+    systemctl disable "$_unit" 2>/dev/null || true
+  fi
+  _stop_daemons
+}
+
+post_remove() {
+  cat <<EOF
+==> LinFan: the configuration in /etc/linfan is kept. A sensor driver the setup assistant made load at boot is listed in
+    /etc/modules-load.d/linfan.conf - remove it if you no longer want it.
+EOF
+}

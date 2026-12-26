@@ -160,4 +160,19 @@ public class RunGateTests
         host.Cancel();
         Assert.True(token.IsCancellationRequested); // Shutdown (Host-Token) bricht den Lauf ab
     }
+
+    [Fact]
+    public void TryPublish_OnlyWhileTheRunIsNotCanceled()
+    {
+        var gate = new RunGate(CancellationToken.None);
+        int published = 0;
+        Assert.False(gate.TryPublish(() => published++)); // no run
+
+        gate.TryBegin(out _);
+        Assert.True(gate.TryPublish(() => published++));
+        gate.Cancel();
+        Assert.False(gate.TryPublish(() => published++));
+
+        Assert.Equal(1, published);
+    }
 }

@@ -61,6 +61,208 @@ public class LinuxAutoModeTests
         Assert.Equal(expected, Enable(chip));
     }
 
+    /// <summary>
+    /// A firmware that takes a stopped fan over may see no reason to start it (an NCT6776 held PWM 0 below its target
+    /// temperature), so every way back leads over full speed.
+    /// </summary>
+    [Fact]
+    public void AFanLinFanStopped_IsHandedBackFromFullSpeed()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        string pwm = Path.Combine(chip, "pwm1");
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+
+        backend.SetPwm(Pwm1, 0);
+        backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal(("255", "5"), (File.ReadAllText(pwm), Enable(chip)));
+
+        backend.SetPwm(Pwm1, 0);
+        backend.RestoreDefaults();
+        Assert.Equal(("255", "5"), (File.ReadAllText(pwm), Enable(chip)));
+
+        // A killed daemon's fan: the CLI's restore wrote nothing itself, the mode alone tells.
+        backend.SetPwm(Pwm1, 0);
+        new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot).RestoreDefaults();
+        Assert.Equal(("255", "2"), (File.ReadAllText(pwm), Enable(chip)));   // no record of the 5 without its file
+
+        backend.SetPwm(Pwm1, 0);
+        backend.Dispose();
+        Assert.Equal(("255", "5"), (File.ReadAllText(pwm), Enable(chip)));
+    }
+
+    /// <summary>
+    /// The mode is no proof the fan is fast: nct6775 may still report 0 (full speed) from its cache after a low value, and
+    /// a firmware that took the fan over by itself did so at LinFan's low value.
+    /// </summary>
+    [Theory]
+    [InlineData("0")]
+    [InlineData("5")]
+    [InlineData("garbage")]                       // unreadable
+    public void ADrivenFan_IsHandedBackFromFullSpeed_WhateverItsModeReads(string mode)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        string pwm = Path.Combine(chip, "pwm1");
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+
+        foreach (Action handBack in new Action[]
+            { () => backend.SetMode(Pwm1, FanMode.Auto), backend.RestoreDefaults, backend.Dispose })
+        {
+            backend.SetPwm(Pwm1, 0);
+            File.WriteAllText(Path.Combine(chip, "pwm1_enable"), mode);
+            handBack();
+            Assert.Equal(("255", "5"), (File.ReadAllText(pwm), Enable(chip)));
+        }
+    }
+
+    /// <summary>A process that did not drive the fan (the CLI's auto after a killed run) cannot tell: full speed, once.</summary>
+    [Fact]
+    public void AFanWhoseModeCannotBeRead_GetsFullSpeedOnce_NotWithEveryTick()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig, enable: "garbage");
+        string pwm = Path.Combine(chip, "pwm1");
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+
+        backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal(("255", "2"), (File.ReadAllText(pwm), Enable(chip)));
+
+        File.WriteAllText(pwm, "90");                                          // the firmware's own value
+        File.WriteAllText(Path.Combine(chip, "pwm1_enable"), "garbage");
+        backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal(("90", "2"), (File.ReadAllText(pwm), Enable(chip)));
+
+        File.WriteAllText(Path.Combine(chip, "pwm1_enable"), "garbage");
+        backend.RestoreDefaults();                                             // a restore relies on nothing before it
+        Assert.Equal("255", File.ReadAllText(pwm));
+    }
+
+    /// <summary>A driver that keeps reading manual is not driven to full speed every tick; a later manual is raised.</summary>
+    [Fact]
+    public void AFanReadingManualAfterItsHandBack_IsRaisedAgain_OnlyOnceItsModeReadAuto()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        string pwm = Path.Combine(chip, "pwm1"), enable = Path.Combine(chip, "pwm1_enable");
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+        backend.SetPwm(Pwm1, 0);
+        backend.SetMode(Pwm1, FanMode.Auto);
+
+        File.WriteAllText(pwm, "90");
+        File.WriteAllText(enable, "1");                 // the driver never says auto
+        backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal("90", File.ReadAllText(pwm));
+
+        backend.SetMode(Pwm1, FanMode.Auto);            // reads auto
+        File.WriteAllText(pwm, "0");
+        File.WriteAllText(enable, "1");                 // another program stops the fan
+        backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal(("255", "5"), (File.ReadAllText(pwm), Enable(chip)));
+    }
+
+    [Fact]
+    public void AHandBackThatFailedAltogether_IsMadeUpFor_FromFullSpeed()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/dev/full"))
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        string pwm = Path.Combine(chip, "pwm1"), enable = Path.Combine(chip, "pwm1_enable");
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+        backend.SetPwm(Pwm1, 0);
+        foreach (string file in new[] { pwm, enable })
+        {
+            File.Delete(file);
+            File.CreateSymbolicLink(file, "/dev/full");
+        }
+        Assert.ThrowsAny<Exception>(() => backend.SetMode(Pwm1, FanMode.Auto));
+
+        File.Delete(pwm);
+        File.WriteAllText(pwm, "0");
+        File.Delete(enable);
+        File.WriteAllText(enable, "1");
+        backend.SetMode(Pwm1, FanMode.Auto);
+
+        Assert.Equal("255", File.ReadAllText(pwm));
+        Assert.NotEqual("1", Enable(chip));
+    }
+
+    /// <summary>Full speed after the auto mode would come too late: the firmware has taken the low value over then.</summary>
+    [Fact]
+    public void TheFullSpeed_GoesOutBeforeTheAutoMode()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+        backend.SetPwm(Pwm1, 0);
+        // Both files the same one: it ends up holding the last write.
+        File.Delete(Path.Combine(chip, "pwm1"));
+        File.CreateSymbolicLink(Path.Combine(chip, "pwm1"), Path.Combine(chip, "pwm1_enable"));
+
+        backend.SetMode(Pwm1, FanMode.Auto);
+
+        Assert.Equal("5", Enable(chip).Trim());
+    }
+
+    [Fact]
+    public void AFanThatTakesNoFullSpeed_StillGoesToTheFirmware_AndIsNamed()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/dev/full"))
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        string pwm = Path.Combine(chip, "pwm1");
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+        var warnings = new List<string>();
+        backend.RuntimeWarning += warnings.Add;
+        backend.SetPwm(Pwm1, 0);
+        File.Delete(pwm);
+        File.CreateSymbolicLink(pwm, "/dev/full");
+
+        backend.SetMode(Pwm1, FanMode.Auto);
+        Assert.Equal("5", Enable(chip));
+        Assert.Contains("full speed not settable", Assert.Single(warnings));
+
+        backend.SetMode(Pwm1, FanMode.Manual);
+        backend.RestoreDefaults();
+        Assert.Equal("5", Enable(chip));
+        Assert.Contains("full speed not settable", Assert.Single(backend.LastRestoreProblems));
+    }
+
+    [Fact]
+    public void AFanTheFirmwareAlreadyHas_KeepsItsValue()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var rig = new FakeSysfs();
+        string chip = NuvotonChip(rig);
+        var backend = new LinuxHwmonBackend(rig.HwmonRoot, rig.ModuleRoot);
+
+        backend.SetMode(Pwm1, FanMode.Auto);   // the loop, every tick, for a fan without a curve
+        backend.RestoreDefaults();
+
+        Assert.Equal(("120", "5"), (File.ReadAllText(Path.Combine(chip, "pwm1")), Enable(chip)));
+    }
+
     [Fact]
     public void TheFirstProcessThatWrites_RecordsTheMode_AndALaterOneHandsBackToIt()
     {

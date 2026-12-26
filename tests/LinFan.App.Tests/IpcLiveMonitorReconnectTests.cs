@@ -202,4 +202,36 @@ public sealed class IpcLiveMonitorReconnectTests
         await WaitUntilAsync(() => monitor.RequestReconnectAsync() is { IsCompleted: true, Result: false });
         Assert.True(monitor.Read().Connected);
     }
+
+    /// <summary>Whoever sent something over an earlier connection sees from the count that it may not have arrived.</summary>
+    [Fact]
+    public async Task EveryConnection_HasItsOwnNumber()
+    {
+        int made = 0;
+        await using var monitor = new IpcLiveMonitor(() => new DroppingClient(drops: ++made == 1), TimeSpan.FromMilliseconds(1));
+
+        await WaitUntilAsync(() => monitor.Read() is { Connected: true, Connection: 2 });
+        await Task.Delay(50);
+
+        Assert.Equal(2, monitor.Read().Connection);
+    }
+
+    /// <summary>Streams one snapshot; then the connection ends (<paramref name="drops"/>) or stays.</summary>
+    private sealed class DroppingClient(bool drops) : IIpcClient
+    {
+        public string? ConnectedPath => null;
+
+        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+        public async IAsyncEnumerable<IpcSnapshot?> ReadSnapshotsAsync([EnumeratorCancellation] CancellationToken ct = default)
+        {
+            yield return new IpcSnapshot(DaemonStatus.Active, false, 40, Array.Empty<IpcSensor>(), Array.Empty<IpcFan>());
+            if (!drops)
+                await Task.Delay(Timeout.Infinite, ct);
+        }
+
+        public Task SendCommandAsync(IpcCommand command, CancellationToken ct = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 }

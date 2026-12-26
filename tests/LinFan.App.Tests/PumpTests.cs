@@ -331,6 +331,65 @@ public sealed class PumpTests
         Assert.Equal("Ab wann die Pumpe anläuft und welcher Sensor ihre Drehzahl misst.", row.CalibrationDesc);
     }
 
+    /// <summary>Max, calibrate and couple say pump on a pump's row - none of them calls it a fan.</summary>
+    [Fact]
+    public void ThePumpsRow_SpeaksOfThePump_InMaxCalibrateAndCoupleTooltips()
+    {
+        FanAssignRow row = Row();
+        Assert.Contains("der Lüfter", row.MaxTooltip);
+        Assert.Contains("der Lüfter", row.CalibrateTooltip);
+        Assert.Contains("dieses Lüfters", row.CoupleSensorTooltip);
+
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        row.IsPump = true;
+
+        Assert.Contains(nameof(FanAssignRow.MaxTooltip), changed);
+        Assert.Contains(nameof(FanAssignRow.CalibrateTooltip), changed);
+        Assert.Contains(nameof(FanAssignRow.CoupleSensorTooltip), changed);
+        Assert.Equal("Obergrenze: die Pumpe wird nie über diese Leistung geregelt.", row.MaxTooltip);
+        Assert.StartsWith("Findet heraus, ab welcher Leistung die Pumpe", row.CalibrateTooltip, StringComparison.Ordinal);
+        Assert.StartsWith("Sucht den Drehzahl-Sensor dieser Pumpe", row.CoupleSensorTooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheOverviewsPumpRow_SpeaksOfThePump_InTheCalibrateTooltip()
+    {
+        var row = new FanRow("p1", "Pump");
+        Assert.Contains("der Lüfter", row.CalibrateTooltip);
+
+        row.IsPump = true;
+
+        Assert.StartsWith("Findet heraus, ab welcher Leistung die Pumpe", row.CalibrateTooltip, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// "Off" hands a curve's fans to hardware auto - never a pump, which runs at full speed: the label beside a curve that
+    /// is off and its switch's tooltip say so where a pump follows the curve.
+    /// </summary>
+    [Fact]
+    public void ACurveDrivingAPump_SaysThePumpRunsAtFullSpeedWhenOff()
+    {
+        var fans = new ObservableCollection<FanAssignRow>();
+        var curve = new CurveEditRow("c1", "Kurve", [], SensorAggregation.Max, 0m, new ObservableCollection<SensorOption>(), fans: fans);
+        var curves = new ObservableCollection<CurveEditRow> { curve };
+        var fan = new FanAssignRow(new FanConfig { FanId = "f1" }, curve, curves, canControl: true);
+        var pump = new FanAssignRow(new FanConfig { FanId = "p1", IsPump = true }, curve, curves, canControl: true);
+
+        fans.Add(fan);
+        Assert.Equal("aus → Hardware-Auto", curve.OffLabel);
+        Assert.Equal(Localizer.Instance["MainWindow.CurveToggleTooltip"], curve.ToggleTooltip);
+
+        fans.Add(pump);
+        curve.NotifyActiveChanged();
+        Assert.Equal("aus → Hardware-Auto, Pumpen auf voller Drehzahl", curve.OffLabel);
+        Assert.Equal(Localizer.Instance["Overview.LoopToggleTooltipPump"], curve.ToggleTooltip);
+
+        fan.Selected = null;
+        curve.NotifyActiveChanged();
+        Assert.Equal("aus → volle Drehzahl", curve.OffLabel);
+    }
+
     [Fact]
     public void DeviceIndex_MarksAndUnmarks_AndALostSelectionKeepsTheMarking()
     {

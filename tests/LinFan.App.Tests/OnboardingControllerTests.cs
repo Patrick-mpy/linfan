@@ -1003,7 +1003,7 @@ public sealed class OnboardingControllerTests
         Assert.Equal(1, ctrl.CalibrationFanCount);
         Assert.Equal(1, ctrl.CalibrationFanIndex);
         Assert.StartsWith("„Lüfter 1“ wird gerade gemessen", ctrl.CalibrationQuestion, StringComparison.Ordinal);
-        Assert.Equal("Kalibrierung: Lüfter 1 von 1", ctrl.CalibrationTitle);
+        Assert.Equal("Kalibrierung: „Lüfter 1“", ctrl.CalibrationTitle); // one device: named, no "1 of 1"
         Assert.Same(ctrl.ControllableFans[0], ctrl.SelectedFan); // the selection follows the fan being measured
         Assert.Equal(OnboardingCalibrationState.Running, ctrl.ControllableFans[0].CalibrationState);
 
@@ -2893,7 +2893,7 @@ public sealed class OnboardingControllerTests
         Assert.Empty(Snap(h.CalStarts));
         Assert.Equal(1, Count(h.TachCancels)); // the coordinator is free again
         Assert.Equal(OnboardingCalibrationState.Pending, h.Ctrl.Fans[0].CalibrationState);
-        Assert.Equal(OnboardingCalibrationCard.Finished, h.Ctrl.CalibrationCard);
+        Assert.Equal(OnboardingCalibrationCard.NothingMeasured, h.Ctrl.CalibrationCard);
     }
 
     [Fact]
@@ -3029,7 +3029,7 @@ public sealed class OnboardingControllerTests
         Assert.True(Count(h.TachCancels) >= 1); // Kopplung abgebrochen
         Assert.False(h.Ctrl.IsCalibrating);
         Assert.Equal(OnboardingCalibrationCard.Stopped, h.Ctrl.CalibrationCard);
-        Assert.Equal("Kalibriert sind 0 von 1 Lüftern. Den Rest kannst du später unter Einstellungen › Lüfter kalibrieren.",
+        Assert.Equal("„Lüfter 1“ ist nicht kalibriert. Kalibrieren kannst du später unter Einstellungen › Lüfter.",
             h.Ctrl.CalibrationText);
         Assert.Equal(OnboardingCalibrationState.Pending, h.Ctrl.ControllableFans[0].CalibrationState);
         Assert.True(h.Ctrl.BackCommand.CanExecute(null));
@@ -3066,7 +3066,7 @@ public sealed class OnboardingControllerTests
         Assert.Equal(OnboardingCalibrationState.Pending, first.CalibrationState);
         Assert.Equal(OnboardingCalibrationState.Done, ctrl.Fans[1].CalibrationState);
         Assert.Equal(OnboardingCalibrationCard.Finished, ctrl.CalibrationCard);
-        Assert.Equal("Kalibrierung fertig: 1 von 1 Lüftern", ctrl.CalibrationTitle); // only the fans LinFan drives
+        Assert.Equal("Kalibrierung fertig", ctrl.CalibrationTitle); // only the fans LinFan drives: one, so no "1 of 1"
         Assert.True(ctrl.CanRecalibrate);
     }
 
@@ -3436,5 +3436,124 @@ public sealed class OnboardingControllerTests
 
         Assert.Equal(3, ctrl.Fans.Count);
         Assert.Equal("Front", ctrl.Fans[0].Name);
+    }
+
+    // Runs the assistant's calibration over fans f1 and f2 (f1 fails, f2 is measured) in the given service config.
+    private static async Task<OnboardingController> CalibrateTwo(AppConfig config)
+    {
+        int starts = 0;
+        var ctrl = new OnboardingController(
+            sendStartCalibration: _ => { Interlocked.Increment(ref starts); return Task.CompletedTask; },
+            sendCancelCalibration: () => Task.CompletedTask,
+            sendConfig: _ => Task.FromResult(true),
+            onClose: () => { });
+        var fans = new[]
+        {
+            new FanReading("f1", "nct6798 pwm1", 0, 0, CanControl: true),
+            new FanReading("f2", "nct6798 pwm2", 0, 0, CanControl: true),
+        };
+        ctrl.Apply(MakeSnapshot(fans: fans, config: config), fresh: true);
+        Task run = ctrl.CalibrateAllCommand.ExecuteAsync(null);
+        ctrl.Apply(MakeSnapshot(fans: fans, config: config, calibration: new CalibrationStatus("f1", CalibrationPhase.Failed, 0, 0,
+            Running: false, Done: false, StartPwm: null, FailReason: CalibrationFailReason.NoSpeedResponse)), fresh: true);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref starts) == 2, 2000));
+        ctrl.Apply(MakeSnapshot(fans: fans, config: config,
+            calibration: new CalibrationStatus("f2", CalibrationPhase.Done, 0, 0, false, true, 96, null)), fresh: true);
+        await run;
+        return ctrl;
+    }
+
+    /// <summary>
+    /// The calibration card names a fan by its „Lüfter N" - after a switch to English that is „Fan N", also in the text the
+    /// card already shows (the binding is told after the rows took their new names, not before).
+    /// </summary>
+    [Fact]
+    public async Task TheCalibrationCard_NamesTheFansInTheNewLanguage_AfterASwitch()
+    {
+        OnboardingController ctrl = await CalibrateTwo(AppConfig.Empty);
+        Assert.Contains("„Lüfter 1“", ctrl.CalibrationText);
+
+        string? notified = null;
+        ctrl.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(OnboardingController.CalibrationText))
+                notified = ctrl.CalibrationText;
+        };
+        try
+        {
+            Localizer.Instance.SetLanguage(LanguageChoice.English);
+
+            Assert.NotNull(notified);
+            Assert.Contains("“Fan 1”", notified);
+            Assert.DoesNotContain("Lüfter", notified);
+            Assert.Equal("Calibration done: 1 of 2 fans", ctrl.CalibrationTitle);
+        }
+        finally
+        {
+            Localizer.Instance.SetLanguage(LanguageChoice.German);
+        }
+    }
+
+    /// <summary>A marked pump is counted as a pump on the card, not as a fan.</summary>
+    [Theory]
+    [InlineData(new[] { "f2" }, "Kalibrierung fertig: 1 von 2 Lüftern und Pumpen")]
+    [InlineData(new[] { "f1", "f2" }, "Kalibrierung fertig: 1 von 2 Pumpen")]
+    [InlineData(new string[0], "Kalibrierung fertig: 1 von 2 Lüftern")]
+    public async Task TheFinishedTitle_CountsPumpsAsPumps(string[] pumps, string expected)
+    {
+        AppConfig config = AppConfig.Empty with
+        {
+            Fans = pumps.Select(id => new FanConfig { FanId = id, IsPump = true }).ToList(),
+        };
+        OnboardingController ctrl = await CalibrateTwo(config);
+
+        Assert.Equal(expected, ctrl.CalibrationTitle);
+    }
+
+    /// <summary>One fan calibrated on its own: the title is about that run, not about all fans LinFan drives.</summary>
+    [Fact]
+    public async Task ASingleCalibration_IsNotCountedAgainstAllFans()
+    {
+        OnboardingController ctrl = await CalibrateOneOfTwo(new CalibrationStatus("f1", CalibrationPhase.Done, 0, 0,
+            Running: false, Done: true, StartPwm: 80, FailReason: null));
+
+        Assert.Equal(OnboardingCalibrationCard.Finished, ctrl.CalibrationCard);
+        Assert.Equal("Kalibrierung fertig", ctrl.CalibrationTitle);
+
+        ctrl.Fans.Single(f => f.FanId == "f1").IsManaged = false; // left to the hardware afterwards: it was measured all the same
+        Assert.Equal(OnboardingCalibrationCard.Finished, ctrl.CalibrationCard);
+        Assert.Equal("Kalibrierung fertig", ctrl.CalibrationTitle);
+        Assert.Equal(Localizer.Instance["OnboardingCtrl.CalibrationFinishedText"], ctrl.CalibrationText);
+    }
+
+    /// <summary>A run that measured nothing does not end as „fertig" under a green check mark.</summary>
+    [Fact]
+    public async Task ACalibrationWithoutAnyResult_SaysSo()
+    {
+        OnboardingController ctrl = await CalibrateOneOfTwo(new CalibrationStatus("f1", CalibrationPhase.Failed, 0, 0,
+            Running: false, Done: false, StartPwm: null, FailReason: CalibrationFailReason.NoSpeedResponse));
+
+        Assert.Equal(OnboardingCalibrationCard.NothingMeasured, ctrl.CalibrationCard);
+        Assert.Equal("Kalibrierung ohne Ergebnis", ctrl.CalibrationTitle);
+        Assert.Contains("„Lüfter 1“", ctrl.CalibrationText, StringComparison.Ordinal);
+        Assert.DoesNotContain("„Lüfter 2“", ctrl.CalibrationText, StringComparison.Ordinal);
+    }
+
+    private static async Task<OnboardingController> CalibrateOneOfTwo(CalibrationStatus end)
+    {
+        int starts = 0;
+        var ctrl = new OnboardingController(
+            sendStartCalibration: _ => { Interlocked.Increment(ref starts); return Task.CompletedTask; },
+            sendCancelCalibration: () => Task.CompletedTask,
+            sendConfig: _ => Task.FromResult(true),
+            onClose: () => { });
+        var fans = new[] { new FanReading("f1", "A", 0, 0, CanControl: true), new FanReading("f2", "B", 0, 0, CanControl: true) };
+        ctrl.Apply(MakeSnapshot(fans: fans), fresh: true);
+        ctrl.SelectedFan = ctrl.Fans[0];
+        Task run = ctrl.CalibrateSelectedCommand.ExecuteAsync(null);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref starts) == 1, 2000));
+        ctrl.Apply(MakeSnapshot(fans: fans, calibration: end), fresh: true);
+        await run;
+        return ctrl;
     }
 }

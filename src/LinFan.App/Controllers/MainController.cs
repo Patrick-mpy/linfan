@@ -118,7 +118,9 @@ public partial class MainController : ObservableObject, IDisposable
     /// <summary>Where caught errors are recorded - shown selectable in the error toast and the unreadable-data banner.</summary>
     public string ErrorLogPath => _errorLog.FilePath;
 
-    [ObservableProperty] private CalibrationStatus? _calibration;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsCalibrationToast), nameof(CalibrationToastDismissTip))]
+    private CalibrationStatus? _calibration;
     [ObservableProperty] private OnboardingController? _onboarding;
 
     /// <summary>The selected area (0 = overview, 1 = profiles &amp; curves, 2 = settings) - the header and the overview's links switch it.</summary>
@@ -227,7 +229,10 @@ public partial class MainController : ObservableObject, IDisposable
         Settings.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SettingsController.SelectedSection))
+            {
                 Editor.RevertAllManual();
+                OnPropertyChanged(nameof(ShowsCalibrationToast));
+            }
         };
         Editor.EditorJumpRequested += (_, jump) => OpenInEditor(jump);
         _sendManual = _sink is null ? null : _sink.SendManualPwmAsync;
@@ -265,6 +270,12 @@ public partial class MainController : ObservableObject, IDisposable
     /// so bleibt die Controller-Konstruktion in Tests netzfrei). Fire-and-forget, an den Loop-Token gekoppelt.
     /// </summary>
     public void BeginUpdateCheck() => _ = Update.CheckAsync(_loopCts.Token);
+
+    /// <summary>„Install update“ closes this GUI: not with unsaved changes, nor while a device action runs.</summary>
+    private void RefreshUpdateBlock(MonitorSnapshot? live) =>
+        Update.SetInstallBlock(
+            Editor.HasUnsavedChanges,
+            Editor.IsCalibratingFans || (live is not null && DeviceActionBlock.Busy(live)));
 
     private async Task RunAsync(CancellationToken ct)
     {
@@ -550,7 +561,7 @@ public partial class MainController : ObservableObject, IDisposable
                 _fanRows[f.Id] = row;
                 _fanOrder.Add(row);
             }
-            row.Update(f, fresh);
+            row.Update(f, fresh, snapshot.Connection);
             row.SetPlacement(cfg?.Location ?? FanLocation.Unspecified);
             row.SetCalibration(cfg?.Calibration);
             row.IsPump = cfg?.IsPump == true;
@@ -631,6 +642,7 @@ public partial class MainController : ObservableObject, IDisposable
         }
         // … und danach pro Tick mit Live-Temperaturen für den Arbeitspunkt im Kurven-Graph speisen.
         Editor.UpdateLive(snapshot, fresh);
+        RefreshUpdateBlock(snapshot);
 
         // „Keine Geräte erkannt" im Geräte-Tab: verbunden, aber der Daemon meldet weder Sensoren noch Lüfter.
         // (Nicht an Editor.IsReady gekoppelt - der bleibt bei null Geräten absichtlich „nicht bereit".)
@@ -797,14 +809,24 @@ public partial class MainController : ObservableObject, IDisposable
         return sink.SendStartCalibrationAsync(fanId);
     }
 
+    /// <summary>
+    /// The toast's X. During a run from Settings › Fans it ends the whole run: a bare cancel would only skip the fan being
+    /// measured (the run counts it as cancelled and starts the next one).
+    /// </summary>
     [RelayCommand]
-    private Task CancelCalibration() => _cancelCalibrate?.Invoke() ?? Task.CompletedTask;
+    private Task CancelCalibration() => Editor.IsCalibratingFans ? Editor.CancelCalibrationRunAsync() : SendCancelCalibration();
+
+    // Cancels the running calibration, or clears a finished one's status.
+    private Task SendCancelCalibration() => _cancelCalibrate?.Invoke() ?? Task.CompletedTask;
+
+    /// <summary>The tooltip of the toast's X: what it does - cancel while something is measured, else close.</summary>
+    public string CalibrationToastDismissTip =>
+        Localizer.Instance[Calibration is { Running: true } || Editor.IsCalibratingFans ? "FanSections.CalibrateStop" : "MainWindow.Close"];
 
     /// <summary>
-    /// Blendet die Kalibrier-Meldung nach erfolgreichem Abschluss automatisch aus - ein fertiger Lauf
-    /// (Done, kein Fehler) braucht keine Bestätigung. Laufende bzw. fehlgeschlagene Läufe bleiben stehen
-    /// (der Fehler bis zum manuellen Schließen). Record-Wertgleichheit sorgt dafür, dass dies pro Übergang
-    /// genau einmal greift (gleiche Done-Snapshots feuern kein erneutes Changed).
+    /// Hides the calibration toast on its own after a success - a finished run (done, no error) needs no confirmation.
+    /// Running and failed ones stay (the error until closed by hand). Record equality makes this act once per
+    /// transition: equal done snapshots raise no further change.
     /// </summary>
     partial void OnCalibrationChanged(CalibrationStatus? value)
     {
@@ -812,11 +834,11 @@ public partial class MainController : ObservableObject, IDisposable
         {
             // Same path as the close button, so the daemon clears the status - only if the success still stands.
             _calibrationAutoHide.Schedule(CalibrationAutoHide,
-                () => Calibration is { Done: true, FailReason: null } ? CancelCalibration() : Task.CompletedTask);
+                () => Calibration is { Done: true, FailReason: null } ? SendCancelCalibration() : Task.CompletedTask);
         }
         else
         {
-            _calibrationAutoHide.Cancel(); // laufend / leer / fehlerhaft → kein Auto-Ausblenden
+            _calibrationAutoHide.Cancel(); // running, empty or failed: no auto-hide
         }
     }
 }

@@ -30,6 +30,24 @@ public class TachometerMappingServiceTests
     }
 
     [Fact]
+    public async Task Map_CanceledWhileThrottling_ThrottlesNoFurtherFan_AndRestores()
+    {
+        var hw = new CouplingHardware(temp: 40);
+        hw.AddFan("pwm1", "fan1");
+        hw.AddFan("pwm2", "fan2");
+        hw.AddFan("pwm3", "fan3");
+        using var cts = new CancellationTokenSource();
+        hw.OnSetPwm = cts.Cancel;
+        var svc = new TachometerMappingService(hw, hw, NoDelay);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => svc.MapAsync(new FanId("pwm1"), new TachMappingOptions(), cts.Token));
+
+        Assert.Equal(["pwm2"], hw.Writes);
+        Assert.True(hw.RestoreCount >= 1);
+    }
+
+    [Fact]
     public async Task Map_NoResponse_WhenTargetHasNoTach()
     {
         // Ziel-Lüfter ohne eigenen Tacho (z. B. AIO-Pumpe); die anderen reagieren nicht auf ihn.
@@ -228,7 +246,15 @@ public class TachometerMappingServiceTests
             if (!CanControl(id))
                 throw new NotSupportedException($"{id} nicht steuerbar");
             _pwm[id.Value] = value;
+            Writes.Add(id.Value);
+            OnSetPwm?.Invoke();
         }
+
+        /// <summary>The fan of every write, in order.</summary>
+        public List<string> Writes { get; } = new();
+
+        /// <summary>Runs after every <see cref="SetPwm"/>.</summary>
+        public Action? OnSetPwm { get; set; }
 
         public void RestoreDefaults()
         {

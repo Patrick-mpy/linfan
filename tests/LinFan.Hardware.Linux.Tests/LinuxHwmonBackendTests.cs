@@ -85,7 +85,7 @@ public class LinuxHwmonBackendTests
 
         Assert.Equal("255", File.ReadAllText(Path.Combine(chip, "pwm1")));
         Assert.Equal("2", File.ReadAllText(Path.Combine(chip, "pwm2_enable")));
-        Assert.Equal("40", File.ReadAllText(Path.Combine(chip, "pwm2")));
+        Assert.Equal("255", File.ReadAllText(Path.Combine(chip, "pwm2")));       // full speed first, then auto
         Assert.Equal("255", File.ReadAllText(Path.Combine(chip, "pwm3")));
         Assert.Collection(backend.LastRestoreProblems.Order(StringComparer.Ordinal),
             p => Assert.StartsWith("testchip/pwm1: hardware auto not settable", p),
@@ -607,7 +607,7 @@ public class LinuxHwmonBackendTests
         Assert.Throws<ObjectDisposedException>(() => backend.SetMode(id, FanMode.Manual));
         backend.SetMode(id, FanMode.Auto); // the safe direction stays open
         Assert.Equal("2", File.ReadAllText(Path.Combine(chip, "pwm1_enable")));
-        Assert.Equal("30", File.ReadAllText(Path.Combine(chip, "pwm1")));
+        Assert.Equal("255", File.ReadAllText(Path.Combine(chip, "pwm1"))); // the hand-back's full speed, not the refused 10
     }
 
     /// <summary>
@@ -1531,5 +1531,55 @@ public class LinuxHwmonBackendTests
     {
         Assert.True(LinuxHwmonBackend.TryStableI2cAddress(device, out string? address));
         Assert.Null(address);
+    }
+
+    // --- output mode (DC / PWM) ---------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("0", FanOutputMode.Dc)]
+    [InlineData("1", FanOutputMode.Pwm)]
+    [InlineData("2", null)]    // not in the hwmon ABI
+    [InlineData("", null)]
+    [InlineData(null, null)]   // a driver without the file
+    public void OutputModeOf_ReadsPwmMode_AndNothingEverWritesIt(string? content, FanOutputMode? expected)
+    {
+        using var sys = new FakeSysfs();
+        string dir = sys.Chip("nct6775");
+        File.WriteAllText(Path.Combine(dir, "pwm1"), "128");
+        File.WriteAllText(Path.Combine(dir, "pwm1_enable"), "5");
+        string mode = Path.Combine(dir, "pwm1_mode");
+        if (content is not null)
+            File.WriteAllText(mode, content);
+        var id = new FanId("nct6775/pwm1");
+        using (var backend = new LinuxHwmonBackend(sys.HwmonRoot, sys.ModuleRoot))
+        {
+            Assert.Equal(id, Assert.Single(backend.DiscoverFans()).Id); // the mode file is no channel of its own
+            Assert.Equal(expected, backend.OutputModeOf(id));
+            Assert.Null(backend.OutputModeOf(new FanId("nct6775/pwm9")));
+
+            backend.SetPwm(id, 100);
+            backend.RestoreDefaults();
+        }
+        if (content is null)
+            Assert.False(File.Exists(mode));
+        else
+            Assert.Equal(content, File.ReadAllText(mode));
+    }
+
+    [Fact]
+    public void OutputModeOf_FollowsTheFile()
+    {
+        using var sys = new FakeSysfs();
+        string dir = sys.Chip("nct6775");
+        File.WriteAllText(Path.Combine(dir, "pwm1"), "128");
+        string mode = Path.Combine(dir, "pwm1_mode");
+        File.WriteAllText(mode, "0");
+        using var backend = new LinuxHwmonBackend(sys.HwmonRoot, sys.ModuleRoot);
+        var id = new FanId("nct6775/pwm1");
+        Assert.Equal(FanOutputMode.Dc, backend.OutputModeOf(id));
+
+        File.WriteAllText(mode, "1");
+
+        Assert.Equal(FanOutputMode.Pwm, backend.OutputModeOf(id));
     }
 }

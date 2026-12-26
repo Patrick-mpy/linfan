@@ -19,7 +19,7 @@ namespace LinFan.Daemon;
 internal static class CliApp
 {
     /// <summary>
-    /// <c>calibrate</c> ran, but discarded its measurement (the speed did not follow the PWM). Not 3: that one means
+    /// <c>calibrate</c> ran, but discarded its measurement (the speed did not follow the PWM, the system slept). Not 3: that one means
     /// refused or aborted - next to a daemon, over-temperature, no control - before a usable series existed.
     /// </summary>
     internal const int MeasurementDiscardedExit = 4;
@@ -728,6 +728,13 @@ internal static class CliApp
             return 3;
         }
 
+        // As in the daemon: after a sleep nobody knows what the fan did, so the series says nothing.
+        if (sensors is IResumeDetection resume && resume.ResumedSinceLastCheck())
+        {
+            Console.Error.WriteLine("Calibration discarded: the system slept during the measurement.");
+            return MeasurementDiscardedExit;
+        }
+
         Console.WriteLine($"Result: starts at pwm={result.StartPwm}, speed {result.MinRpm}-{result.MaxRpm} RPM");
         foreach (CalibrationDrop drop in CalibrationQuality.FindDrops(result.Samples))
             Console.WriteLine(
@@ -740,10 +747,12 @@ internal static class CliApp
         AppConfig seeded = config.Fans.Any(f => f.FanId == id.Value)
             ? config
             : config with { Fans = config.Fans.Append(new FanConfig { FanId = id.Value }).ToList() };
-        store.Save(ConfigMapper.ApplyCalibration(seeded, id.Value, result, fan.Device));
+        AppConfig calibrated = ConfigMapper.ApplyCalibration(seeded, id.Value, result, fan.Device);
+        store.Save(calibrated);
 
+        // A pump keeps a higher minimum the user set (PumpProtection.MinAfterCalibration): name what was stored.
         Console.WriteLine(ConfigMapper.SetsMinPwm(result)
-            ? $"Saved to {store.ConfigPath} (MinPwm = {result.StartPwm})."
+            ? $"Saved to {store.ConfigPath} (MinPwm = {calibrated.Fans.First(f => f.FanId == id.Value).MinPwm})."
             : $"Saved to {store.ConfigPath} (no start point found - MinPwm unchanged).");
         return 0;
     }

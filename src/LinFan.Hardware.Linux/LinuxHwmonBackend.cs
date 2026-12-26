@@ -46,7 +46,7 @@ namespace LinFan.Hardware.Linux;
 /// </summary>
 [SupportedOSPlatform("linux")]
 public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, IRestoreDiagnostics,
-    IBackendDiagnostics, IHeldChannels, IHardwareRescan
+    IBackendDiagnostics, IHeldChannels, IHardwareRescan, IFanOutputModes, IResumeDetection
 {
     private const string SysHwmonRoot = "/sys/class/hwmon";
     private const string SysModuleRoot = "/sys/module";
@@ -84,6 +84,9 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
     /// a CLI <c>auto</c>) and warns.
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<FanId, long> _setManual = new();
+
+    /// <summary>Channels <see cref="HandToFirmware"/> handed over whose mode has not read auto since (a set).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<FanId, byte> _raised = new();
 
     /// <summary>
     /// What this instance last did to each mode group's shared enable (dell_smm, see <see cref="ShareDellEnable"/>), by
@@ -146,6 +149,12 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
         /// group manual. Any other call on the group ends it, so a later write of 255 - a curve at 100 % - drives.
         /// </summary>
         public FanId? FallBackFor { get; init; }
+
+        /// <summary>
+        /// The last hand-back failed altogether: neither full speed for every driven member nor the shared auto went
+        /// through. The next one sets every member to full speed first.
+        /// </summary>
+        public bool MayBeSlow { get; init; }
     }
 
     /// <summary>Why a mode-group member is handed back (<see cref="HandBackGroupMember"/>).</summary>
@@ -170,7 +179,8 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
     /// <summary>
     /// A 1 written this long after the previous one parks the members again at once, not only every
     /// <see cref="ManualReassertIntervalMs"/>: in the gap (a fail-safe restore, a calibration's hand-back) the firmware may
-    /// have driven them. <see cref="Now"/> does not count a suspend, so after a resume it is the 30 s refresh that parks.
+    /// have driven them. <see cref="Now"/> does not count a suspend; after one the daemon restores every channel
+    /// (<see cref="ResumedSinceLastCheck"/>), which forgets the driven members, so the next 1 parks again.
     /// </summary>
     internal const long GroupReparkAfterGapMs = 5000;
 
@@ -227,6 +237,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
         _hwmonRoot = hwmonRoot;
         _moduleRoot = moduleRoot;
         _autoModesPath = autoModesPath;
+        SleepClock = new LinuxSleepClock();
         Scan();
         LoadAutoModes();
     }
@@ -387,9 +398,53 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
             }
             return;
         }
-        _setManual.TryRemove(id, out _); // before the write: a failed one leaves the mode unknown, not ours
-        if (WriteAuto(fan) is { } error)
+        bool ours = _setManual.TryRemove(id, out _); // before the write: a failed one leaves the mode unknown, not ours
+        Exception? error = HandToFirmware(fan, ours, once: true, out string? notRaised);
+        if (error is not null)
             throw error;
+        Raise(notRaised);
+    }
+
+    /// <summary>
+    /// Hands a channel to the firmware from full speed: the firmware takes over from the value it finds, and one that sees
+    /// no reason to raise it leaves a stopped fan standing (seen on an NCT6776: Thermal Cruise held PWM 0, far below its
+    /// target temperature, but settles at its own value from above).
+    /// <para>
+    /// Full speed goes out where this instance drove the channel (<paramref name="ours"/>), whatever the mode reads: the
+    /// firmware may have taken it at LinFan's low value. Else where the mode is not a readable auto - 0 is no proof of full
+    /// speed, nct6775 may report it from its cache after a lower value was written. With <paramref name="once"/> (the loop
+    /// repeats its hand-back every tick) not again until the mode has read auto: a driver that refuses auto or keeps
+    /// reading manual would be driven to full speed every tick.
+    /// </para>
+    /// A refused full speed does not keep the channel from the firmware; <paramref name="notRaised"/> then says so. Returns
+    /// the auto mode's failure, or <c>null</c>.
+    /// </summary>
+    private Exception? HandToFirmware(PwmChannel fan, bool ours, bool once, out string? notRaised)
+    {
+        notRaised = null;
+        bool readable = TryReadRaw(fan.EnablePath!, out long mode);
+        bool auto = readable && mode is not (0 or 1);
+        if (auto)
+            _raised.TryRemove(fan.Id, out _); // manual again later: something else set it, maybe to a low value
+        bool raise = ours || (!auto && !(once && _raised.ContainsKey(fan.Id)));
+        if (raise)
+        {
+            // Off manual, a driver may ignore or refuse the value.
+            if (ours && !(readable && mode == 1))
+                TryWriteRaw(fan.EnablePath!, 1);
+            // Tried twice: once the firmware has the channel, nothing writes it again.
+            if (TryWriteRaw(fan.PwmPath, byte.MaxValue) is not null
+                && TryWriteRaw(fan.PwmPath, byte.MaxValue) is { } error)
+            {
+                notRaised = $"{fan.Id}: full speed not settable before the hand-back to the firmware ({error.Message}) - "
+                    + "the fan may stay as slow as it was.";
+            }
+        }
+        Exception? autoError = WriteAuto(fan);
+        // Not when both failed: the channel still sits on its old value, and the next hand-back must raise it.
+        if (raise && (notRaised is null || autoError is null))
+            _raised[fan.Id] = 0;
+        return autoError;
     }
 
     /// <summary>
@@ -479,6 +534,10 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
                     _setManual[id] = Now();
                 }
                 WriteRaw(fan.PwmPath, value);
+                // A restore past the daemon's blocked gate went through meanwhile: this value landed after it, so the next
+                // hand-back must raise the channel again. (A group's write throws on that instead.)
+                if (fan.Group is null && fan.EnablePath is not null && Interlocked.Read(ref _restoreEpoch) != epoch)
+                    _setManual[id] = Now();
             });
         }
         finally
@@ -695,7 +754,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
                     warning ??= failure;
                 return;
             }
-            Exception? back = GroupToBios(fan, members, now);
+            Exception? back = GroupToBios(fan, members, MembersMaybeSlow(group, members), now);
             throw new IOException(back is null
                 ? $"{failure} The group is handed back to the BIOS."
                 : $"{failure} Handing the group back to the BIOS failed as well ({back.Message}).");
@@ -790,6 +849,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
             long now = Now();
             PwmChannel[] members = GroupMembers(group);
             ModeGroupState state = (_groups.GetValueOrDefault(group) ?? new ModeGroupState()) with { FallBackFor = null };
+            PwmChannel[] mayBeSlow = MembersMaybeSlow(group, members);
             _setManual.TryRemove(fan.Id, out _);
             if (kind == HandBackKind.Restore)
             {
@@ -812,7 +872,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
                     _groups[group] = state with { MemberParkedAt = state.MemberParkedAt.SetItem(fan.Id, now) };
                     return null;
                 }
-                (error, warning) = HandBackWholeGroup(fan, members, fullSpeedError, now);
+                (error, warning) = HandBackWholeGroup(fan, members, mayBeSlow, fullSpeedError, now);
                 stayedManual = error is not null;
             }
             else
@@ -826,7 +886,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
                 };
                 if (handedBack)
                     return null;
-                error = GroupToBios(fan, members, now);
+                error = GroupToBios(fan, members, mayBeSlow, now);
                 if (error is null)
                     restorePass?.Settled.Add(group);
             }
@@ -914,7 +974,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
     /// their values, which the returned warning says (at most every 10 minutes). Under <see cref="_groupGate"/>.
     /// </summary>
     private (IOException? Error, string? Warning) HandBackWholeGroup(
-        PwmChannel fan, PwmChannel[] members, Exception fullSpeedError, long now)
+        PwmChannel fan, PwmChannel[] members, PwmChannel[] mayBeSlow, Exception fullSpeedError, long now)
     {
         string group = fan.Group!;
         string cause = $"{fan.Id}: full speed not settable while its mode group stays manual ({fullSpeedError.Message})";
@@ -931,9 +991,9 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
                 ? "a held member keeps the group manual"
                 : $"a held member keeps the group manual, manual not settable ({enableError.Message})";
         }
-        else if (GroupToBios(fan, members, now) is { } autoError)
+        else if (GroupToBios(fan, members, mayBeSlow, now) is { } autoError)
         {
-            state = new ModeGroupState();
+            state = new ModeGroupState { MayBeSlow = true };
             reason = $"the BIOS refused the group as well ({autoError.Message})";
         }
         else
@@ -948,16 +1008,34 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
 
     /// <summary>
     /// Forgets every member of <paramref name="fan"/>'s group as driven and hands the group to the firmware (its shared
-    /// enable); the refusal, or <c>null</c>. Under <see cref="_groupGate"/>.
+    /// enable), <paramref name="mayBeSlow"/> from full speed (best effort, see <see cref="HandToFirmware"/>); the refusal,
+    /// or <c>null</c>. Under <see cref="_groupGate"/>.
     /// </summary>
-    private Exception? GroupToBios(PwmChannel fan, PwmChannel[] members, long now)
+    private Exception? GroupToBios(PwmChannel fan, PwmChannel[] members, PwmChannel[] mayBeSlow, long now)
     {
+        bool unraised = false;
+        foreach (PwmChannel member in mayBeSlow)
+            unraised |= TryWriteRaw(member.PwmPath, byte.MaxValue) is not null;
         foreach (PwmChannel member in members)
             _setManual.TryRemove(member.Id, out _);
         Exception? error = WriteAuto(fan);
-        _groups[fan.Group!] = new ModeGroupState(AutoAt: error is null ? now : null);
+        _groups[fan.Group!] = new ModeGroupState(AutoAt: error is null ? now : null)
+        {
+            MayBeSlow = unraised && error is not null,
+        };
         return error;
     }
+
+    /// <summary>
+    /// The members of <paramref name="group"/> that may sit on a low value: those this instance drives (the others are
+    /// parked at full speed), or all while it has no bookkeeping for the group - a run before may have left them so, and a
+    /// write-only enable does not tell - or after a hand-back that failed altogether. A restore repeated every tick so writes no value twice: each is a slow SMM call.
+    /// Under <see cref="_groupGate"/>, before the members are forgotten as driven.
+    /// </summary>
+    private PwmChannel[] MembersMaybeSlow(string group, PwmChannel[] members) =>
+        members.Where(m => m.CanControl
+            && (!_groups.TryGetValue(group, out ModeGroupState? state) || state.MayBeSlow || _setManual.ContainsKey(m.Id)))
+            .ToArray();
 
     private PwmChannel[] GroupMembers(string group) =>
         _catalog.Fans.Values.Where(f => f.Group == group && f.Present).ToArray();
@@ -1023,8 +1101,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
             return null; // held (a pump): stays manual on its last value, or untouched if never written
 
         _manualWithoutEnable.TryRemove(fan.Id, out _);
-        if (fan.Group is null)
-            _setManual.TryRemove(fan.Id, out _); // a group member's is taken out by HandBackGroupMember
+        bool ours = fan.Group is null && _setManual.TryRemove(fan.Id, out _); // a group member's: HandBackGroupMember
         Exception? autoError = null;
         if (fan.Group is not null)
         {
@@ -1039,9 +1116,10 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
             if ((autoError = TryWriteRaw(fan.EnablePath, 0)) is null)
                 return null; // the driver's full speed
         }
-        else if (fan.EnablePath is not null && (autoError = WriteAuto(fan)) is null)
+        else if (fan.EnablePath is not null
+            && (autoError = HandToFirmware(fan, ours, once: false, out string? notRaised)) is null)
         {
-            return null; // the firmware's own auto mode, else 2
+            return notRaised; // the firmware's own auto mode, else 2
         }
 
         Exception? fullSpeedError = TryWriteRaw(fan.PwmPath, 255);
@@ -1055,6 +1133,17 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
             _ => throw new UnreachableException(),
         };
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// <c>pwmN_mode</c> (hwmon ABI: 0 = DC, 1 = PWM), read each time: a driver may learn it only after the scan. Never
+    /// written. A driver without the file, or another value in it, tells nothing.
+    /// </remarks>
+    public FanOutputMode? OutputModeOf(FanId fan) =>
+        _catalog.Fans.TryGetValue(fan, out PwmChannel? channel) && channel is { Present: true, OutputModePath: { } path }
+            && TryReadRaw(path, out long mode)
+            ? mode switch { 0 => FanOutputMode.Dc, 1 => FanOutputMode.Pwm, _ => null }
+            : null;
 
     public IReadOnlyList<string> LastRestoreProblems => _lastRestoreProblems;
 
@@ -1173,6 +1262,19 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
         return keys;
     }
 
+    /// <summary>Notices a suspend; a test seam.</summary>
+    internal LinuxSleepClock SleepClock { get; set; }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Nothing to forget here: a manual mode this instance remembers setting (<see cref="_setManual"/>) goes with the
+    /// restore that follows, and a held channel's is written every time.
+    /// </remarks>
+    public bool ResumedSinceLastCheck() => SleepClock.Slept();
+
+    /// <inheritdoc/>
+    public bool ResumedStateUnknown => true;
+
     /// <inheritdoc/>
     public HardwareRescan? Rescan()
     {
@@ -1279,6 +1381,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
                 _forgetGroups = true;
             else
                 _setManual.TryRemove(id, out _);
+            _raised.TryRemove(id, out _);
         }
         var replaced = new HashSet<FanId>();
         foreach (FanId id in appeared)
@@ -1429,7 +1532,8 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
         var id = new FanId($"{chipKey}/pwm{index}");
         fans[id] = new PwmChannel(id, $"{d.Chip} pwm{index}", pwmPath, enablePath, tach, canControl, driverLocked,
             device, chipKey, ReadOnlyFile: readOnlyFile, Chip: d.Chip, BusAddr: d.BusAddr, FoundAuto: foundAuto,
-            NoFirmwareAuto: NoFirmwareAutoChips.Contains(d.Chip));
+            NoFirmwareAuto: NoFirmwareAutoChips.Contains(d.Chip),
+            OutputModePath: PathIfExists(Path.Combine(d.Dir, $"pwm{index}_mode")));
     }
 
     /// <summary>
@@ -1916,7 +2020,7 @@ public sealed partial class LinuxHwmonBackend : ISensorBackend, IFanController, 
         FanId Id, string Name, string PwmPath, string? EnablePath, SensorId? Tachometer,
         bool CanControl, bool DriverLocked, HardwareDevice Device, string ChipKey, bool Present = true,
         bool ReadOnlyFile = false, string Chip = "", string? BusAddr = null, long? FoundAuto = null,
-        bool NoFirmwareAuto = false, string? Group = null);
+        bool NoFirmwareAuto = false, string? Group = null, string? OutputModePath = null);
 
     private sealed record Catalog(
         IReadOnlyList<KnownChip> Chips,

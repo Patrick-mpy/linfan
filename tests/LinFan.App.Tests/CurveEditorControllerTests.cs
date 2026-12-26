@@ -677,6 +677,45 @@ public sealed class CurveEditorControllerTests
         Assert.True(ctrl.HasUnsavedChanges);
     }
 
+    /// <summary>Undo brings the user back to the point they changed, not to the first one of the rebuilt curve.</summary>
+    [Fact]
+    public void Undo_SelectsThePointAgain()
+    {
+        CurveEditorController ctrl = CleanEditor();
+        CurveEditRow curve = ctrl.SelectedCurve!;
+        curve.AddPointCommand.Execute(null);
+        ctrl.UndoCommand.Execute(null);
+        ctrl.SelectedCurve!.SelectedPointIndex = 1;
+        ctrl.SelectedCurve.SelectedPercent = 77;
+
+        ctrl.UndoCommand.Execute(null);
+
+        Assert.Equal(1, ctrl.SelectedCurve!.SelectedPointIndex);
+        Assert.NotEqual(77, ctrl.SelectedCurve.SelectedPercent);
+        Assert.False(ctrl.HasUnsavedChanges); // selecting is no edit
+    }
+
+    /// <summary>Undoing an added or removed point goes back to the point that was selected before it.</summary>
+    [Fact]
+    public void Undo_OfAnAddedOrRemovedPoint_SelectsWhatWasSelectedBefore()
+    {
+        CurveEditorController ctrl = CleanEditor();
+        CurveEditRow curve = ctrl.SelectedCurve!;
+        int last = curve.Points.Count - 1;
+        curve.SelectedPointIndex = last;
+        curve.SelectedPoint!.RemoveCommand!.Execute(null);
+        Assert.Equal(last - 1, curve.SelectedPointIndex);
+        ctrl.UndoCommand.Execute(null);
+        curve = ctrl.SelectedCurve!;
+        Assert.Equal((last + 1, last), (curve.Points.Count, curve.SelectedPointIndex));
+
+        curve.SelectedPointIndex = 0;
+        curve.AddPointAtCommand.Execute(new ChartPoint((curve.Points[last - 1].Temperature + curve.Points[last].Temperature) / 2, 50));
+        Assert.Equal(last, curve.SelectedPointIndex);
+        ctrl.UndoCommand.Execute(null);
+        Assert.Equal((last + 1, 0), (ctrl.SelectedCurve!.Points.Count, ctrl.SelectedCurve.SelectedPointIndex));
+    }
+
     [Fact]
     public void Edit_CurveRemovePoint_MarksDirty()
     {
@@ -2711,18 +2750,15 @@ public sealed class CurveEditorControllerTests
         Assert.Equal("Ungruppiert", ctrl.SelectedCurveFanGroups.Single().Name);
         var raised = new List<string?>();
         curve.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
-        var pointRaised = new List<string?>();
-        curve.Points[0].PropertyChanged += (_, e) => pointRaised.Add(e.PropertyName);
         var profileRaised = new List<string?>();
         ctrl.Profiles.Single().PropertyChanged += (_, e) => profileRaised.Add(e.PropertyName);
         try
         {
             Localizer.Instance.SetLanguage(LanguageChoice.English);
 
-            Assert.Contains(nameof(CurveEditRow.PointsLabel), raised);
+            Assert.Contains(nameof(CurveEditRow.SelectedPointLabel), raised);
             Assert.Contains(nameof(CurveEditRow.SmoothingHint), raised);
             Assert.Contains(nameof(CurveEditRow.ActivityHint), raised);
-            Assert.Contains(nameof(PointRow.TemperatureName), pointRaised);
             Assert.Contains(nameof(ProfileRow.ActivityHint), profileRaised);
             Assert.Equal("Ungrouped", ctrl.SelectedCurveFanGroups.Single().Name);
         }
@@ -2731,5 +2767,61 @@ public sealed class CurveEditorControllerTests
             Localizer.Instance.SetLanguage(LanguageChoice.German); // restore the pinned test culture
             ctrl.Dispose();
         }
+    }
+
+    // --- the curve's working temperature: the service's value where it reports one ---------------------------------------
+
+    // Two sources, 40 and 38 °C in Snapshot(): 40 under Max. The service holds the curve at 62.
+    private static AppConfig TwoSources() => RunningCurve() with
+    {
+        Curves =
+        [
+            RunningCurve().Curves[0] with
+            {
+                SourceSensorId = null, SourceSensorIds = ["hwmon6/temp1", "hwmon7/temp1"], Aggregation = SensorAggregation.Max,
+            },
+        ],
+    };
+
+    private static MonitorSnapshot Reporting(params (string Curve, double Input)[] inputs) => Snapshot(TwoSources()) with
+    {
+        CurveInputs = inputs.ToDictionary(i => i.Curve, i => new CurveInput(i.Input, [])),
+    };
+
+    private static CurveEditorController Showing(MonitorSnapshot snapshot)
+    {
+        var ctrl = new CurveEditorController(new SaveSink().SaveAsync) { IsConnected = true };
+        ctrl.Initialize(snapshot);
+        ctrl.UpdateLive(snapshot, fresh: true);
+        return ctrl;
+    }
+
+    [Fact]
+    public void LiveTemperature_IsTheServicesInput_ForTheRunningAndTheEditedCurve()
+    {
+        CurveEditorController ctrl = Showing(Reporting(("c1", 62)));
+
+        Assert.Equal(62, ctrl.LiveCurves.Single().LiveTemperature);
+        Assert.Equal(62, ctrl.Curves.Single().LiveTemperature);
+    }
+
+    [Fact]
+    public void LiveTemperature_IsWorkedOut_ForAnOlderService_AndACurveItDidNotEvaluate()
+    {
+        Assert.Equal(40, Showing(Snapshot(TwoSources())).LiveCurves.Single().LiveTemperature);
+        Assert.Equal(40, Showing(Reporting()).LiveCurves.Single().LiveTemperature);
+    }
+
+    [Fact]
+    public void LiveTemperature_OfACurveEditedToAnotherMix_IsItsOwn()
+    {
+        MonitorSnapshot snapshot = Reporting(("c1", 62));
+        CurveEditorController ctrl = Showing(snapshot);
+
+        ctrl.Curves.Single().Aggregation = SensorAggregation.Avg;
+        ctrl.UpdateLive(snapshot, fresh: true);
+
+        Assert.Equal(39, ctrl.Curves.Single().LiveTemperature);
+        Assert.Equal(62, ctrl.LiveCurves.Single().LiveTemperature); // the running curve is untouched by the edit
     }
 }

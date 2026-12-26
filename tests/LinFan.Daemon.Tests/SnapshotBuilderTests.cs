@@ -61,7 +61,7 @@ public class SnapshotBuilderTests
         Assert.Equal(new[] { "None", "OverTemperature", "Blind", "Error", "PumpStopped" }, Enum.GetNames<FailSafeState>());
         Assert.Equal(new[] { "NoWriteAccess", "DriverLocked", "NoControlInterface" }, Enum.GetNames<FanReadOnlyReason>());
         Assert.Equal(new[] { "NotLoaded", "SetAside" }, Enum.GetNames<ConfigLoadProblem>());
-        Assert.Equal(new[] { "Stalls", "Slower", "Faster", "OtherSensor" }, Enum.GetNames<CalibrationMismatch>());
+        Assert.Equal(new[] { "Stalls", "Slower", "Faster", "OtherSensor", "OutputMode" }, Enum.GetNames<CalibrationMismatch>());
     }
 
     [Fact]
@@ -354,5 +354,38 @@ public class SnapshotBuilderTests
 
         Assert.Same(snapshot, SnapshotBuilder.WithCalibrationMismatches(
             snapshot, new CalibrationPlausibility(TimeSpan.FromSeconds(1)), tick, new SnapshotConfigIndex(config), dryRun: false));
+    }
+
+    [Fact]
+    public void TheCurvesInputs_AreTheTicks()
+    {
+        var tick = new ControlTick(false, 50, [])
+        {
+            CurveInputs = new Dictionary<string, CurveInput> { ["c"] = new(62.5, ["gpu"]) },
+        };
+
+        IpcCurveInput input = Assert.Single(Build(Rig(), tick).CurveInputs!);
+
+        Assert.Equal(("c", 62.5), (input.CurveId, input.Input));
+        Assert.Equal(["gpu"], input.MissingSources);
+        Assert.Empty(Build(Rig(), new ControlTick(false, 50, [])).CurveInputs!); // reported, nothing evaluated
+    }
+
+    [Fact]
+    public void TheOutputMode_TravelsPerFan_AndADifferenceFromTheCalibrationIsNamed()
+    {
+        (FakeHardware hw, AppConfig config, ControlTick tick) = SlowFan();
+        AppConfig measuredInPwm = config with
+        {
+            Fans = config.Fans.Select(f => f with { Calibration = f.Calibration! with { OutputMode = FanOutputMode.Pwm } }).ToList(),
+        };
+        IpcFan Checked() => FanOf(SnapshotBuilder.WithCalibrationMismatches(Build(hw, hw, tick, measuredInPwm),
+            new CalibrationPlausibility(TimeSpan.FromSeconds(1)), tick, new SnapshotConfigIndex(measuredInPwm), dryRun: false), "hwmon7/pwm1");
+
+        Assert.Equal((null, null), (Checked().OutputMode, Checked().CalibrationMismatch)); // a platform that does not tell
+        hw.OutputModes["hwmon7/pwm1"] = FanOutputMode.Pwm;
+        Assert.Equal(("Pwm", null), (Checked().OutputMode, Checked().CalibrationMismatch));
+        hw.OutputModes["hwmon7/pwm1"] = FanOutputMode.Dc;
+        Assert.Equal(("Dc", "OutputMode"), (Checked().OutputMode, Checked().CalibrationMismatch));
     }
 }

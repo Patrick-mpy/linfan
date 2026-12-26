@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Reflection;
+using System.ServiceProcess;
 using LinFan.Core.Abstractions;
 using LinFan.Core.Models;
 using LinFan.Core.Services;
@@ -156,16 +157,47 @@ public class DaemonHostTests
         DaemonHost.ConfigureServices(builder.Services, hw, hw, asWindowsService: true);
         using IHost host = builder.Build();
 
-        var lifetime = Assert.IsType<SystemShutdownServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+        var lifetime = Assert.IsType<SystemPowerServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
         Assert.True(lifetime.CanShutdown);
         Assert.True(lifetime.CanStop);
         Assert.False(hw.SystemShutdownNoticed);
 
-        typeof(SystemShutdownServiceLifetime)
+        typeof(SystemPowerServiceLifetime)
             .GetMethod("OnShutdown", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(lifetime, null); // what the SCM's shutdown control calls
 
         Assert.True(hw.SystemShutdownNoticed);
+    }
+
+    /// <summary>
+    /// A wake-up reaches the backend; the other power events (going to sleep, a user is back, the mains plug) do not.
+    /// </summary>
+    [Fact]
+    public void TheWindowsServiceLifetime_PassesAWakeUpOn()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // no Windows service lifetime elsewhere
+
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.Configure<WindowsServiceLifetimeOptions>(o => o.ServiceName = "LinFan");
+        var hw = new FakeHardware();
+        DaemonHost.ConfigureServices(builder.Services, hw, hw, asWindowsService: true);
+        using IHost host = builder.Build();
+        var lifetime = Assert.IsType<SystemPowerServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+        Assert.True(lifetime.CanHandlePowerEvent); // else the SCM sends none
+        void PowerEvent(PowerBroadcastStatus status) =>
+            typeof(SystemPowerServiceLifetime)
+                .GetMethod("OnPowerEvent", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(lifetime, [status]);
+
+        PowerEvent(PowerBroadcastStatus.Suspend);
+        PowerEvent(PowerBroadcastStatus.ResumeSuspend);
+        PowerEvent(PowerBroadcastStatus.PowerStatusChange);
+        Assert.False(hw.ResumedSinceLastCheck());
+
+        PowerEvent(PowerBroadcastStatus.ResumeAutomatic);
+        Assert.True(hw.ResumedSinceLastCheck());
+        Assert.False(hw.ResumedSinceLastCheck()); // once
     }
 
     /// <summary>Outside the service manager the host keeps its own lifetime: nothing there sends a shutdown control.</summary>
@@ -179,7 +211,7 @@ public class DaemonHostTests
         DaemonHost.ConfigureServices(builder.Services, hw, hw, asWindowsService: false);
         using IHost host = builder.Build();
 
-        Assert.IsNotType<SystemShutdownServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+        Assert.IsNotType<SystemPowerServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
     }
 
     private static object? Field(object owner, string name) =>

@@ -2,6 +2,7 @@
 
 using Avalonia.Headless.XUnit;
 using LinFan.App.Controllers;
+using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.Core.Models;
 using LinFan.Ipc.Messages;
@@ -171,6 +172,108 @@ public class MainControllerCalibrateAllTests
         finally { ctrl.Dispose(); }
     }
 
+    private static CalibrationStatus Measuring(string id) =>
+        new(id, CalibrationPhase.Measuring, 40, 800, Running: true, Done: false, StartPwm: null, FailReason: null);
+
+    // The names a controller raised since the last call - a computed getter reads right without them, the bindings do not.
+    private static Func<List<string?>> Raised(System.ComponentModel.INotifyPropertyChanged source)
+    {
+        var names = new List<string?>();
+        source.PropertyChanged += (_, e) => names.Add(e.PropertyName);
+        return () =>
+        {
+            var seen = names.ToList();
+            names.Clear();
+            return seen;
+        };
+    }
+
+    [AvaloniaFact]
+    public void TheCalibrationToast_StepsAsideOnSettingsFans_WhileABulkRunReportsTheFan_WhoseBannerStaysInView()
+    {
+        var fake = new FakeLiveMonitor(Snapshot());
+        MainController ctrl = Start(fake);
+        try
+        {
+            Func<List<string?>> main = Raised(ctrl);
+            Func<List<string?>> editor = Raised(ctrl.Editor);
+
+            ctrl.SelectedTabIndex = 2;
+            ctrl.Settings.OpenSection(SettingsSection.Fans);
+            fake.Current = Snapshot(calibration: Measuring("c")); // one fan from its own row: no banner shows it
+            UiTestHelpers.PumpUntil(() => ctrl.Calibration is not null);
+            Assert.False(ctrl.Editor.IsCalibratingFans);
+            Assert.True(ctrl.ShowsCalibrationToast);
+
+            fake.Current = Snapshot();
+            UiTestHelpers.PumpUntil(() => ctrl.Calibration is null);
+            Assert.False(ctrl.Editor.KeepsBulkAreaInView); // nothing ticked, nothing running
+            main();
+            editor();
+            ctrl.Editor.RequestCalibrateAll();
+            ctrl.Editor.ConfirmCalibrationCommand.Execute(null);
+            Assert.Contains(nameof(CurveEditorController.KeepsBulkAreaInView), editor());
+            Assert.Contains(nameof(MainController.ShowsCalibrationToast), main());
+            fake.Current = Snapshot(calibration: Measuring("a"));
+            UiTestHelpers.PumpUntil(() => ctrl.Calibration is not null);
+            Assert.True(ctrl.Editor.IsCalibratingFans);
+            Assert.False(ctrl.ShowsCalibrationToast); // the run's banner shows it, the toast would cover the bulk bar
+            // ...and stays in view while the list scrolls, ticked fans or not - else no progress would be in sight
+            Assert.False(ctrl.Editor.HasFanSelection);
+            Assert.True(ctrl.Editor.KeepsBulkAreaInView);
+
+            main();
+            ctrl.Settings.OpenSection(SettingsSection.Program);
+            Assert.True(ctrl.ShowsCalibrationToast);
+            Assert.Contains(nameof(MainController.ShowsCalibrationToast), main());
+            ctrl.Settings.OpenSection(SettingsSection.Fans);
+            Assert.False(ctrl.ShowsCalibrationToast);
+            ctrl.SelectedTabIndex = 0; // the overview has no banner for it
+            Assert.True(ctrl.ShowsCalibrationToast);
+            Assert.Contains(nameof(MainController.ShowsCalibrationToast), main());
+            ctrl.SelectedTabIndex = 2;
+
+            // The end: the result banner reports the last fan, so its status does not pop up as a toast beside it
+            fake.Current = Snapshot(calibration: Done("a"));
+            UiTestHelpers.PumpUntil(() => fake.CalibrateCalls.Count == 2);
+            fake.Current = Snapshot(calibration: Done("b"));
+            UiTestHelpers.PumpUntil(() => fake.CalibrateCalls.Count == 3);
+            fake.Current = Snapshot(calibration: Done("c"));
+            UiTestHelpers.PumpUntil(() => !ctrl.Editor.IsCalibratingFans && ctrl.Editor.HasCalibrationResult);
+            Assert.Equal("c", ctrl.Calibration?.FanId);
+            Assert.False(ctrl.ShowsCalibrationToast);
+            Assert.False(ctrl.Editor.KeepsBulkAreaInView);
+            main();
+            ctrl.Editor.DismissCalibrationResultCommand.Execute(null);
+            Assert.Contains(nameof(MainController.ShowsCalibrationToast), main());
+            Assert.True(ctrl.ShowsCalibrationToast == ctrl.Calibration is not null);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    [AvaloniaFact]
+    public void TheToastsX_DuringARun_EndsTheWholeRun_AndSaysSo()
+    {
+        var fake = new FakeLiveMonitor(Snapshot());
+        MainController ctrl = Start(fake);
+        try
+        {
+            Assert.Equal(Localizer.Instance["MainWindow.Close"], ctrl.CalibrationToastDismissTip);
+            ctrl.Editor.RequestCalibrateAll();
+            ctrl.Editor.ConfirmCalibrationCommand.Execute(null);
+            fake.Current = Snapshot(calibration: Measuring("a"));
+            UiTestHelpers.PumpUntil(() => ctrl.Calibration is not null);
+            Assert.Equal(Localizer.Instance["FanSections.CalibrateStop"], ctrl.CalibrationToastDismissTip);
+
+            ctrl.CancelCalibrationCommand.Execute(null); // the overview's toast, say
+            UiTestHelpers.PumpUntil(() => !ctrl.Editor.IsCalibratingFans);
+
+            Assert.Equal(["a"], fake.CalibrateCalls); // not "skip a, start b"
+            Assert.True(fake.CancelCalls >= 1);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
     [AvaloniaFact]
     public void TickedFans_AreCalibratedFromTheBulkBar_WithTheSkippedOnesNamed()
     {
@@ -185,13 +288,13 @@ public class MainControllerCalibrateAllTests
             Assert.True(ctrl.Editor.CalibrateSelectedCommand.CanExecute(null));
             ctrl.Editor.CalibrateSelectedCommand.Execute(null);
             Assert.Equal("2 Lüfter kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
-            Assert.Equal("1 Lüfter ohne Drehzahl-Sensor wird übersprungen.", ctrl.Editor.CalibrationRequestSkipped);
+            Assert.Equal("„d“ hat keinen Drehzahl-Sensor und wird übersprungen.", ctrl.Editor.CalibrationRequestSkipped);
 
             ctrl.Editor.DismissCalibrationRequestCommand.Execute(null);
             ctrl.Editor.FanLocationSections.Single(s => s.Location == FanLocation.CaseFrontIntake).ToggleSelectAllCommand.Execute(null); // clear
             ctrl.Editor.Fans.Single(f => f.FanId == "c").IsSelected = true;
             ctrl.Editor.CalibrateSelectedCommand.Execute(null);
-            Assert.Equal("Diesen Lüfter kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
+            Assert.Equal("„c“ kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
             Assert.False(ctrl.Editor.HasCalibrationRequestSkipped);
 
             ctrl.Editor.ConfirmCalibrationCommand.Execute(null);
@@ -418,7 +521,7 @@ public class MainControllerCalibrateAllTests
             Assert.True(ctrl.Editor.HasCalibrationResult);
             Assert.Equal("Kalibrierung fertig: 1 von 2 Lüftern gemessen.", ctrl.Editor.CalibrationResultLines[0]);
             Assert.Contains(ctrl.Editor.CalibrationResultLines, l => l.StartsWith("„b“ ließ sich nicht messen:", StringComparison.Ordinal));
-            Assert.Contains(ctrl.Editor.CalibrationResultLines, l => l.Contains("bei 0 %", StringComparison.Ordinal)); // can stop, or not
+            Assert.Contains(ctrl.Editor.CalibrationResultLines, l => l.Contains("bei 0\u00a0%", StringComparison.Ordinal)); // can stop, or not
 
             ctrl.Editor.DismissCalibrationResultCommand.Execute(null);
             Assert.False(ctrl.Editor.HasCalibrationResult);
@@ -431,9 +534,9 @@ public class MainControllerCalibrateAllTests
     /// no such profile or it has no name, instead of naming an empty one.
     /// </summary>
     [AvaloniaTheory]
-    [InlineData(null, "1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt.")]
-    [InlineData(" ", "1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt.")]
-    [InlineData("Leise", "1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt (z. B. im Profil „Leise“).")]
+    [InlineData(null, "Er kann bei 0\u00a0% anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0\u00a0% vorgibt.")]
+    [InlineData(" ", "Er kann bei 0\u00a0% anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0\u00a0% vorgibt.")]
+    [InlineData("Leise", "Er kann bei 0\u00a0% anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0\u00a0% vorgibt (z. B. im Profil „Leise“).")]
     public void TheResult_NamesTheSilentProfile_OnlyWhereThereIsOne(string? silentProfileName, string expected)
     {
         IReadOnlyList<Profile>? profiles = silentProfileName is null ? null : [new Profile { Id = "silent", Name = silentProfileName }];
@@ -447,8 +550,9 @@ public class MainControllerCalibrateAllTests
             UiTestHelpers.PumpUntil(() => !ctrl.Editor.IsCalibratingFans);
             // The row takes the stored calibration a tick after the result: until then "none can stop".
             UiTestHelpers.PumpUntil(() => ctrl.Editor.CalibrationResultLines.Count == 2
-                && ctrl.Editor.CalibrationResultLines[1].StartsWith("1 davon", StringComparison.Ordinal));
+                && ctrl.Editor.CalibrationResultLines[1].StartsWith("Er kann", StringComparison.Ordinal));
 
+            Assert.Equal("Kalibrierung fertig: „a“ ist gemessen.", ctrl.Editor.CalibrationResultLines[0]); // one fan: no "1 of 1"
             Assert.Equal(expected, ctrl.Editor.CalibrationResultLines[1]);
         }
         finally { ctrl.Dispose(); }
@@ -462,11 +566,25 @@ public class MainControllerCalibrateAllTests
         try
         {
             ctrl.Editor.RequestCalibrate(["a"]);
-            Assert.StartsWith("Die Lüfter laufen", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
+            Assert.StartsWith("Der Lüfter bleibt kurz stehen", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
+            ctrl.Editor.RequestCalibrate(["a", "c"]);
+            Assert.Equal("2 Lüfter kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
+            Assert.StartsWith("Die Lüfter werden nacheinander gemessen", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
 
             ctrl.Editor.Fans.Single(f => f.FanId == "b").IsPump = true;
             ctrl.Editor.RequestCalibrate(["a", "b"]);
-            Assert.StartsWith("Die Lüfter und Pumpen", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
+            Assert.Equal("2 Lüfter und Pumpen kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
+            Assert.StartsWith("Sie werden nacheinander gemessen: Jeder Lüfter", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
+
+            // One pump: named, and what its run does - it never stops.
+            ctrl.Editor.RequestCalibrate(["b"]);
+            Assert.Equal("„b“ kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
+            Assert.StartsWith("Die Pumpe startet mit voller Leistung", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
+
+            ctrl.Editor.Fans.Single(f => f.FanId == "c").IsPump = true;
+            ctrl.Editor.RequestCalibrate(["b", "c"]);
+            Assert.Equal("2 Pumpen kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
+            Assert.StartsWith("Die Pumpen werden nacheinander", ctrl.Editor.CalibrationRequestText, StringComparison.Ordinal);
         }
         finally { ctrl.Dispose(); }
     }
@@ -547,6 +665,71 @@ public class MainControllerCalibrateAllTests
             ctrl.Editor.RequestCalibrateAll();
             ctrl.Editor.ConfirmCalibrationCommand.Execute(null);
             Assert.False(ctrl.CalibrationHintHidden);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>
+    /// The question names what the run leaves out: picked fans without a speed sensor, and picked fans LinFan does not
+    /// control - by name, not as a count. „Alle kalibrieren" names no fan LinFan leaves alone: it says it only takes the
+    /// controlled ones.
+    /// </summary>
+    [AvaloniaFact]
+    public void TheQuestion_NamesTheTickedFansItLeavesOut()
+    {
+        var fake = new FakeLiveMonitor(Snapshot());
+        MainController ctrl = Start(fake);
+        try
+        {
+            ctrl.Editor.Fans.Single(f => f.FanId == "b").Visible = false; // left to hardware auto
+            foreach (string id in new[] { "a", "b", "d" })
+                ctrl.Editor.Fans.Single(f => f.FanId == id).IsSelected = true;
+            ctrl.Editor.CalibrateSelectedCommand.Execute(null);
+
+            Assert.Equal("„a“ kalibrieren?", ctrl.Editor.CalibrationRequestTitle);
+            Assert.Equal("„d“ hat keinen Drehzahl-Sensor und wird übersprungen. „b“ wird übersprungen: LinFan steuert dieses Gerät nicht - schalte zuerst „Von LinFan steuern“ ein.",
+                ctrl.Editor.CalibrationRequestSkipped);
+
+            ctrl.Editor.Fans.Single(f => f.FanId == "c").Visible = false;
+            ctrl.Editor.RequestCalibrate(["a", "b", "c"]);
+            Assert.Equal("Übersprungen, weil LinFan sie nicht steuert: „b“, „c“.", ctrl.Editor.CalibrationRequestSkipped);
+
+            ctrl.Editor.RequestCalibrateAll();
+            Assert.Equal("„d“ hat keinen Drehzahl-Sensor und wird übersprungen.", ctrl.Editor.CalibrationRequestSkipped);
+
+            // A rename while the question is open: it names the fan as it is called now.
+            ctrl.Editor.Fans.Single(f => f.FanId == "d").Name = "Seite";
+            UiTestHelpers.PumpUntil(() => ctrl.Editor.CalibrationRequestSkipped.StartsWith("„Seite“", StringComparison.Ordinal));
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    /// <summary>A run of pumps only says pumps, and the line about stopping at 0 % - a fan's matter - stays away.</summary>
+    [AvaloniaFact]
+    public void TheResult_OfPumps_CountsPumps_AndSaysNothingAboutStopping()
+    {
+        MonitorSnapshot Pumps(CalibrationStatus? calibration = null)
+        {
+            MonitorSnapshot s = Snapshot(calibration: calibration);
+            return s with
+            {
+                Config = s.Config with { Fans = s.Config.Fans.Select(f => f.FanId is "a" or "b" ? f with { IsPump = true } : f).ToList() },
+            };
+        }
+        var fake = new FakeLiveMonitor(Pumps());
+        MainController ctrl = Start(fake);
+        try
+        {
+            UiTestHelpers.PumpUntil(() => ctrl.Editor.Fans.Single(f => f.FanId == "b").IsPump);
+            ctrl.Editor.RequestCalibrate(["a", "b"]);
+            ctrl.Editor.ConfirmCalibrationCommand.Execute(null);
+            Assert.Equal($"Kalibrierung: „{ctrl.Editor.Fans.Single(f => f.FanId == "a").DisplayName}“ (1 von 2)", ctrl.Editor.CalibrationRunTitle);
+            fake.Current = Pumps(Done("a"));
+            UiTestHelpers.PumpUntil(() => fake.CalibrateCalls.Count == 2);
+            fake.Current = Pumps(Done("b"));
+            UiTestHelpers.PumpUntil(() => !ctrl.Editor.IsCalibratingFans);
+
+            Assert.Equal(["Kalibrierung fertig: 2 von 2 Pumpen gemessen."], ctrl.Editor.CalibrationResultLines);
         }
         finally { ctrl.Dispose(); }
     }

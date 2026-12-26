@@ -127,7 +127,10 @@ internal sealed class IdentifyCoordinator
             int blind = Guard(limit, 0); // nicht drosseln, wenn es jetzt schon zu heiß ist
 
             foreach (FanId f in fans)
+            {
+                ct.ThrowIfCancellationRequested(); // canceled meanwhile (fail-safe, a resume): no further fan goes down
                 _fans.SetPwm(f, f == target ? (byte)255 : _quietPwm?.Invoke(f.Value) ?? 0); // Ziel hoch, alle anderen runter
+            }
 
             TimeSpan remaining = _hold;
             while (remaining > TimeSpan.Zero)

@@ -21,9 +21,150 @@ public class UpdateControllerTests : IDisposable
     }
 
     private static UpdateController New(
-        UpdateInfo? result, UiSettingsStore store, FakeService? fake = null, Func<string, Task<bool>>? open = null)
+        UpdateInfo? result, UiSettingsStore store, FakeService? fake = null, Func<string, Task<bool>>? open = null,
+        FakeInstaller? installer = null)
         => new(fake ?? new FakeService(result), store, Current, open ?? (_ => Task.FromResult(true)), marshal: a => a(),
-            clock: new ManualClock());
+            clock: new ManualClock(), installer: installer ?? new FakeInstaller(supported: false));
+
+    private static readonly UpdateSetupAsset Setup = new(
+        "LinFan-Setup-0.2.0-win-x64.exe", "0.2.0", new Uri("https://github.com/o/r/releases/download/v0.2.0/x.exe"), 10, new byte[32]);
+
+    private static readonly UpdateInfo WithSetup = new("0.2.0", "https://example/rel", Setup);
+
+    [Fact]
+    public async Task ASetupInstalledCopy_IsOfferedInstall_InsteadOfTheReleasePage()
+    {
+        var co = New(WithSetup, NewStore(new UiSettings { UpdateChecksEnabled = true }), installer: new FakeInstaller(true));
+        Assert.False(co.OffersInstall);
+        Assert.False(co.OffersDownload);
+
+        await co.CheckAsync();
+
+        Assert.True(co.OffersInstall);
+        Assert.False(co.OffersDownload);
+        Assert.True(co.InstallCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task WithoutSupportOrWithoutASetupAsset_OnlyTheReleasePageIsOffered()
+    {
+        var unsupported = New(WithSetup, NewStore(new UiSettings { UpdateChecksEnabled = true }), installer: new FakeInstaller(false));
+        var noAsset = New(new UpdateInfo("0.2.0", "https://example/rel"), NewStore(new UiSettings { UpdateChecksEnabled = true }),
+            installer: new FakeInstaller(true));
+        await unsupported.CheckAsync();
+        await noAsset.CheckAsync();
+
+        Assert.False(unsupported.OffersInstall);
+        Assert.True(unsupported.OffersDownload);
+        Assert.False(noAsset.OffersInstall);
+        Assert.True(noAsset.OffersDownload);
+        Assert.False(noAsset.InstallCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Installing_ShowsTheSteps_AndCanBeCancelledOnlyWhileDownloading()
+    {
+        var installer = new FakeInstaller(true);
+        var co = New(WithSetup, NewStore(new UiSettings { UpdateChecksEnabled = true }), installer: installer);
+        await co.CheckAsync();
+
+        Task run = co.InstallCommand.ExecuteAsync(null);
+        Assert.True(co.IsInstalling);
+        Assert.False(co.InstallCommand.CanExecute(null));
+        installer.Report(new UpdateInstallProgress(UpdateInstallStep.Downloading, 40));
+        Assert.True(co.IsDownloading);
+        Assert.Equal(40, co.InstallPercent);
+        Assert.Equal("Update wird geladen … 40 %", co.InstallText);
+        Assert.True(co.CancelInstallCommand.CanExecute(null));
+
+        installer.Report(new UpdateInstallProgress(UpdateInstallStep.SetupRunning, 100));
+        Assert.False(co.IsDownloading);
+        Assert.False(co.CancelInstallCommand.CanExecute(null));
+        Assert.StartsWith("Windows fragt gleich", co.InstallText);
+
+        installer.Finish(UpdateInstallOutcome.SetupEnded);
+        await run;
+        Assert.False(co.IsInstalling);
+        Assert.StartsWith("Das Update wurde nicht installiert", co.InstallText);
+        Assert.True(co.InstallCommand.CanExecute(null)); // try again
+    }
+
+    [Fact]
+    public async Task Cancel_CancelsTheDownload_AndSaysSo_WithoutAWarning()
+    {
+        var installer = new FakeInstaller(true);
+        var co = New(WithSetup, NewStore(new UiSettings { UpdateChecksEnabled = true }), installer: installer);
+        await co.CheckAsync();
+        Task run = co.InstallCommand.ExecuteAsync(null);
+
+        co.CancelInstallCommand.Execute(null);
+
+        Assert.True(installer.Token.IsCancellationRequested);
+        installer.Finish(UpdateInstallOutcome.Cancelled);
+        await run;
+        Assert.Equal("Update abgebrochen.", co.InstallText);
+        Assert.False(co.InstallFailed);
+        Assert.True(co.OffersInstall);
+    }
+
+    [Fact]
+    public async Task Later_InTheBanner_CancelsARunningDownload()
+    {
+        var installer = new FakeInstaller(true);
+        var co = New(WithSetup, NewStore(new UiSettings { UpdateChecksEnabled = true }), installer: installer);
+        await co.CheckAsync();
+        Task run = co.InstallCommand.ExecuteAsync(null);
+
+        co.DismissCommand.Execute(null);
+
+        Assert.True(installer.Token.IsCancellationRequested);
+        installer.Finish(UpdateInstallOutcome.Cancelled);
+        await run;
+    }
+
+    [Fact]
+    public async Task UnsavedChangesOrARunningDeviceAction_BlockInstall_WithTheReasonAsTooltip()
+    {
+        var co = New(WithSetup, NewStore(new UiSettings { UpdateChecksEnabled = true }), installer: new FakeInstaller(true));
+        await co.CheckAsync();
+
+        co.SetInstallBlock(unsavedChanges: true, deviceBusy: false);
+        Assert.False(co.InstallCommand.CanExecute(null));
+        Assert.StartsWith("Übernimm oder verwirf zuerst", co.InstallTooltip);
+
+        co.SetInstallBlock(unsavedChanges: false, deviceBusy: true);
+        Assert.False(co.InstallCommand.CanExecute(null));
+        Assert.StartsWith("Warte, bis die Kalibrierung", co.InstallTooltip);
+
+        co.SetInstallBlock(unsavedChanges: false, deviceBusy: false);
+        Assert.True(co.InstallCommand.CanExecute(null));
+        Assert.StartsWith("Lädt die neue Version", co.InstallTooltip);
+    }
+
+    [Fact]
+    public async Task ARefusedSignature_SwitchesToTheReleasePage_UntilANewerReleaseComes()
+    {
+        var installer = new FakeInstaller(true);
+        var fake = new FakeService(WithSetup);
+        var co = New(null, NewStore(new UiSettings { UpdateChecksEnabled = true }), fake, installer: installer);
+        await co.CheckAsync();
+        Task run = co.InstallCommand.ExecuteAsync(null);
+        installer.Finish(UpdateInstallOutcome.Untrusted);
+        await run;
+
+        Assert.False(co.OffersInstall);
+        Assert.True(co.OffersDownload);
+        Assert.StartsWith("LinFan konnte nicht bestätigen", co.InstallText);
+        Assert.True(co.InstallFailed);
+
+        await co.CheckNowCommand.ExecuteAsync(null); // same release: still refused
+        Assert.False(co.OffersInstall);
+
+        fake.Result = UpdateCheckResult.Available(WithSetup with { LatestVersion = "0.2.1" });
+        await co.CheckNowCommand.ExecuteAsync(null);
+        Assert.True(co.OffersInstall);
+        Assert.Equal("", co.InstallText);
+    }
 
     [Fact]
     public async Task NewerVersion_NotDismissed_ShowsBanner()
@@ -143,6 +284,26 @@ public class UpdateControllerTests : IDisposable
     {
         foreach (string p in _tempPaths)
             try { File.Delete(p); } catch { /* best effort */ }
+    }
+
+    private sealed class FakeInstaller(bool supported) : IUpdateInstaller
+    {
+        private TaskCompletionSource<UpdateInstallOutcome> _done = new();
+        private Action<UpdateInstallProgress>? _progress;
+        public CancellationToken Token { get; private set; }
+        public bool IsSupported => supported;
+
+        public Task<UpdateInstallOutcome> InstallAsync(
+            UpdateSetupAsset setup, Action<UpdateInstallProgress> progress, CancellationToken ct)
+        {
+            _done = new TaskCompletionSource<UpdateInstallOutcome>();
+            _progress = progress;
+            Token = ct;
+            return _done.Task;
+        }
+
+        public void Report(UpdateInstallProgress p) => _progress!(p);
+        public void Finish(UpdateInstallOutcome outcome) => _done.SetResult(outcome);
     }
 
     private sealed class FakeService : IUpdateCheckService

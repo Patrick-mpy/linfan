@@ -72,11 +72,23 @@ Rules:
 Rationale: writing PWM needs elevated rights everywhere. Instead of running the whole GUI as root, the
 slim daemon encapsulates the privileged part; the large UI codebase stays unprivileged.
 
-**One exception, and only this one:** on Linux the GUI may start the installed daemon's `load-driver` through `pkexec`
-(a polkit password prompt) - loading the mainboard's sensor chip driver, which the daemon's sandbox forbids (§6). It is
-system setup, not control: it touches no fan, and the GUI process itself stays without root. Only the exact installed
-command is run (`SensorDriverCommand`, checked in the loader at the step that gets root). Any further privileged step
-the GUI starts needs an architecture decision of its own.
+**Two exceptions, and only these:**
+
+- On Linux the GUI may start the installed daemon's `load-driver` through `pkexec` (a polkit password prompt) - loading
+  the mainboard's sensor chip driver, which the daemon's sandbox forbids (§6). It is system setup, not control: it
+  touches no fan, and the GUI process itself stays without root. Only the exact installed command is run
+  (`SensorDriverCommand`, checked in the loader at the step that gets root).
+- On Windows, "Install update" (`UpdateInstaller`) starts a release's setup, which raises its own UAC prompt. The GUI
+  starts it unelevated (no `runas`) and is closed by it; the setup stops the service the usual way (fans to hardware
+  auto) and starts the new GUI again as the original user (`/RELAUNCH`, `runasoriginaluser`). Only the setup of the
+  release the update check found is run: exact asset name, a github.com download URL of this repo, size and SHA256 as
+  the GitHub API lists them, the file held read-only from the check until setup ends or closes the GUI, the signature
+  rule in `UpdateTrust` (SignPath Foundation always; unsigned only while the running build is unsigned - then trust rests
+  on the GitHub API over TLS alone, accepted until releases are signed), and a version resource naming LinFan and this
+  release (SignPath signs many projects under one name). Offered only for a copy installed by that setup and a GUI that
+  is not elevated.
+
+Any further privileged step the GUI starts needs an architecture decision of its own.
 
 ---
 
@@ -254,6 +266,16 @@ public interface IFanController : IDisposable
     speed. A refused mode is not tried again in that process (nct6775 logs two kernel errors per try).
   - The file is read only if it is a regular file of the daemon's user that no one else can write, and only entries
     that match the channel's bus address and an auto mode of its driver.
+- **Hand-back from full speed:** a channel gets 255 right before its auto mode, on every path above. The firmware takes
+  over from the value it finds, and one that sees no reason to raise it leaves a stopped fan standing (measured on an
+  NCT6776: Thermal Cruise held PWM 0 for over 40 s, well below its target temperature).
+  - Always on a channel this instance drives, whatever its mode reads. On any other where the mode reads 0 or 1 or is
+    unreadable - 0 (full speed) is no proof: nct6775 may report it from its cache after a lower value was written.
+  - The loop's repeated `SetMode(Auto)` does so once until the mode has read auto, a restore every time.
+  - A refused 255 is tried once more and does not stop the hand-back; the channel is then named in the restore's problems
+    or a `RuntimeWarning`.
+  - The fan is loud until the firmware has brought it down (that chip: about one PWM step a second) - also at a system
+    shutdown, unlike Windows (§6.4). Accepted: the restore does not know why the daemon stops.
 - **Channels without an auto mode:**
   - nzxt-kraken3 has no auto mode to hand back to - its 2 uploads the driver's zero-filled curve: `SetMode(Auto)`
     throws `NotSupportedException` and a restore writes 0 (the driver's full speed).
@@ -336,6 +358,10 @@ public interface IFanController : IDisposable
   - Each of these makes the next call under the lock forget every group's bookkeeping.
   - A manual write that began before a restore and reaches the group only after it fails before any write instead of
     turning the group manual again - except for a held member, whose manual full speed is what the restore wants.
+- **From full speed:** before a group's `2`, 255 goes to the members this instance drives, or to all of them while it has
+  no record of the group (a new process) or its last hand-back failed altogether. A restore repeated every tick therefore writes no value again, and one that
+  writes beside a blocked gate sends only the `2`. A refused 255 is neither
+  retried nor reported here (each write is a slow SMM call).
 
 ### 6.4 Windows
 
@@ -469,7 +495,8 @@ public interface IFanController : IDisposable
 - **Report:** a rescan reports the fans that are new or came back (`HardwareRescan.Appeared`) and those that went
   (`Lost`). The daemon then refreshes what commands check against (`setFanTachometer`), the hardware-change report,
   and logs the change (the sensors of a device that went or came back one line per device, `SensorsLost`/`SensorsBack`,
-  Linux only - a sensor-only chip shows nowhere else but as NaN).
+  Linux only - a sensor-only chip shows nowhere else but as NaN). A fan output reported lost stays marked gone in the
+  snapshot (`IpcFan.Gone`) until a rescan reports it appeared again; only the Linux backend reports lost outputs.
 - **An appeared controllable fan:**
   - Without a config entry it is handed back like the start restore does - hardware auto, full speed without an auto
     mode or while auto fails, auto tried again every tick until it goes through; not in a dry run, and held while an
@@ -587,12 +614,30 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     change (read in the source), so a firmware, another tool or a controller that took the channel back is not undone
     until the curve value changes.
 - **`CurveHolding` never holds a fan blind below where it starts:** a held setpoint below the calibrated start point -
-  a silent stop included - is replaced by the start point (kicked first where the silent stop concerns the fan) and
+  a silent stop included - is replaced by the start point - the fan's minimum where that is higher - (kicked first where the silent stop concerns the fan) and
   held there - unless something else runs it clearly faster already (more than 8 above it, as for the refresh), which
   no write lowers.
   - A fan without a calibrated start point whose held setpoint is 0 is handed back like one with no setpoint.
   - A curve step that fails unexpectedly on a fan the curve left below its start point (or at 0 without one), or on one
     the silent stop stopped or kicked and has not seen turn since, hands it back too, instead of leaving it there.
+- **Partial source loss** (some of a curve's sources give no value, the others still do; `ControlLoop.InputOf`): the
+  curve runs on the others, but its input never falls below what it was the last tick all of them read - under Max as
+  under Avg, before smoothing. The lost one may be the hot one, and once it reads nothing the watchdog no longer sees it
+  heat up (the near-limit blind rule, §7.1, covers only a sensor lost while already near the limit).
+  - The floor exists only after a tick with every source readable, keeps across config changes and restores that leave
+    the curve's source set and mix as they were, and is not used for another set or mix. The others may still raise
+    the input. A total loss keeps it; that case is the hold above.
+  - While the loss lasts the curve's fans neither stop (silent stop) nor run below their calibrated start point - floor
+    or not, a source that never read included - and the hysteresis band never holds them below that. A fan without a
+    calibrated start point the curve would put at 0 goes to firmware auto and stays there until the input is a band
+    above where it was handed back, or until a config change or restore (it is judged anew then). Above 0 such a fan
+    gets the curve's value, which may be below its stall point - only a calibrated start point is a floor. Pumps keep
+    their floor (§7.4).
+  - The snapshot reports such a fan as `Curve`, or - handed to firmware auto - `HardwareAuto` with the curve's id. The
+    loss itself travels per curve (`IpcSnapshot.CurveInputs`, from `ControlTick.CurveInputs`): the sources without a value
+    and the input in effect, floor and smoothing included. The GUI shows those. It works them out from the sensor
+    readings only for a curve the daemon did not evaluate (off, or something else drives all its fans), an edited curve
+    whose sources or mix the daemon does not run, and an older daemon.
 - **Write failures:** a curve write that fails three times in a row (`ControlLoop.WriteFailureLimit`; the Linux backend
   hands the channel back after each failed write, so it would flip between manual and auto every tick) makes the loop
   hand the fan back itself - firmware auto, else full speed - and leave it alone for 60 s (`WriteRetryInterval`),
@@ -611,6 +656,9 @@ Linux: Super-I/O drivers; Windows: PawnIO.
   backend; the flag alone decides, no water-cooling switch). A pump is **never written below 30 % (PWM 77)** and
   **never handed to firmware auto**: its auto curve may stand it still, so every path that would hand it back
   (`SetMode(Auto)`, `RestoreDefaults`, a curve-less fall-back) leaves it manual at full speed.
+- **After a sleep** (§7.6) every pump is written to full speed in the next pass and kept there for 10 s
+  (`ControlLoop.PumpResumeHold`), written every tick, before its curve or a manual value takes over: it may have lost its power and has to
+  start again. A pump latched before the sleep stays latched.
 - That is enforced in one place, `PumpGuardFanController`, which sits directly on the backend *inside* the daemon's
   synchronizing wrapper (the wrapper's own type checks must still find it) and never throws from `RestoreDefaults`
   (`PumpProblems`).
@@ -625,6 +673,8 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     on full speed) and a calibration of a fan whose marking changed.
   - Calibration and coupling discard a result whose fan's (or, for the coupling, any) marking differs when the run ends
     from its start - it was measured with other writes floored than it assumed.
+- **Calibration minimum:** a recalibration raises a pump's minimum to its new start point and never lowers one the user
+  set higher (`PumpProtection.MinAfterCalibration`); never below the 30 % floor. A fan takes its start point as minimum.
 - **Marking in the GUI:** the GUI locks the switch while the daemon is offline or a device action runs.
   - While the editor marks a pump the daemon does not run as one yet, the GUI holds every device action and manual
     control back - settings, overview and setup assistant (the daemon would run them on a pump it does not know of);
@@ -698,10 +748,15 @@ Linux: Super-I/O drivers; Windows: PawnIO.
   machine's fan along with its calibration (accepted: the speed sensor must match, and every restart is checked). An
   ineligible fan keeps the flag and runs as without it. While the evidence holds, a curve that does not stop the fan
   drives it at its start point at least (`SilentStop.Floor`, in `ClampToFan`; the pump floor is untouched).
-- **Kick:** the hysteresis is asymmetric: entering a stop waits for the band, leaving one does not. Leaving a stop is
-  always a **kick** (the curve's value where that is higher), and so is, on an eligible fan, the first write below the
-  kick after a state the loop does not know (no setpoint: an owner's release, the fail-safe, a manual value, a
-  hand-back, hardware that came back, a restore of every fan; firmware zero-RPM may have stopped it).
+- **Two thresholds:** a stopped fan starts as soon as the curve rises above 0 %; a running one stops only once the curve
+  would still be at 0 % `HysteresisC` warmer - with one threshold for both, a temperature resting on the zone's edge
+  stopped and kicked the fan every 90 s. The ordinary band (around the last applied temperature) plays no part in
+  either. From a state the loop does not know, 0 % alone decides. The price: with a wide hysteresis, or an edge close to
+  the room's temperature, a fan that once started may keep running at its floor; with a hysteresis of 0 only
+  `MinRunTime` separates the starts.
+- **Kick:** leaving a stop is always a **kick** (the curve's value where that is higher), and so is, on an eligible fan,
+  the first write below the kick after a state the loop does not know (no setpoint: an owner's release, the fail-safe, a
+  manual value, a hand-back, hardware that came back, a restore of every fan; firmware zero-RPM may have stopped it).
   - A fan the silent stop stopped or kicked and has not seen turn since stays marked through all of these and through
     any config change: its next write that does not stop it is a kick, eligible or not, checked with the speed sensor
     it has now (without one it only runs its time); one whose restart failed before goes straight back to full speed
@@ -724,14 +779,16 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     owner's release) reports `Starting` until its own check fails, then `RestartFailed`; a failed restart the loop still
     remembers is reported as `RestartFailed` whatever the fan does.
   - After a restart the fan runs at least `SilentStop.MinRunTime` (60 s) before it may stop again; that only delays a
-    stop, and the delayed stop is written when the time is up, whatever the hysteresis holds.
+    stop, for a temperature that swings across both thresholds.
 - **Config change** (`ControlLoop.ConfigChanged`; not a restore, which is `ResetFilters`): it touches no fan, so each
   fan the curve drove carries its silent stop over to its first curve step after it - a stop, a kick and its check, the
   full speed after a failed restart, the run after a restart - where nothing it depends on changed (the switch, the
   pump marking, the calibration's stop, start, kick and speed sensor, the speed sensor in use).
   - Such a fan gets no kick of its own, a running one none at all.
   - Where something changed, the marked fan above is kicked.
-  - The hysteresis starts over either way, and a curve whose source is unreadable hands the fan back as before.
+  - The band around the last applied temperature starts over either way - not whether the fan runs or stands: a running
+    one still stops only `HysteresisC` below the (new) edge - and a curve whose source is unreadable hands the fan back as before.
+- **Partial source loss:** while some of a curve's sources give no value, it stops none of its fans (§7.3).
 - **Residual risk:** a daemon whose loop hangs leaves a stopped fan standing - no tick writes it and no watchdog runs.
   On Linux `WatchdogSec=` restarts it (`ExecStopPost=` restores the fans first). On Windows the service's
   `LoopHangWatchdog` does it itself (§7.6), but only from the loop's start on - a hang while the backend is created or
@@ -748,8 +805,8 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     returns, at the latest after 5 s. So the handlers of a hand-started `run` and of the CLI wait up to 4 s for the
     shutdown - restore and marker removal included - to finish (`ConsoleCloseHold`); the restore itself never runs on
     the handler thread.
-  - **Windows shutdown or restart:** the service's lifetime (`SystemShutdownServiceLifetime`) passes
-    `SERVICE_CONTROL_SHUTDOWN` - and only that, not a Stop-Service - on to the backend (`ISystemShutdownNotice`) before
+  - **Windows shutdown or restart:** the service's lifetime (`SystemPowerServiceLifetime`) passes
+    `SERVICE_CONTROL_SHUTDOWN` - and only that, not a Stop-Service - on to the backend (`ISystemPowerNotice`) before
     the host stops, and logs it. The stop and the restore run as always; the backend only skips the full-speed write
     before `SetDefault()` (§6.4) on firmware-auto channels. A throwing `SetDefault()`, a flag left on software, untrusted
     defaults, written channels without a working hand-back and held pumps keep their full speed. Stop-Service,
@@ -757,6 +814,34 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     leaves the last written value - 0 for a silently stopped fan - until the board's POST on the next start or restart
     resets it (shown on one board so far). Not handing back at all at shutdown (the service declines
     the shutdown control) is still open and depends on that POST reset.
+- **Sleep and hibernation:** the chips may lose their power, so after a wake-up nobody knows what the fans do. The daemon
+  then starts over like at its own start (`ControlLoopService.StartOverAfterSleep`), at the beginning of the loop's next
+  pass - no time is waited for, and a failure costs only itself.
+  - **Detection** (`IResumeDetection`, asked every pass, not while the hardware gate is stalled): Linux compares
+    `CLOCK_BOOTTIME`, which counts a suspend, with `CLOCK_MONOTONIC`, which does not (`LinuxSleepClock`) - no logind, no
+    D-Bus; a suspend the kernel does not count (some virtual machines) goes unnoticed. Windows: the service lifetime
+    passes `ResumeAutomatic`/`ResumeCritical` of `SERVICE_CONTROL_POWEREVENT` on to the backend
+    (`ISystemPowerNotice.SystemResumed`); a daemon started by hand gets no such event. macOS: not detected.
+  - **Order:** a rescan at once, whatever is left of its interval - `hwmonN` directories may have changed places, and a
+    write must not reach another chip's fan; a rescan that fails is tried again every pass -, then the restore (§7.4 for pumps), then the tick. A running calibration,
+    identification or coupling is canceled, manual values are dropped, hysteresis and smoothing start over.
+  - **Curves** take over from a source that reads; until then a fan stays on hardware auto (full speed without an auto
+    mode). The blind watchdog counts as always: three ticks, no tolerance, and a sensor near the limit before the sleep
+    is still remembered.
+  - **Results across the sleep** are dropped: once `RunGate.Cancel` returned, the canceled run publishes nothing more
+    (`TryPublish`), and a calibration or measured coupling already waiting to be saved is discarded and logged - not a
+    speed sensor the user chose. `linfan calibrate` discards its series the same way (Linux). On Windows a measurement
+    that ends and is saved between the wake-up and the event a moment later is not caught; on Linux only one that ends in
+    the very pass the system fell asleep in.
+  - **A channel the restore did not reach** is tried again: one without a config entry like a fan that appeared (§6.8; not
+    while it is calibrated or has a manual value),
+    one with an entry by the loop (`ControlLoop.ResumedFromSleep`) until auto or full speed went through once. These do
+    not count as driven, so they do not arm the blind watchdog. Not `ChannelAppeared` for every channel, which would.
+    Full speed on a never written channel without an auto mode only where the backend asks for it
+    (`ResumedStateUnknown`: Linux yes; Windows leaves such a USB channel to its controller, as at the start).
+  - **LHM's memory (Windows):** LHM passes a write on only if its mode or value changes, but the chip lost both. After a
+    resume the next software write of every channel is preceded by a neighbouring value (100 %, or 99 %), until one went
+    through; a channel LHM believes at 100 % is written as well.
 - **systemd:** the unit's `ExecStopPost=` runs the CLI `restore` after every stop, a crash or kill included; the daemon
   reports `WATCHDOG=1` after every tick whose watchdog ran, so `WatchdogSec=` restarts a daemon whose loop hangs.
 - **Stop during the start:** the host runs all of `ExecuteAsync` in the background, so a stop right after the start can
@@ -855,6 +940,11 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     hardware auto, full speed in place of hardware auto, fail-safe, failed write, not controllable).
   - Per fan, which speed sensor its RPM comes from (`IpcFan.Tachometer`), next to the backend's pairing whether it
     counts or not (`IpcFan.PairedTachometer`).
+  - Per fan, whether its output went away while the daemon ran (`IpcFan.Gone`, §6.8): `null` from a daemon that predates
+    the field; Windows and macOS never report it.
+  - Per fan, whether its header drives it by voltage or by PWM (`IpcFan.OutputMode`, by name): Linux only, read from
+    `pwmN_mode` (`IFanOutputModes`; hwmon ABI: 0 = DC, 1 = PWM) and never written - a BIOS setting, and the wrong mode can
+    leave a fan standing or stuck at full speed. No file, an unreadable one or another value: `null`, not known.
 - **Read-only reason and config load:** it also says why a read-only fan is read-only (`FanReadOnlyReason`: no write
   access / driver lock / no control interface), and - until the next saved change or a reload - why the daemon runs
   without the configuration it found at start (`ConfigLoadProblem`: not loaded, the next change overwrites it / set
@@ -876,24 +966,28 @@ Linux: Super-I/O drivers; Windows: PawnIO.
     and 300 RPM above the interpolated speed; no start boost explains that, but a fan stuck at full speed (a lost PWM
     signal) does. A tach glitch (§7.4) counts as no reading and leaves a pending stall as it is. Only this check can
     notice a case fan swapped on the same header; a fingerprint cannot.
+    - A header that drives the fan in another mode (DC / PWM) than its calibration was measured in is reported at once
+      too, but only while it lasts, and in place of a speed that differs - the mode explains it; a standing fan stays one.
+      A mode not known on either side is not compared.
 
   Both run in their own guard outside the tick and read nothing the snapshot has not read already: an error there
   costs the report, never the tick.
 
 ### 7.9 Calibration
 
-- **Reading a step:** the calibration reads each ramp step's speed after the settle time and then until two reads in a
-  row agree (`StabilizeInterval`, at most `MaxStabilizeTime`), so a start boost is not stored as the fan's speed
-  (pumps: unchanged).
-  - A read equal to the one before counts only once `TachRefreshTime` (2 s) has passed since the last read that
-    counted: it87 and nct6775 hand out the same cached speed for 1.5 s, so two reads a second apart can be one value; a
-    read that differs counts at once.
+- **Reading a step:** the calibration reads each ramp step's speed after the settle time and then every second
+  (`StabilizeInterval`) until it is steady over 4 s (`SteadyTime`), at most `MaxStabilizeTime` (20 s), so neither a
+  start boost nor a fan still on its way is stored as the fan's speed (a pump is read once, after the settle time).
+  Steady: the last two reads agree, and the averages of the window's two halves differ by at most three quarters of the
+  tolerance - averages, so a tach that jitters by a few percent settles too.
+  - Two reads in a row are not enough: a slow fan changes by less than the tolerance (25 RPM or 3 %) from one to the
+    next (live on an NCT6776: 9-21 s to its final speed, stored up to 28 % too low), and it87 and nct6775 hand out the
+    same cached speed for 1.5 s.
   - A 0 at a step above one that turned, after a standstill wait the fan did not stand through, is read once more with
     the same bounded read instead of being stored (live: 842, 0, 1390 RPM on three steps).
-  - A step or probe that started the fan from standstill is read only after `SpinUpTime` (8 s) and once three reads
-    agree: at a low PWM a fan spins up so slowly that two reads a second apart agree halfway (217 RPM after 3 s, about
-    550 running). A fan that still read standing at the settle time and turns a read later gets the spin-up time's part
-    after the settle time (6 s) from that read on.
+  - A step or probe that started the fan from standstill is read only after `SpinUpTime` (8 s): at a low PWM a fan
+    spins up slowly (217 RPM after 3 s, about 550 running). A fan that still read standing at the settle time and turns
+    a read later gets the spin-up time's part after the settle time (6 s) from that read on.
 - **Standstill:** a fan counts as stopped only after it read standing for `StandstillTime` (10 s) in a row: a tach reads
   0 below its lowest measurable speed while the rotor still coasts (5-10 s on a Nuvoton chip), and the next step would
   catch it at a PWM that does not start it. That holds for the run-out at 0, for the quiet probe that stops the fan and
@@ -907,6 +1001,8 @@ Linux: Super-I/O drivers; Windows: PawnIO.
   runs it clearly slowest, else 0 - a hardware floor).
   - At the one that runs it slowest the fan first runs out like at 0: it may hold that PWM only while it turns and slow
     down to a stall, and ramped from it turning it would read as starting there.
+  - A fan whose speed at 0 never settles is not probed. It may hold low PWMs only while it turns as well, so unless it
+    stands somewhere on the ramp it gets no start point either.
   - If it stands neither there nor anywhere on the ramp, no PWM was seen to start it from standstill: it gets no start
     point (`NoSafeStart`, its minimum PWM stays as it was) and the daemon logs a warning.
   - A series that never stood but turned clearly faster at its first step than further up takes its slowest step as
@@ -948,12 +1044,14 @@ Linux: Super-I/O drivers; Windows: PawnIO.
 - ❌ `LinFan.App` → `LinFan.Hardware.*` **directly** (only the daemon loads backends).
 - ❌ `#if <OS>` in `Core` or `App` - platform **hardware** access belongs exclusively in `Hardware.*`.
   Pure platform *presentation or infrastructure* details with no domain meaning (window decoration, config
-  paths, the IPC transport, the single-instance endpoint) may live in `App`/`Core` when they are selected by a **runtime** check
+  paths, the IPC transport, the single-instance endpoint, the update installer's signature and uninstall-key checks) may
+  live in `App`/`Core` when they are selected by a **runtime** check
   (`OperatingSystem.IsWindows()` …), so the same binary stays correct everywhere. Moving them into
   `Hardware.*` would be worse: it would force an `App` → `Hardware.*` reference, which is forbidden above.
 - ❌ Hardware/domain logic in view code-behind.
 - ❌ Blocking hardware/IPC calls on the UI thread.
-- ❌ A privileged step started by the GUI - except the one in §2 (`load-driver` through `pkexec`, system setup only).
+- ❌ A privileged step started by the GUI - except the two in §2 (`load-driver` through `pkexec`, system setup only;
+  the verified update setup on Windows, which elevates itself).
 
 ---
 
@@ -990,7 +1088,7 @@ SensorConfig { sensorId, name(custom), group(name, case-insensitive), hidden(dis
 FanConfig    { fanId, name(custom), rpmSource(own coupling → wins over the backend's tach pairing),
                minPwm, maxPwm(≥ calibrated start point; without one 0 = no cap),
                calibration(start point, RPM range, samples PWM→RPM, tachometer, stopPwm(standstill seen, null = none),
-                           revision(0 = before revisions)), assignedCurveId, location,
+                           revision(0 = before revisions), outputMode(dc|pwm, null = not known)), assignedCurveId, location,
                isPump(≥ 30 % floor, never firmware auto, watched via its speed sensor),
                stopAtZero(silent stop at 0 % where eligible; floor ≥ calibrated start point),
                hidden(not controlled by LinFan → firmware; read-only: only hidden), device(daemon-owned) }
@@ -1012,7 +1110,8 @@ to the daemon's value after a few ticks.
 recorded). It never changes how a fan is driven; the daemon reports its own value (`IpcSnapshot.CalibrationRevision`), and
 the GUI may suggest a recalibration where `Calibration.Revision` lies below it - never against the GUI's own constant, which
 a newer GUI next to an older daemon could never satisfy (`null` = an older daemon: no hint).
-`stopAtZero`, `stopPwm` and `revision` are additive: an older file reads them as off, none and 0 (no migration).
+`stopAtZero`, `stopPwm`, `revision` and `outputMode` are additive: an older file reads them as off, none, 0 and not known
+(no migration).
 
 `plausibilityTrace` (bool, off by default) is a daemon-owned diagnostic like `failSafeTempC`: it is set by editing the file
 (then `reload` or a restart) or by `setPlausibilityTrace`, which the GUI offers in development builds only (Settings ›

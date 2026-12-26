@@ -95,6 +95,61 @@ public class UpdateCheckServiceTests
         Assert.Equal("https://github.com/o/r/releases/latest", info!.ReleaseUrl);
     }
 
+    private const string Digest = "sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    private const string SetupUrl = "https://github.com/o/r/releases/download/v0.2.0/LinFan-Setup-0.2.0-win-x64.exe";
+
+    private static string ReleaseWith(string asset) => $$"""{ "tag_name": "v0.2.0", "assets": [ {{asset}} ] }""";
+
+    private static string Asset(
+        string name = "LinFan-Setup-0.2.0-win-x64.exe", string url = SetupUrl, string size = "1234",
+        string digest = $"\"{Digest}\"") =>
+        $$"""{ "name": "{{name}}", "browser_download_url": "{{url}}", "size": {{size}}, "digest": {{digest}} }""";
+
+    [Fact]
+    public async Task TheReleasesSetup_IsReadWithSizeAndDigest()
+    {
+        var svc = With(HttpStatusCode.OK, ReleaseWith(
+            """{ "name": "linfan-0.2.0-win-x64.zip", "browser_download_url": "https://github.com/o/r/releases/download/v0.2.0/linfan-0.2.0-win-x64.zip", "size": 9, "digest": "sha256:00" }, """
+            + Asset()));
+
+        UpdateSetupAsset? setup = (await svc.CheckAsync(Current)).Newer!.Setup;
+
+        Assert.NotNull(setup);
+        Assert.Equal("LinFan-Setup-0.2.0-win-x64.exe", setup!.Name);
+        Assert.Equal("0.2.0", setup.Version);
+        Assert.Equal(SetupUrl, setup.DownloadUrl.AbsoluteUri);
+        Assert.Equal(1234, setup.Size);
+        Assert.Equal(Convert.FromHexString(Digest["sha256:".Length..]), setup.Sha256);
+    }
+
+    [Theory]
+    [InlineData("LinFan-Setup-0.1.9-win-x64.exe", SetupUrl, "1234", $"\"{Digest}\"")]                      // another version's name
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", "https://evil.example/LinFan-Setup-0.2.0-win-x64.exe", "1234", $"\"{Digest}\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", "https://github.com/other/repo/releases/download/v0.2.0/LinFan-Setup-0.2.0-win-x64.exe", "1234", $"\"{Digest}\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", "http://github.com/o/r/releases/download/v0.2.0/LinFan-Setup-0.2.0-win-x64.exe", "1234", $"\"{Digest}\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", "https://github.com/o/r/releases/download/v0.2.0/other.exe", "1234", $"\"{Digest}\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", SetupUrl, "0", $"\"{Digest}\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", SetupUrl, "1234", "null")]                                // no digest (older releases)
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", SetupUrl, "1234", "\"sha1:0011223344556677889900112233445566778899\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", SetupUrl, "1234", "\"sha256:zz112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\"")]
+    [InlineData("LinFan-Setup-0.2.0-win-x64.exe", SetupUrl, "1234", "\"sha256:0011\"")]
+    public async Task AnUnusableSetupAsset_OffersNoSetup_ButStillTheRelease(string name, string url, string size, string digest)
+    {
+        var svc = With(HttpStatusCode.OK, ReleaseWith(Asset(name, url, size, digest)));
+
+        UpdateInfo? info = (await svc.CheckAsync(Current)).Newer;
+
+        Assert.NotNull(info);
+        Assert.Null(info!.Setup);
+    }
+
+    [Fact]
+    public async Task AReleaseWithoutAssets_OffersNoSetup()
+    {
+        var svc = With(HttpStatusCode.OK, """{ "tag_name": "v0.2.0" }""");
+        Assert.Null((await svc.CheckAsync(Current)).Newer!.Setup);
+    }
+
     [Fact]
     public async Task NetworkError_Fails()
     {

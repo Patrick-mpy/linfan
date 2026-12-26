@@ -32,6 +32,14 @@ public sealed record ControlTick(
     /// </summary>
     public IReadOnlyDictionary<string, double> Readings { get; init; } = NoReadings;
 
+    private static readonly IReadOnlyDictionary<string, CurveInput> NoCurveInputs = new Dictionary<string, CurveInput>();
+
+    /// <summary>
+    /// The input of each curve this tick evaluated (by curve id). A curve that is not listed was not evaluated: it is off,
+    /// or something else drives all of its fans (a manual value, a device action, the fail-safe).
+    /// </summary>
+    public IReadOnlyDictionary<string, CurveInput> CurveInputs { get; init; } = NoCurveInputs;
+
     private static readonly IReadOnlyDictionary<string, SilentStopPhase> NoSilentStop =
         new Dictionary<string, SilentStopPhase>();
 

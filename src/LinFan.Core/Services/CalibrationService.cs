@@ -64,10 +64,12 @@ public sealed class CalibrationService
             _fans.SetMode(fanId, FanMode.Manual);
             (blind, bool stoodAtZero) = await HaltFanAsync(fanId, tach, 0, options, blind, ct, progress)
                 .ConfigureAwait(false);
-            (byte quiet, blind, bool stoodAtQuietProbe) = await FindQuietPwmAsync(
+            (byte quiet, blind, bool stoodAtQuietProbe, bool unsteadyAtZero) = await FindQuietPwmAsync(
                 fanId, tach, options, blind, stoodAtZero, ct, progress).ConfigureAwait(false);
             bool turning = ReadRpm(tach) >= SpinThresholdRpm;
             stoodAtFirst = stoodAtQuietProbe && !turning;
+            // Not probed, so it may only hold low PWMs while it turns: no start point unless it stands on the ramp.
+            stoodAtQuiet = !unsteadyAtZero;
             if (turning && quiet > 0)
             {
                 // A probe slowed the fan but none stopped it: it may hold that PWM only while it turns, and slow down to a
@@ -122,7 +124,7 @@ public sealed class CalibrationService
             throw new NoSpeedResponseException(
                 $"{tach.Value} reports turning but does not follow the PWM - the wrong speed sensor, or a fan " +
                 "this channel does not control.");
-        FanCalibration built = WithoutAFastStart(Build(samples, tach));
+        FanCalibration built = WithoutAFastStart(Build(fanId, samples, tach));
         // Build takes the search's start as the first turning sample: everything below it in the series stood.
         built = searched is { } start ? built with { StartPwm = start } : built;
         built = NoStartBelowFullSpeed(stoodAtQuiet ? built : WithoutAStartFromStandstill(built));
@@ -218,17 +220,18 @@ public sealed class CalibrationService
     /// still for <see cref="CalibrationOptions.StandstillTime"/>) wins, else the one that runs it clearly slowest, else 0
     /// (a hardware floor, the same speed everywhere). Every wait goes through the watchdog and the cancellation. Returns
     /// the PWM, the blind counter and whether the fan stood there for the whole standstill time - at 0 only if the run-out
-    /// before saw it (<paramref name="stoodAtZero"/>), at a probe only if it stopped the fan and the fan stayed still.
+    /// before saw it (<paramref name="stoodAtZero"/>), at a probe only if it stopped the fan and the fan stayed still -
+    /// and whether it turned at 0 without settling, so that no probe was tried.
     /// </summary>
-    private async Task<(byte Pwm, int Blind, bool Stood)> FindQuietPwmAsync(
+    private async Task<(byte Pwm, int Blind, bool Stood, bool UnsteadyAtZero)> FindQuietPwmAsync(
         FanId fanId, SensorId tach, CalibrationOptions options, int blind, bool stoodAtZero, CancellationToken ct,
         IProgress<CalibrationProgress>? progress)
     {
         if (ReadRpm(tach) < SpinThresholdRpm)
-            return (0, blind, stoodAtZero);
+            return (0, blind, stoodAtZero, false);
         (int atZero, blind, bool steady) = await SettledRpmAsync(tach, options, blind, ct).ConfigureAwait(false);
         if (!steady || atZero < SpinThresholdRpm)
-            return (0, blind, false);
+            return (0, blind, false, atZero >= SpinThresholdRpm);
 
         (byte Pwm, int Rpm) best = (0, atZero);
         bool mayHold = true;
@@ -244,11 +247,11 @@ public sealed class CalibrationService
             }
             progress?.Report(new CalibrationProgress(probe, rpm, settled, CalibrationStage.QuietProbe));
             if (rpm < SpinThresholdRpm)
-                return (probe, blind, stood);
+                return (probe, blind, stood, false);
             if (ClearlySlower(rpm, than: best.Rpm))
                 best = (probe, rpm);
         }
-        return (best.Pwm, blind, false);
+        return (best.Pwm, blind, false, false);
     }
 
     /// <summary>
@@ -426,66 +429,55 @@ public sealed class CalibrationService
     }
 
     /// <summary>
-    /// Reads the speed after the fixed settle time and keeps reading until two reads in a row agree (or
-    /// <see cref="CalibrationOptions.MaxStabilizeTime"/> is spent): a fan coming from standstill overshoots with a start
-    /// boost or is still spinning up, and a read taken too early would store that as the speed of the PWM. A fan started
-    /// <paramref name="fromStandstill"/> is, from its first turning read on, given the rest of
-    /// <see cref="CalibrationOptions.SpinUpTime"/> and then needs three agreeing reads: at a low PWM it spins up so slowly
-    /// that two reads a second apart agree halfway - and one that still read standing at the settle time starts a read
-    /// later just as slowly. A read equal to the one before counts only once <see cref="CalibrationOptions.TachRefreshTime"/>
-    /// has passed since the last read that counted - before that it may be the driver's cached value read twice. Every
-    /// wait goes through the watchdog and the cancellation. Returns the last read, the blind counter and whether the reads
-    /// agreed.
+    /// Reads the speed after the fixed settle time and keeps reading until it is steady over
+    /// <see cref="CalibrationOptions.SteadyTime"/> (<see cref="HasSettled"/>; or <see cref="CalibrationOptions.MaxStabilizeTime"/> is spent). A fan coming from standstill overshoots with a start
+    /// boost, and a slow one speeds up by less than the tolerance from read to read - taken too early, that would be
+    /// stored as the speed of the PWM. A fan started <paramref name="fromStandstill"/> is first given the rest of
+    /// <see cref="CalibrationOptions.SpinUpTime"/> from its first turning read on, also when it still read standing at the
+    /// settle time. Every wait goes through the watchdog and the cancellation. Returns the last read, the blind counter
+    /// and whether the speed was steady.
     /// </summary>
     private async Task<(int Rpm, int Blind, bool Settled)> SettledRpmAsync(
         SensorId tach, CalibrationOptions options, int blind, CancellationToken ct, bool fromStandstill = false)
     {
-        int last = ReadRpm(tach);
-        int agreeingReads = 2;
-        if (fromStandstill && last >= SpinThresholdRpm)
-            (last, blind, agreeingReads, fromStandstill) = await SpinUpAsync().ConfigureAwait(false);
-        int agreeing = 1;
         // A zero interval would turn the bounded wait into a busy loop of hardware reads.
         TimeSpan interval = options.StabilizeInterval > TimeSpan.Zero ? options.StabilizeInterval : TimeSpan.FromSeconds(1);
-        TimeSpan sinceCounted = TimeSpan.Zero; // since the read that last counted - an equal one before the refresh may be cached
-        // Capped at the bounded wait, so an equal read counts by its last read at the latest - a fan whose tach reads the
-        // very same value every time must still settle.
-        TimeSpan refresh = options.TachRefreshTime < options.MaxStabilizeTime ? options.TachRefreshTime : options.MaxStabilizeTime;
+        // The reads that count: the steady time's, capped at those the bounded wait has, and never one alone.
+        TimeSpan steadyTime = options.SteadyTime < options.MaxStabilizeTime ? options.SteadyTime : options.MaxStabilizeTime;
+        int needed = 1 + (int)Math.Max(1, Math.Ceiling(steadyTime / interval));
+        var reads = new List<int> { ReadRpm(tach) };
+        if (fromStandstill && reads[0] >= SpinThresholdRpm)
+            await SpinUpAsync().ConfigureAwait(false);
         for (TimeSpan waited = TimeSpan.Zero; waited < options.MaxStabilizeTime; waited += interval)
         {
             ct.ThrowIfCancellationRequested();
             await _delay(interval, ct).ConfigureAwait(false);
             blind = Guard(options.FailSafeTempC, blind);
-            sinceCounted += interval;
             int rpm = ReadRpm(tach);
             if (fromStandstill && rpm >= SpinThresholdRpm)
             {
                 // It started only now: its spin-up begins here, and the bounded wait with it.
-                (last, blind, agreeingReads, fromStandstill) = await SpinUpAsync().ConfigureAwait(false);
-                agreeing = 1;
-                sinceCounted = TimeSpan.Zero;
+                await SpinUpAsync().ConfigureAwait(false);
                 waited = -interval;
                 continue;
             }
-            if (rpm == last && sinceCounted < refresh)
-                continue; // possibly the driver's cached value again: neither agrees nor disagrees yet
-            agreeing = Steady(rpm, last) ? agreeing + 1 : 1;
-            last = rpm;
-            sinceCounted = TimeSpan.Zero;
-            if (agreeing >= agreeingReads)
-                return (last, blind, true);
+            reads.Add(rpm);
+            if (reads.Count >= needed && HasSettled(reads.GetRange(reads.Count - needed, needed)))
+                return (rpm, blind, true);
         }
-        return (last, blind, options.MaxStabilizeTime <= TimeSpan.Zero); // no wait asked for: nothing to be unsettled
+        return (reads[^1], blind, options.MaxStabilizeTime <= TimeSpan.Zero); // no wait asked for: nothing to be unsettled
 
-        // The spin-up time's part after the settle time, from the read that first saw the fan turn.
-        async Task<(int Rpm, int Blind, int AgreeingReads, bool FromStandstill)> SpinUpAsync()
+        // The spin-up time's part after the settle time, from the read that first saw the fan turn. The reads start over.
+        async Task SpinUpAsync()
         {
+            fromStandstill = false;
             if (options.SpinUpTime > options.SettleTime)
             {
                 await _delay(options.SpinUpTime - options.SettleTime, ct).ConfigureAwait(false);
                 blind = Guard(options.FailSafeTempC, blind);
             }
-            return (ReadRpm(tach), blind, 3, false);
+            reads.Clear();
+            reads.Add(ReadRpm(tach));
         }
     }
 
@@ -495,6 +487,18 @@ public sealed class CalibrationService
     private const double SteadyFraction = 0.03;
 
     private static bool Steady(int rpm, int last) => Math.Abs(rpm - last) <= Tolerance(Math.Max(rpm, last));
+
+    /// <summary>
+    /// Whether the reads show a speed that stopped changing: the last two agree, and the average of the first half is that
+    /// of the last half within three quarters of the tolerance. Not every read against every other: a tach jittering by
+    /// 2-3 % would then hardly ever settle, and a fan that does not settle is measured worse, not better.
+    /// </summary>
+    private static bool HasSettled(List<int> reads)
+    {
+        int half = reads.Count / 2;
+        return Steady(reads[^1], reads[^2])
+            && Math.Abs(reads.Take(half).Average() - reads.TakeLast(half).Average()) <= 0.75 * Tolerance(reads.Max());
+    }
 
     private static double Tolerance(int rpm) => Math.Max(SteadyMinRpm, SteadyFraction * rpm);
 
@@ -553,7 +557,7 @@ public sealed class CalibrationService
 
         ThrowIfNeverTurned(probed, tach);
         probed.Reverse(); // ascending, as the ramp of any other fan
-        FanCalibration built = Build(probed, tach);
+        FanCalibration built = Build(fanId, probed, tach);
         if (!stalled || built.StartPwm == FanCalibration.NoSafeStart)
             return built;
         return built with { StartPwm = (byte)Math.Min(255, built.StartPwm + step) };
@@ -744,6 +748,7 @@ public sealed class CalibrationService
     /// The revision every new calibration is stamped with (<see cref="FanCalibration.Revision"/>). Raise it when the
     /// measurement or the evidence it records changes so that older calibrations should be measured again - the GUI then
     /// suggests a recalibration. 1: the stop evidence (<see cref="FanCalibration.StopPwm"/>) is recorded.
+    /// Not raised for the longer wait for a steady speed: only slow fans were stored too slow, and start points stay right.
     /// </summary>
     public const int CurrentRevision = 1;
 
@@ -770,7 +775,7 @@ public sealed class CalibrationService
     /// for neither the start point nor the speed range. A reading of 0 counts as standing, so a tach dropout can only
     /// move the start point up - louder, never below where the fan starts.
     /// </summary>
-    private static FanCalibration Build(List<CalibrationSample> samples, SensorId tach)
+    private FanCalibration Build(FanId fanId, List<CalibrationSample> samples, SensorId tach)
     {
         IReadOnlyList<CalibrationSample> driven = DrivenSamples(samples);
         // The ramp runs upwards, so the first spinning sample is the lowest PWM that starts the fan.
@@ -784,6 +789,8 @@ public sealed class CalibrationService
             Samples = samples,
             Tachometer = tach.Value,
             Revision = CurrentRevision,
+            // The raw backend: the fan side may be wrapped (guard, synchronizer), and this is a read.
+            OutputMode = (_sensors as IFanOutputModes)?.OutputModeOf(fanId),
         };
     }
 }

@@ -105,6 +105,7 @@ public static class OverviewHints
         bool canCalibrate = DeviceActionBlock.Reason(problem, snapshot.DryRun, DeviceActionBlock.Busy(snapshot), unsavedPump)
             .Length == 0;
         AddFans(hints, snapshot, l, canCalibrate);
+        AddGoneFans(hints, snapshot, l);
         AddLatchedPumps(hints, snapshot, l);
         AddUnwatchedPumps(hints, snapshot, l);
         AddCurves(hints, snapshot, l);
@@ -307,7 +308,7 @@ public static class OverviewHints
         }
         // A fan a device action drives or throttles shows that action's PWM, not the curve's - "turns little at
         // 31 %" would name a calibration step. A fan no action drives keeps its notice; only its button waits.
-        return !DrivenByDeviceAction(snapshot, fan) && MismatchText(fan, fc, percent, l) is { } mismatch
+        return !DrivenByDeviceAction(snapshot, fan) && MismatchText(fan, fc, fc?.IsPump == true, percent, l) is { } mismatch
             ? FanHint($"calibration:{fan.Id}", HintSeverity.Notice, mismatch, fan.Id, fc, fanCanCalibrate, l)
             : null;
     }
@@ -333,6 +334,29 @@ public static class OverviewHints
                     HintAction.BackToCurve, fan.Id,
                     overridden is null ? l["Overview.BackToAuto"] : l["Overview.BackToCurve"]));
             }
+        }
+    }
+
+    /// <summary>
+    /// A fan output the hardware no longer reports while the service runs (device removed, driver unloaded): otherwise it
+    /// would only read "n/a". Fans LinFan leaves alone are skipped (never a pump). A fan whose control failed already has
+    /// its hint for the same cause.
+    /// </summary>
+    private static void AddGoneFans(List<OverviewHint> hints, MonitorSnapshot snapshot, Localizer l)
+    {
+        foreach (FanReading fan in snapshot.Fans)
+        {
+            if (!fan.Gone || fan.ControlState == FanControlState.Failed)
+                continue;
+            FanConfig? fc = snapshot.Config.Fans.FirstOrDefault(c => c.FanId == fan.Id);
+            if (fc is not null && FanControlScope.IsLeftAlone(fc))
+                continue;
+            // A pump the daemon already latched after it stood still has that notice, with what to do.
+            if (snapshot.LatchedPumps?.Contains(fan.Id, StringComparer.Ordinal) == true)
+                continue;
+            hints.Add(new OverviewHint($"gone:{fan.Id}", HintSeverity.Notice,
+                l.Format(fc?.IsPump == true ? "Overview.HintPumpGone" : "Overview.HintFanGone", fan.Name),
+                HintAction.ShowFans, fan.Id, l["Overview.ActionToFans"]));
         }
     }
 
@@ -384,7 +408,8 @@ public static class OverviewHints
     /// <see cref="FanFindings"/>) - for a stall at 0 RPM the standstill - or, while that is not shown, what the daemon
     /// found. Empty without a finding.
     /// </summary>
-    public static string CalibrationNotice(FanReading fan, IReadOnlyList<OverviewHint> findings)
+    /// <param name="pump">The fan is a marked pump (the service's marking): the texts call it a pump.</param>
+    public static string CalibrationNotice(FanReading fan, IReadOnlyList<OverviewHint> findings, bool pump = false)
     {
         if (fan.CalibrationMismatch is not { } mismatch)
             return "";
@@ -393,8 +418,8 @@ public static class OverviewHints
             || (mismatch == CalibrationMismatch.Stalls && h.Key == $"standstill:{fan.Id}"))?.Text;
         return shown
             ?? (mismatch == CalibrationMismatch.Stalls
-                ? l.Format("Overview.HintCalibrationStalledBefore", fan.Name)
-                : MismatchText(fan, fc: null, PwmScale.ToPercent(fan.Pwm), l))
+                ? l.Format(pump ? "Overview.HintCalibrationStalledBeforePump" : "Overview.HintCalibrationStalledBefore", fan.Name)
+                : MismatchText(fan, fc: null, pump, PwmScale.ToPercent(fan.Pwm), l))
             ?? "";
     }
 
@@ -408,10 +433,13 @@ public static class OverviewHints
     /// What the daemon's calibration check found, as a notice; <c>null</c> for nothing. A fan that stands although its
     /// calibration says it turns reads 0 and gets the standstill hint instead - unless it still turns a little.
     /// </summary>
-    private static string? MismatchText(FanReading fan, FanConfig? fc, int percent, Localizer l) => fan.CalibrationMismatch switch
+    private static string? MismatchText(FanReading fan, FanConfig? fc, bool pump, int percent, Localizer l) => fan.CalibrationMismatch switch
     {
-        CalibrationMismatch.Slower => l.Format("Overview.HintCalibrationSlower", fan.Name),
-        CalibrationMismatch.Faster => l.Format("Overview.HintCalibrationFaster", fan.Name),
+        // "Was the fan replaced?" - a pump's own words.
+        CalibrationMismatch.Slower => l.Format(pump ? "Overview.HintCalibrationSlowerPump" : "Overview.HintCalibrationSlower", fan.Name),
+        CalibrationMismatch.Faster => l.Format(pump ? "Overview.HintCalibrationFasterPump" : "Overview.HintCalibrationFaster", fan.Name),
+        CalibrationMismatch.OutputMode when fan.OutputMode is { } mode =>
+            l.Format(mode == FanOutputMode.Dc ? "Overview.HintCalibrationNowDc" : "Overview.HintCalibrationNowPwm", fan.Name),
         CalibrationMismatch.OtherSensor => l.Format("Overview.HintCalibrationOtherSensor", fan.Name),
         CalibrationMismatch.Stalls when fan.Rpm > 0 && StallCounts(fan, fc) => l.Format("Overview.HintCalibrationStalls", fan.Name, percent),
         _ => null,
@@ -477,6 +505,10 @@ public static class OverviewHints
             // A fan LinFan leaves to hardware auto is skipped by its curve, on or off.
             int fans = snapshot.Config.Fans.Count(f => f.AssignedCurveId == curve.Id && !FanControlScope.IsLeftAlone(f));
             IReadOnlyList<string> sources = CurveSourceResolver.ResolveSources(curve.SourceSensorId, curve.SourceSensorIds);
+            // Some sources without a value, the others reading: a fan the curve hands to the firmware meanwhile (no start
+            // point, 0 %) is that case too, not "no readable sensor".
+            List<string> missing = MissingSources(snapshot, curve.Id, sources);
+            bool partial = missing.Count > 0 && missing.Count < sources.Count;
             if (!curve.Enabled)
             {
                 if (fans > 0)
@@ -494,16 +526,27 @@ public static class OverviewHints
                     l.Format("Overview.HintCurveNoSensor", curve.Name),
                     HintAction.OpenCurve, curve.Id, l["Overview.ActionToCurve"]));
             }
-            else if (fans > 0 && holding.Contains(curve.Id))
+            else if (fans > 0 && !partial && holding.Contains(curve.Id))
             {
                 hints.Add(new OverviewHint($"curveHolding:{curve.Id}", HintSeverity.Critical,
                     l.Format("Overview.HintCurveUnreadable", curve.Name),
                     HintAction.OpenCurve, curve.Id, l["Overview.ActionToCurve"]));
             }
-            else if (fans > 0 && handedBack.Contains(curve.Id))
+            else if (fans > 0 && !partial && handedBack.Contains(curve.Id))
             {
                 hints.Add(new OverviewHint($"curveHandedBack:{curve.Id}", HintSeverity.Notice,
                     l.Format("Overview.HintCurveUnreadableHandedBack", curve.Name),
+                    HintAction.OpenCurve, curve.Id, l["Overview.ActionToCurve"]));
+            }
+            else if (fans > 0 && partial)
+            {
+                // The service runs the curve on the rest, more cautiously (ARCHITECTURE §7.3). The snapshot does not
+                // say whether a floor or a fan's start point holds it right now, so the text promises no more than that.
+                hints.Add(new OverviewHint($"curvePartial:{curve.Id}", HintSeverity.Notice,
+                    missing.Count == 1
+                        ? l.Format("Overview.HintCurvePartialOne", curve.Name, SensorNames(snapshot, missing).Single())
+                        : l.Format("Overview.HintCurvePartial", curve.Name, missing.Count, sources.Count,
+                            CalibrationWording.Names(SensorNames(snapshot, missing))),
                     HintAction.OpenCurve, curve.Id, l["Overview.ActionToCurve"]));
             }
             else if (fans == 0 && sources.Count > 0)
@@ -514,6 +557,22 @@ public static class OverviewHints
             }
         }
     }
+
+    /// <summary>
+    /// The curve's <paramref name="sources"/> without a value: as the daemon reports them, else (a curve it did not evaluate,
+    /// or a daemon that does not report it) those the snapshot has no value for.
+    /// </summary>
+    private static List<string> MissingSources(MonitorSnapshot snapshot, string curveId, IReadOnlyList<string> sources) =>
+        sources.Where(snapshot.CurveInputs?.GetValueOrDefault(curveId) is { } reported
+            ? id => reported.MissingSources.Contains(id, StringComparer.Ordinal)
+            : id => !Readable(snapshot, id)).ToList();
+
+    // The sensor's shown name; the id (stripped - it is shown) for one the snapshot no longer lists.
+    private static IEnumerable<string> SensorNames(MonitorSnapshot snapshot, IEnumerable<string> ids) =>
+        ids.Select(id => snapshot.Sensors.FirstOrDefault(s => s.Id == id)?.Name is { Length: > 0 } name ? name : UntrustedText.Strip(id));
+
+    private static bool Readable(MonitorSnapshot snapshot, string id) =>
+        snapshot.Sensors.FirstOrDefault(s => s.Id == id) is { } s && !double.IsNaN(s.Value);
 
     /// <summary>The curves the daemon names for fans in one of <paramref name="states"/>.</summary>
     private static HashSet<string> CurvesOf(MonitorSnapshot snapshot, params FanControlState[] states) =>

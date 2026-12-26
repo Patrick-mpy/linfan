@@ -15,6 +15,7 @@ public sealed class CalibrationSequenceTests
         public string FanId { get; } = id;
         public string DisplayName => FanId;
         public bool IsManaged { get; set; } = managed;
+        public bool IsPump => false;
         public string LiveRpmText => "";
         public OnboardingCalibrationState CalibrationState { get; set; }
     }

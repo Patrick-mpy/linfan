@@ -1,0 +1,185 @@
+# Builds, signs and publishes the Windows release assets - linfan-X.Y.Z-win-x64.zip and LinFan-Setup-X.Y.Z-win-x64.exe -
+# then submits the winget manifests. SignPath signs only what a workflow on GitHub-hosted runners built from this
+# repository, so the whole Windows build runs here, not just the signature.
+#
+# Runs when a release is published, and only while the repository variable WINDOWS_RELEASE_ON_GITHUB is "true" - the
+# main pipeline then leaves the Windows assets out of the release. Without it, this workflow does nothing.
+#
+# Repository settings it reads:
+#   secrets  SIGNPATH_API_TOKEN, WINGET_GITHUB_TOKEN (classic token with public_repo; winget is skipped without it)
+#   vars     WINDOWS_RELEASE_ON_GITHUB, SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG
+# SignPath needs two artifact configurations: "windows-payload" (a ZIP holding LinFan.App.exe and LinFan.Daemon.exe)
+# and "windows-setup" (a ZIP holding LinFan-Setup-*.exe). Every signing request waits for a manual approval in SignPath.
+#
+# The main pipeline publishes the release without marking it "latest" (the in-app update check would otherwise send
+# Windows users to a release without Windows files); this workflow marks it latest once the signed files are up.
+
+name: Windows release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: windows-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: vars.WINDOWS_RELEASE_ON_GITHUB == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # upload the release assets, mark the release latest
+      actions: read     # SignPath fetches the artifacts to sign from this run
+    # The hard limit of a GitHub-hosted job. Both signing requests wait for a person to approve them and share it.
+    timeout-minutes: 360
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GITHUB_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the release tag and the SignPath settings
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "::error::'$TAG' is not a release tag (vX.Y.Z)."; exit 1; }
+          echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          # This path ships signed files only: without SignPath it fails instead of publishing unsigned ones.
+          for v in SIGNPATH_API_TOKEN SIGNPATH_ORGANIZATION_ID SIGNPATH_PROJECT_SLUG SIGNPATH_SIGNING_POLICY_SLUG; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set."; exit 1; }
+          done
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish Daemon and App (win-x64)
+        run: |
+          bash packaging/publish-bin.sh dist/win/App "$VERSION" win-x64
+          find dist/win -name '*.pdb' -delete
+          mkdir -p sign/payload
+          cp dist/win/App/LinFan.App.exe dist/win/App/LinFan.Daemon.exe sign/payload/
+
+      - id: upload-payload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: payload-unsigned
+          path: sign/payload/
+          if-no-files-found: error
+
+      - name: Sign LinFan.App.exe and LinFan.Daemon.exe
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-payload
+          github-artifact-id: ${{ steps.upload-payload.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: sign/payload-signed
+
+      # The signed executables replace the unsigned ones before Inno packs them - a signed setup must not carry
+      # unsigned programs.
+      - name: Put the signed executables in place
+        run: |
+          for f in LinFan.App.exe LinFan.Daemon.exe; do
+            [ -f "sign/payload-signed/$f" ] || { echo "::error::SignPath returned no $f."; exit 1; }
+            cp "sign/payload-signed/$f" "dist/win/App/$f"
+          done
+
+      # Inno Setup under Wine, the same pinned image as installer:windows in the main pipeline - change both together. The image runs as a non-root user, so
+      # its output folder must be writable for it.
+      - name: Build the setup
+        run: |
+          mkdir -p artifacts/LinFan-win-x64
+          cp -r dist/win/App artifacts/LinFan-win-x64/App
+          chmod -R a+rwX artifacts
+          docker run --rm -v "$PWD:/work" -w /work \
+            amake/innosetup@sha256:e003376ba818547275fe10c95e2a29be0f2d12d45e9eb8f205b6672dc5685bb1 \
+            "/DAppVersion=$VERSION" packaging/windows/linfan.iss
+          mkdir -p sign/setup
+          mv "artifacts/LinFan-Setup-$VERSION-win-x64.exe" sign/setup/
+
+      - id: upload-setup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup-unsigned
+          path: sign/setup/
+          if-no-files-found: error
+
+      - name: Sign the setup
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-setup
+          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: sign/setup-signed
+
+      - name: Pack the ZIP
+        run: |
+          cp packaging/windows/Install-LinFan.ps1 packaging/windows/Uninstall-LinFan.ps1 packaging/windows/README.md dist/win/
+          (cd dist && zip -r "../linfan-$VERSION-win-x64.zip" win >/dev/null)
+
+      # No --clobber: if the main pipeline uploaded Windows files as well, the two switches disagree - fail loudly
+      # rather than replace a file someone may already have downloaded.
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          setup="sign/setup-signed/LinFan-Setup-$VERSION-win-x64.exe"
+          [ -f "$setup" ] || { echo "::error::SignPath returned no setup."; exit 1; }
+          gh release upload "$TAG" "linfan-$VERSION-win-x64.zip" "$setup" --repo "$GITHUB_REPO"
+
+      - name: Rebuild SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GITHUB_TOKEN="$GH_TOKEN" bash packaging/release-checksums.sh "$VERSION" > SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPO"
+
+      # Only now: SignPath's terms want the code signing policy named on the download page, and the update check may
+      # point users here.
+      - name: Name the code signing policy and mark the release latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPO" --json body --jq .body > notes.md
+          printf '\nThe Windows files are signed - see the [code signing policy](https://github.com/%s#code-signing-policy).\n' \
+            "$GITHUB_REPO" >> notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPO" --notes-file notes.md --latest
+
+  winget:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submit to winget
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$GITHUB_TOKEN" ]; then
+            echo "WINGET_GITHUB_TOKEN is not set - no winget submission."
+            exit 0
+          fi
+          bash packaging/winget/submit.sh "${TAG#v}"

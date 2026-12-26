@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
@@ -9,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LinFan.App.Controllers;
 using LinFan.App.Controls;
+using LinFan.App.Localization;
 using LinFan.App.Services;
 using LinFan.App.Views;
 using LinFan.Core.Models;
@@ -89,6 +91,79 @@ public class OverviewUiTests
         }
         finally { ctrl.Dispose(); }
     }
+
+    /// <summary>
+    /// The fan table's control column keeps its longest label whole ("Full speed (after standstill)" of a pump that stood):
+    /// it takes a second line instead of an ellipsis, in both languages, beside the temperatures (1150) and below them (1000).
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(LanguageChoice.English, 1150)]
+    [InlineData(LanguageChoice.German, 1150)]
+    [InlineData(LanguageChoice.English, 1000)]
+    [InlineData(LanguageChoice.German, 1000)]
+    public void TheControlColumn_WrapsALongLabel_InsteadOfCuttingIt(LanguageChoice language, double width)
+    {
+        Localizer.Instance.SetLanguage(language);
+        MonitorSnapshot driven = Driven();
+        var (ctrl, _, window) = Show(driven with
+        {
+            Config = driven.Config with { Fans = new[] { driven.Config.Fans[0] with { IsPump = true } } },
+            Fans = new[] { new FanReading("hwmon0/pwm1", "AIO pump", 2400, 255, CanControl: true, ControlState: FanControlState.FailSafe) },
+            LatchedPumps = new[] { "hwmon0/pwm1" },
+        });
+        try
+        {
+            window.Width = width;
+            UiTestHelpers.PumpUntil(() => ctrl.Fans.Count == 1 && ctrl.Fans[0].ControlLabel == Localizer.Instance["Overview.ControlPumpLatched"]);
+            Dispatcher.UIThread.RunJobs();
+
+            TextBlock label = window.Find<TextBlock>().Single(t => t.Classes.Contains("controlText"));
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.True(FullyShown(label), $"Cut: {label.Text}");
+        }
+        finally
+        {
+            ctrl.Dispose();
+            Localizer.Instance.SetLanguage(LanguageChoice.German); // the pinned test culture
+        }
+    }
+
+    /// <summary>
+    /// The status tile's second line in a narrow window: whole, wrapped - and with the room for two lines kept while it is
+    /// short, so a live change of the text does not move the overview below the tile.
+    /// </summary>
+    [AvaloniaFact]
+    public void TheTilesSecondLine_WrapsAndKeepsTheRoomForTwoLines()
+    {
+        var (ctrl, monitor, window) = Show(Driven());
+        try
+        {
+            window.Width = 760;
+            UiTestHelpers.PumpUntil(() => ctrl.Fans.Count == 1 && ctrl.Tiles.FanDetail.Contains("Kurven"));
+            Dispatcher.UIThread.RunJobs();
+            Button tile = Named<Button>(window, "StatusTile");
+            TextBlock detail = Named<TextBlock>(window, "StatusDetail");
+            Assert.True(FullyShown(detail), $"Cut: {detail.Text}");
+            int lines = detail.TextLayout.TextLines.Count;
+            double height = tile.Bounds.Height;
+
+            // Offline: another detail text, on another number of lines here - the tile keeps its height.
+            monitor.Current = MonitorSnapshot.Unavailable("weg", ConnectionProblem.Unreachable);
+            UiTestHelpers.PumpUntil(() => !ctrl.Connected);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(FullyShown(detail), $"Cut: {detail.Text}");
+            Assert.NotEqual(lines, detail.TextLayout.TextLines.Count);
+            Assert.True(detail.Bounds.Height >= 2 * detail.LineHeight); // the room for two lines, also when one would do
+            Assert.Equal(height, tile.Bounds.Height);
+        }
+        finally { ctrl.Dispose(); }
+    }
+
+    // Every character of the text laid out, none collapsed into an ellipsis or dropped.
+    private static bool FullyShown(TextBlock text) =>
+        text.TextLayout.TextLines.All(l => !l.HasCollapsed)
+        && text.TextLayout.TextLines.Sum(l => l.Length) >= (text.Text ?? "").Length;
 
     /// <summary>Without a single readable sensor "temperatures within range" would claim what nothing measures.</summary>
     [AvaloniaFact]

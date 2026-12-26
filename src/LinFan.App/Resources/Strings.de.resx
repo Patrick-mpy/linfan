@@ -518,6 +518,18 @@
   <data name="Overview.HintCurveUnreadableHandedBack" xml:space="preserve">
     <value>Kurve „{0}“: kein lesbarer Sensor - ihre Lüfter laufen sicher weiter, aber nicht nach dieser Kurve.</value>
   </data>
+  <data name="Overview.HintCurvePartialOne" xml:space="preserve">
+    <value>Kurve „{0}“: Sensor „{1}“ liefert keinen Messwert - sie regelt mit den übrigen Sensoren, vorsichtiger, bis er wieder liefert.</value>
+  </data>
+  <data name="Overview.HintCurvePartial" xml:space="preserve">
+    <value>Kurve „{0}“: {1} ihrer {2} Sensoren liefern keinen Messwert ({3}) - sie regelt mit den übrigen, vorsichtiger, bis sie wieder liefern.</value>
+  </data>
+  <data name="Overview.HintFanGone" xml:space="preserve">
+    <value>„{0}“ wird gerade nicht erkannt (abgesteckt oder Steuerchip nicht verfügbar). Sobald er zurück ist, gelten seine Einstellungen wieder. Dauerhaft entfernt? Hake ihn unter Einstellungen › Lüfter an und wähle „Nicht mehr steuern“.</value>
+  </data>
+  <data name="Overview.HintPumpGone" xml:space="preserve">
+    <value>Pumpe „{0}“ wird gerade nicht erkannt - LinFan kann sie weder steuern noch überwachen. Prüf ihr Kabel und ob die Wasserkühlung läuft. Sobald sie zurück ist, gelten ihre Einstellungen wieder.</value>
+  </data>
   <data name="Overview.HintCurveNoFan" xml:space="preserve">
     <value>Kurve „{0}“ steuert keinen Lüfter.</value>
   </data>
@@ -554,6 +566,9 @@
   <data name="Overview.NoLoops" xml:space="preserve">
     <value>Keine Kurve mit Sensor und Lüfter im laufenden Profil.</value>
   </data>
+  <data name="Overview.LoopSourcesPartial" xml:space="preserve">
+    <value>{0} Sensoren, {1} ohne Messwert · {2}</value>
+  </data>
   <data name="Overview.LoopSources" xml:space="preserve">
     <value>{0} Sensoren · {1}</value>
   </data>
@@ -570,7 +585,7 @@
     <value>aus</value>
   </data>
   <data name="Overview.LoopOutputTooltip" xml:space="preserve">
-    <value>Näherung: der Hintergrunddienst glättet den Eingang und hält Hysterese und Lüftergrenzen ein.</value>
+    <value>Näherung: der Hintergrunddienst hält noch Hysterese und Lüftergrenzen ein.</value>
   </data>
   <data name="Overview.SensorCountOne" xml:space="preserve">
     <value>1 Sensor</value>
@@ -642,7 +657,7 @@
     <value>Noch nicht kalibriert</value>
   </data>
   <data name="Overview.CalibratedStartAt" xml:space="preserve">
-    <value>Kalibriert · Anlauf bei {0} %</value>
+    <value>Kalibriert · Anlauf bei {0} %</value>
   </data>
   <data name="Overview.CalibratedNoSafeStart" xml:space="preserve">
     <value>Kalibriert · kein sicherer Anlaufpunkt</value>
@@ -1254,7 +1269,7 @@
     <value>Kurve (Temperatur → Leistung)</value>
   </data>
   <data name="MainWindow.CurveChartGestures" xml:space="preserve">
-    <value>Punkte ziehen · Doppelklick fügt hinzu · Entf entfernt</value>
+    <value>Doppelklick fügt Punkt hinzu · Ziehen verschiebt · Entf entfernt</value>
   </data>
   <data name="MainWindow.ChartLimitsCaption" xml:space="preserve">
     <value>Grau: Leistungsgrenzen der zugeordneten Lüfter (Einstellungen › Lüfter › Erweitert).</value>
@@ -1290,7 +1305,7 @@
     <value>Hysterese</value>
   </data>
   <data name="MainWindow.HysteresisTooltip" xml:space="preserve">
-    <value>Totband in °C: verhindert ständiges Nachregeln bei kleinen Temperaturschwankungen.</value>
+    <value>Totband in °C: verhindert ständiges Nachregeln bei kleinen Temperaturschwankungen. Mit „Bei 0 % anhalten“ hält ein Lüfter erst an, wenn es um diesen Wert kühler ist als dort, wo die Kurve 0 % verlässt.</value>
   </data>
   <data name="MainWindow.HysteresisHint" xml:space="preserve">
     <value>Totband - verhindert ständiges Nachregeln bei kleinen Schwankungen.</value>
@@ -1301,32 +1316,17 @@
   <data name="MainWindow.SmoothingTooltip" xml:space="preserve">
     <value>Mittelt die Temperatur über so viele Sekunden, bevor die Kurve greift. Fängt die kurzen Ausschläge ab, bei denen die Lüfter aufheulen und gleich wieder abfallen (typisch für AMD-CPUs). 0 schaltet sie aus. Der Übertemperatur-Schutz bleibt davon unberührt und reagiert weiterhin sofort.</value>
   </data>
-  <data name="MainWindow.PointsToggleTooltip" xml:space="preserve">
-    <value>Stützpunkt-Liste ein-/ausklappen.</value>
-  </data>
   <data name="MainWindow.DecreasingPercentWarning" xml:space="preserve">
     <value>Leistung sinkt bei steigender Temperatur - der Lüfter kühlt dann weniger, je heißer es wird.</value>
   </data>
-  <data name="MainWindow.PointTemperature" xml:space="preserve">
-    <value>Temperatur</value>
-  </data>
-  <data name="MainWindow.PointPercent" xml:space="preserve">
-    <value>Leistung</value>
-  </data>
   <data name="MainWindow.PointTempTooltip" xml:space="preserve">
-    <value>Temperatur des Stützpunkts (°C).</value>
+    <value>Temperatur dieses Punkts. Sie bleibt zwischen den beiden Nachbarpunkten - für mehr Spielraum verschiebe zuerst den Nachbarn.</value>
   </data>
   <data name="MainWindow.PointPercentTooltip" xml:space="preserve">
     <value>Lüfterleistung an diesem Punkt (%).</value>
   </data>
   <data name="MainWindow.RemovePointTooltip" xml:space="preserve">
-    <value>Diesen Stützpunkt entfernen.</value>
-  </data>
-  <data name="MainWindow.AddPointTooltip" xml:space="preserve">
-    <value>Fügt der Kurve einen Stützpunkt hinzu.</value>
-  </data>
-  <data name="MainWindow.AddPoint" xml:space="preserve">
-    <value>Punkt hinzufügen</value>
+    <value>Diesen Punkt entfernen.</value>
   </data>
   <data name="MainWindow.FansOfCurve" xml:space="preserve">
     <value>Lüfter dieser Kurve</value>
@@ -1532,7 +1532,7 @@
     <value>Lade Kurven …</value>
   </data>
   <data name="OnboardingCtrl.CouplingStarting" xml:space="preserve">
-    <value>Drehzahl-Sensor koppeln - Lüfter {0} von {1} …</value>
+    <value>Suche den Drehzahl-Sensor von „{0}“ …</value>
   </data>
   <data name="OnboardingCtrl.CouplingNoTacho" xml:space="preserve">
     <value>{0}: kein Drehzahlsignal gefunden - Kalibrierung übersprungen</value>
@@ -1544,7 +1544,7 @@
     <value>{0}: Kopplung fehlgeschlagen - {1}</value>
   </data>
   <data name="OnboardingCtrl.CouplingTimeout" xml:space="preserve">
-    <value>Kopplung Lüfter {0} von {1}: Zeitüberschreitung</value>
+    <value>„{0}“: kein Drehzahl-Sensor gefunden - übersprungen.</value>
   </data>
   <data name="OnboardingFanRow.Coupling" xml:space="preserve">
     <value>Tacho koppeln</value>
@@ -1592,16 +1592,16 @@
     <value>Fehler bei {0}: {1}</value>
   </data>
   <data name="OnboardingCtrl.CalibrationDone" xml:space="preserve">
-    <value>„{0}“ kalibriert: läuft ab {1} % an.</value>
+    <value>„{0}“ kalibriert: läuft ab {1} % an.</value>
   </data>
   <data name="OnboardingCtrl.CalibrationPhase" xml:space="preserve">
     <value>{0}, {1} RPM</value>
   </data>
   <data name="OnboardingCtrl.CalibrationStarting" xml:space="preserve">
-    <value>Lüfter {0}/{1} - starte …</value>
+    <value>„{0}“ - starte …</value>
   </data>
   <data name="OnboardingCtrl.CalibrationTimeout" xml:space="preserve">
-    <value>Lüfter {0}/{1}: Zeitüberschreitung - abgebrochen.</value>
+    <value>„{0}“: Zeitüberschreitung - abgebrochen.</value>
   </data>
   <data name="OnboardingCtrl.CalibrationInterrupted" xml:space="preserve">
     <value>Kalibrierung unterbrochen: {0}</value>
@@ -2021,13 +2021,7 @@
     <value>Offener Aufbau · nur Bauteil-Lüfter, keine Gehäusekanten und keine Druckbilanz</value>
   </data>
   <data name="CurveChart.NoPoints" xml:space="preserve">
-    <value>Keine Stützpunkte</value>
-  </data>
-  <data name="CurveEditRow.PointsOne" xml:space="preserve">
-    <value>1 Punkt</value>
-  </data>
-  <data name="CurveEditRow.PointsMany" xml:space="preserve">
-    <value>{0} Punkte</value>
+    <value>Keine Punkte</value>
   </data>
   <data name="CurveEditRow.SmoothingOff" xml:space="preserve">
     <value>Aus - die Kurve reagiert sofort. Der Übertemperatur-Schutz reagiert immer sofort.</value>
@@ -2065,15 +2059,6 @@
   <data name="FanCurveCheck.MoveHint" xml:space="preserve">
     <value>Steckt in „{0}“ - Häkchen verschiebt ihn hierher</value>
   </data>
-  <data name="PointRow.TemperatureName" xml:space="preserve">
-    <value>Temperatur von Punkt {0} in °C</value>
-  </data>
-  <data name="PointRow.PercentName" xml:space="preserve">
-    <value>Leistung von Punkt {0} in %</value>
-  </data>
-  <data name="PointRow.RemoveName" xml:space="preserve">
-    <value>Punkt {0} entfernen</value>
-  </data>
   <data name="CurveEditRow.SourceCount" xml:space="preserve">
     <value>{0} Sensoren</value>
   </data>
@@ -2108,13 +2093,19 @@
     <value>Abgebrochen: {0}</value>
   </data>
   <data name="FanAssignRow.CalibDone" xml:space="preserve">
-    <value>Fertig. Der Lüfter läuft ab {0} % an.</value>
+    <value>Fertig. Der Lüfter läuft ab {0} % an.</value>
   </data>
   <data name="FanAssignRow.CalibDoneNoSafeStart" xml:space="preserve">
     <value>Fertig. Einen sicheren Anlaufpunkt hat LinFan nicht gefunden.</value>
   </data>
+  <data name="FanAssignRow.CalibDonePump" xml:space="preserve">
+    <value>Fertig. Die Pumpe dreht ab {0} %.</value>
+  </data>
+  <data name="FanAssignRow.CalibDonePumpIrregular" xml:space="preserve">
+    <value>Fertig. Die Pumpe dreht ab {0} %, ihre Drehzahl stieg aber trotz sinkender PWM - Sensor und Anschluss prüfen.</value>
+  </data>
   <data name="FanAssignRow.CalibDoneIrregular" xml:space="preserve">
-    <value>Fertig. Der Lüfter läuft ab {0} % an, seine Drehzahl fiel aber trotz steigender PWM - Sensor und Anschluss prüfen.</value>
+    <value>Fertig. Der Lüfter läuft ab {0} % an, seine Drehzahl fiel aber trotz steigender PWM - Sensor und Anschluss prüfen.</value>
   </data>
   <data name="FanAssignRow.PowerRangeTitle" xml:space="preserve">
     <value>Leistungsbereich</value>
@@ -2150,7 +2141,7 @@
     <value>keiner gefunden</value>
   </data>
   <data name="FanAssignRow.ChipCalibrating" xml:space="preserve">
-    <value>läuft … {0} %</value>
+    <value>läuft … {0} %</value>
   </data>
   <data name="FanAssignRow.ChipNotCalibrated" xml:space="preserve">
     <value>nicht kalibriert</value>
@@ -2168,7 +2159,7 @@
     <value>Neu kalibrieren</value>
   </data>
   <data name="FanAssignRow.CancelCalibration" xml:space="preserve">
-    <value>Abbrechen · {0} %</value>
+    <value>Abbrechen · {0} %</value>
   </data>
   <data name="FanAssignRow.CancelCalibrationTooltip" xml:space="preserve">
     <value>Bricht die laufende Kalibrierung ab.</value>
@@ -2243,13 +2234,19 @@
     <value>Kalibrierung abgebrochen: {0}</value>
   </data>
   <data name="CalibrationStatus.Done" xml:space="preserve">
-    <value>Kalibrierung fertig. Der Lüfter läuft ab {0} % an.</value>
+    <value>Kalibrierung fertig. Der Lüfter läuft ab {0} % an.</value>
   </data>
   <data name="CalibrationStatus.DoneNoSafeStart" xml:space="preserve">
     <value>Kalibrierung fertig. Einen sicheren Anlaufpunkt hat LinFan nicht gefunden.</value>
   </data>
+  <data name="CalibrationStatus.DonePump" xml:space="preserve">
+    <value>Kalibrierung fertig. Die Pumpe dreht ab {0} %.</value>
+  </data>
+  <data name="CalibrationStatus.DonePumpIrregular" xml:space="preserve">
+    <value>Kalibrierung fertig. Die Pumpe dreht ab {0} %, ihre Drehzahl stieg aber trotz sinkender PWM - Sensor und Anschluss prüfen.</value>
+  </data>
   <data name="CalibrationStatus.DoneIrregular" xml:space="preserve">
-    <value>Kalibrierung fertig. Der Lüfter läuft ab {0} % an, seine Drehzahl fiel aber trotz steigender PWM - Sensor und Anschluss prüfen.</value>
+    <value>Kalibrierung fertig. Der Lüfter läuft ab {0} % an, seine Drehzahl fiel aber trotz steigender PWM - Sensor und Anschluss prüfen.</value>
   </data>
   <data name="CalibrationStatus.Calibrating" xml:space="preserve">
     <value>Kalibriere {0}</value>
@@ -2258,7 +2255,7 @@
     <value>Kalibriert: kein sicherer Anlaufpunkt gefunden</value>
   </data>
   <data name="CalibrationBadge.StartAt" xml:space="preserve">
-    <value>Kalibriert: läuft ab {0} % an</value>
+    <value>Kalibriert: läuft ab {0} % an</value>
   </data>
   <data name="IpcLiveMonitor.Unreachable" xml:space="preserve">
     <value>Hintergrunddienst nicht erreichbar ({0}) - Wiederverbinden …</value>
@@ -3123,8 +3120,14 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   <data name="Overview.HintCalibrationOtherSensor" xml:space="preserve">
     <value>{0}: Die Kalibrierung wurde mit einem anderen Drehzahl-Sensor gemessen als dem aktuellen - neu kalibrieren empfohlen.</value>
   </data>
+  <data name="Overview.HintCalibrationNowDc" xml:space="preserve">
+    <value>{0} läuft jetzt im DC-Modus, wurde aber im PWM-Modus kalibriert - wurde die BIOS-Einstellung geändert? Neu kalibrieren empfohlen.</value>
+  </data>
+  <data name="Overview.HintCalibrationNowPwm" xml:space="preserve">
+    <value>{0} läuft jetzt im PWM-Modus, wurde aber im DC-Modus kalibriert - wurde die BIOS-Einstellung geändert? Neu kalibrieren empfohlen.</value>
+  </data>
   <data name="Overview.HintCalibrationStalls" xml:space="preserve">
-    <value>{0} dreht bei {1} % kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.</value>
+    <value>{0} dreht bei {1} % kaum, obwohl die Kalibrierung hier Drehung erwarten lässt - neu kalibrieren empfohlen.</value>
   </data>
   <data name="Overview.HintCalibrationStalledBefore" xml:space="preserve">
     <value>{0} ist zuvor bei einer Einstellung stehen geblieben, bei der er laut Kalibrierung drehen sollte - neu kalibrieren empfohlen.</value>
@@ -3133,10 +3136,10 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>{0} ist nach dem Anhalten nicht wieder angelaufen, deshalb hat LinFan ihn auf volle Drehzahl gesetzt, bis er dreht. Bis du ihn neu kalibrierst, hält er bei 0 % nicht mehr an - nach einem Neustart des Computers versucht LinFan es erneut. Lüfter und Kabel prüfen, dann neu kalibrieren.</value>
   </data>
   <data name="Overview.HintCalibrationOutdatedOne" xml:space="preserve">
-    <value>Neu: Lüfter können bei 0 % ganz anhalten. Ob 1 deiner Lüfter das kann, prüft eine neue Kalibrierung. Bis dahin läuft alles wie bisher.</value>
+    <value>Neu: Lüfter können bei 0 % ganz anhalten. Ob 1 deiner Lüfter das kann, prüft eine neue Kalibrierung. Bis dahin läuft alles wie bisher.</value>
   </data>
   <data name="Overview.HintCalibrationOutdated" xml:space="preserve">
-    <value>Neu: Lüfter können bei 0 % ganz anhalten. Ob {0} deiner Lüfter das können, prüft eine neue Kalibrierung. Bis dahin läuft alles wie bisher.</value>
+    <value>Neu: Lüfter können bei 0 % ganz anhalten. Ob {0} deiner Lüfter das können, prüft eine neue Kalibrierung. Bis dahin läuft alles wie bisher.</value>
   </data>
   <data name="Overview.HintDismissTooltip" xml:space="preserve">
     <value>Unter Einstellungen › Diagnose lässt er sich wieder anzeigen.</value>
@@ -3371,6 +3374,12 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   </data>
   <data name="Onboarding.PumpSwitchSaving" xml:space="preserve">
     <value>Einen Moment - LinFan speichert die Änderung.</value>
+  </data>
+  <data name="Onboarding.DoneTileCalibratedPump" xml:space="preserve">
+    <value>Lüfter und Pumpen kalibriert</value>
+  </data>
+  <data name="Onboarding.DoneTileCalibratedPumps" xml:space="preserve">
+    <value>Pumpen kalibriert</value>
   </data>
   <data name="Onboarding.DoneTileCalibrated" xml:space="preserve">
     <value>Lüfter kalibriert</value>
@@ -3654,6 +3663,48 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   <data name="Program.UpdateDownloadTooltip" xml:space="preserve">
     <value>Öffnet die Release-Seite auf GitHub.</value>
   </data>
+  <data name="Program.UpdateInstall" xml:space="preserve">
+    <value>Update installieren</value>
+  </data>
+  <data name="Program.UpdateInstallTooltip" xml:space="preserve">
+    <value>Lädt die neue Version, prüft sie und installiert sie. Windows fragt nach deiner Erlaubnis. Während des Updates regelt der Computer die Lüfter kurz selbst, danach startet LinFan von selbst wieder. Deine Einstellungen bleiben erhalten.</value>
+  </data>
+  <data name="Program.UpdateCancel" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="Program.UpdateDownloading" xml:space="preserve">
+    <value>Update wird geladen … {0} %</value>
+  </data>
+  <data name="Program.UpdateVerifying" xml:space="preserve">
+    <value>Download wird geprüft …</value>
+  </data>
+  <data name="Program.UpdateSetupRunning" xml:space="preserve">
+    <value>Windows fragt gleich, ob das LinFan-Setup Änderungen vornehmen darf: Klick auf „Ja“. Danach schließt sich LinFan, der Computer regelt die Lüfter kurz selbst, und LinFan startet von selbst wieder.</value>
+  </data>
+  <data name="Program.UpdateDownloadFailed" xml:space="preserve">
+    <value>Der Download hat nicht geklappt. Prüf die Internetverbindung und versuch es noch einmal.</value>
+  </data>
+  <data name="Program.UpdateCorrupt" xml:space="preserve">
+    <value>Der Download kam unvollständig oder beschädigt an, darum wurde nichts installiert. Versuch es noch einmal.</value>
+  </data>
+  <data name="Program.UpdateUntrusted" xml:space="preserve">
+    <value>LinFan konnte nicht bestätigen, dass dieser Download wirklich von LinFan stammt, darum wurde er nicht installiert. Es wurde nichts verändert. Versuch es später noch einmal oder schau auf der Download-Seite nach Hinweisen.</value>
+  </data>
+  <data name="Program.UpdateNotStarted" xml:space="preserve">
+    <value>Windows konnte das Update nicht starten. Versuch es noch einmal.</value>
+  </data>
+  <data name="Program.UpdateCancelled" xml:space="preserve">
+    <value>Update abgebrochen.</value>
+  </data>
+  <data name="Program.UpdateBlockedUnsaved" xml:space="preserve">
+    <value>Übernimm oder verwirf zuerst deine Änderungen: LinFan schließt sich für das Update.</value>
+  </data>
+  <data name="Program.UpdateBlockedBusy" xml:space="preserve">
+    <value>Warte, bis die Kalibrierung oder der Test fertig ist: LinFan schließt sich für das Update.</value>
+  </data>
+  <data name="Program.UpdateSetupEnded" xml:space="preserve">
+    <value>Das Update wurde nicht installiert: Die Windows-Frage wurde mit „Nein“ beantwortet, oder die Installation hat vorzeitig aufgehört. Versuch es noch einmal.</value>
+  </data>
   <data name="Settings.UpdateChecking" xml:space="preserve">
     <value>LinFan sucht auf GitHub nach Updates …</value>
   </data>
@@ -3876,6 +3927,9 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   <data name="Onboarding.RecalibrateFanButton" xml:space="preserve">
     <value>Neu kalibrieren</value>
   </data>
+  <data name="Onboarding.CalibratePumpTooltip" xml:space="preserve">
+    <value>Misst nur diese Pumpe: ab welcher Leistung sie sicher dreht. Stehen bleibt sie dabei nie.</value>
+  </data>
   <data name="Onboarding.CalibrateFanTooltip" xml:space="preserve">
     <value>Misst nur diesen Lüfter: ab wann er anläuft und wie schnell er höchstens dreht.</value>
   </data>
@@ -3994,7 +4048,7 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>Bei 0 % anhalten</value>
   </data>
   <data name="SilentStop.Tooltip" xml:space="preserve">
-    <value>Ist es kühl genug, dass die Kurve 0 % vorgibt, hält der Lüfter ganz an - leiser geht es nicht. Steigt die Kurve wieder, läuft er mit einem kurzen Anstoß an.</value>
+    <value>Ist es kühl genug, dass die Kurve 0 % vorgibt, hält der Lüfter ganz an - leiser geht es nicht. Damit er nicht ständig an- und ausgeht, wartet er, bis es noch etwas kühler ist. Steigt die Kurve wieder, läuft er mit einem kurzen Anstoß an.</value>
   </data>
   <data name="SilentStop.SwitchName" xml:space="preserve">
     <value>{0}: bei 0 % anhalten</value>
@@ -4072,16 +4126,16 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>{0} Lüfter kalibrieren?</value>
   </data>
   <data name="FanSections.CalibrateConfirmTitleOne" xml:space="preserve">
-    <value>Diesen Lüfter kalibrieren?</value>
+    <value>„{0}“ kalibrieren?</value>
   </data>
   <data name="FanSections.CalibrateConfirmText" xml:space="preserve">
-    <value>Die Lüfter laufen nacheinander kurz auf und ab. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen; bereits kalibrierte Lüfter behalten ihr Ergebnis.</value>
+    <value>Die Lüfter werden nacheinander gemessen: Jeder bleibt kurz stehen und läuft dann hoch. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen; bereits kalibrierte Lüfter behalten ihr Ergebnis.</value>
   </data>
   <data name="FanSections.CalibrateSkippedOne" xml:space="preserve">
-    <value>1 Lüfter ohne Drehzahl-Sensor wird übersprungen.</value>
+    <value>„{0}“ hat keinen Drehzahl-Sensor und wird übersprungen.</value>
   </data>
   <data name="FanSections.CalibrateSkipped" xml:space="preserve">
-    <value>{0} Lüfter ohne Drehzahl-Sensor werden übersprungen.</value>
+    <value>Ohne Drehzahl-Sensor, daher übersprungen: {0}.</value>
   </data>
   <data name="FanSections.CalibrateStart" xml:space="preserve">
     <value>Kalibrierung starten</value>
@@ -4102,19 +4156,19 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>Misst die angehakten Lüfter nacheinander, damit LinFan ihren Drehzahlbereich kennt.</value>
   </data>
   <data name="FanSections.CalibrateConfirmTextPump" xml:space="preserve">
-    <value>Die Lüfter und Pumpen laufen nacheinander kurz auf und ab. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen; bereits kalibrierte Lüfter und Pumpen behalten ihr Ergebnis.</value>
+    <value>Sie werden nacheinander gemessen: Jeder Lüfter bleibt kurz stehen und läuft dann hoch; jede Pumpe wird nur schrittweise langsamer und bleibt nie stehen. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen; was schon kalibriert ist, behält sein Ergebnis.</value>
   </data>
   <data name="FanSections.CalibrateResult" xml:space="preserve">
     <value>Kalibrierung fertig: {0} von {1} Lüftern gemessen.</value>
   </data>
   <data name="FanSections.CalibrateResultStop" xml:space="preserve">
-    <value>{0} davon können bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über ihrem Abschnitt. Sie halten nur an, wo ihre Kurve 0 % vorgibt (z. B. im Profil „{1}“).</value>
+    <value>{0} davon können bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über ihrem Abschnitt. Sie halten nur an, wo ihre Kurve 0 % vorgibt (z. B. im Profil „{1}“).</value>
   </data>
   <data name="FanSections.CalibrateResultStopNoProfile" xml:space="preserve">
-    <value>{0} davon können bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über ihrem Abschnitt. Sie halten nur an, wo ihre Kurve 0 % vorgibt.</value>
+    <value>{0} davon können bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über ihrem Abschnitt. Sie halten nur an, wo ihre Kurve 0 % vorgibt.</value>
   </data>
   <data name="FanSections.CalibrateResultNoStop" xml:space="preserve">
-    <value>Keiner davon hält bei 0 % ganz an - das ist bei vielen Lüftern so. Sie laufen weiter mit ihrer Mindestleistung.</value>
+    <value>Keiner davon hält bei 0 % ganz an - das ist bei vielen Lüftern so. Sie laufen weiter mit ihrer Mindestleistung.</value>
   </data>
   <data name="FanSections.CalibrateResultFailed" xml:space="preserve">
     <value>„{0}“ ließ sich nicht messen: {1}</value>
@@ -4138,10 +4192,10 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
     <value>Kalibrierung abgebrochen: {0} von {1} Lüftern und Pumpen gemessen.</value>
   </data>
   <data name="FanSections.CalibrateResultStopOne" xml:space="preserve">
-    <value>1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt (z. B. im Profil „{0}“).</value>
+    <value>1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt (z. B. im Profil „{0}“).</value>
   </data>
   <data name="FanSections.CalibrateResultStopOneNoProfile" xml:space="preserve">
-    <value>1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt.</value>
+    <value>1 davon kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt.</value>
   </data>
   <data name="FanSections.CalibrateFailUnknown" xml:space="preserve">
     <value>Ursache unbekannt - siehe Protokoll</value>
@@ -4178,5 +4232,146 @@ Im Backup - Lüfter: {0} · Profile: {1} · Kurven: {2}</value>
   </data>
   <data name="Overview.ControlPumpLatchedTooltip" xml:space="preserve">
     <value>Diese Pumpe ist stehen geblieben und läuft seitdem auf voller Drehzahl. Prüf ihren Anschluss - mit „Bestätigen“ in der Übersicht kehrt sie zu ihrer Kurve zurück.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTitlePumps" xml:space="preserve">
+    <value>{0} Pumpen kalibrieren?</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextOne" xml:space="preserve">
+    <value>Der Lüfter bleibt kurz stehen und läuft dann hoch. Das dauert einige Minuten und ist laut. Du kannst jederzeit abbrechen.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextOnePump" xml:space="preserve">
+    <value>Die Pumpe startet mit voller Leistung und wird dann schrittweise langsamer - stehen bleibt sie dabei nie. Das dauert einige Minuten. Du kannst jederzeit abbrechen.</value>
+  </data>
+  <data name="FanSections.CalibrateConfirmTextPumps" xml:space="preserve">
+    <value>Die Pumpen werden nacheinander gemessen: Jede startet mit voller Leistung und wird dann schrittweise langsamer - stehen bleibt dabei keine. Das dauert einige Minuten. Du kannst jederzeit abbrechen; bereits kalibrierte Pumpen behalten ihr Ergebnis.</value>
+  </data>
+  <data name="FanSections.CalibrateNotControlledOne" xml:space="preserve">
+    <value>„{0}“ wird übersprungen: LinFan steuert dieses Gerät nicht - schalte zuerst „Von LinFan steuern“ ein.</value>
+  </data>
+  <data name="FanSections.CalibrateNotControlled" xml:space="preserve">
+    <value>Übersprungen, weil LinFan sie nicht steuert: {0}.</value>
+  </data>
+  <data name="FanSections.CalibrateResultOne" xml:space="preserve">
+    <value>Kalibrierung fertig: „{0}“ ist gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultOneNone" xml:space="preserve">
+    <value>Kalibrierung fertig: „{0}“ wurde nicht gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStoppedOne" xml:space="preserve">
+    <value>Kalibrierung abgebrochen: „{0}“ wurde nicht gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultPumps" xml:space="preserve">
+    <value>Kalibrierung fertig: {0} von {1} Pumpen gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStoppedPumps" xml:space="preserve">
+    <value>Kalibrierung abgebrochen: {0} von {1} Pumpen gemessen.</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopSingle" xml:space="preserve">
+    <value>Er kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt (z. B. im Profil „{0}“).</value>
+  </data>
+  <data name="FanSections.CalibrateResultStopSingleNoProfile" xml:space="preserve">
+    <value>Er kann bei 0 % anhalten - einschalten mit „Bei 0 % anhalten“ über seinem Abschnitt. Er hält nur an, wo seine Kurve 0 % vorgibt.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStopSingle" xml:space="preserve">
+    <value>Er hält bei 0 % nicht ganz an - das ist bei vielen Lüftern so. Er läuft weiter mit seiner Mindestleistung.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStopSinglePump" xml:space="preserve">
+    <value>Der Lüfter hält bei 0 % nicht ganz an - das ist bei vielen Lüftern so. Er läuft weiter mit seiner Mindestleistung; eine Pumpe hält ohnehin nie an.</value>
+  </data>
+  <data name="FanSections.CalibrateResultNoStopPump" xml:space="preserve">
+    <value>Keiner der Lüfter hält bei 0 % ganz an - das ist bei vielen Lüftern so. Sie laufen weiter mit ihrer Mindestleistung; eine Pumpe hält ohnehin nie an.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitleOne" xml:space="preserve">
+    <value>Kalibrierung: „{0}“</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitlePump" xml:space="preserve">
+    <value>Kalibrierung: {0} von {1}</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationRunningTitlePumps" xml:space="preserve">
+    <value>Kalibrierung: Pumpe {0} von {1}</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitleOne" xml:space="preserve">
+    <value>Kalibrierung fertig</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitlePump" xml:space="preserve">
+    <value>Kalibrierung fertig: {0} von {1} Lüftern und Pumpen</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationFinishedTitlePumps" xml:space="preserve">
+    <value>Kalibrierung fertig: {0} von {1} Pumpen</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTextOne" xml:space="preserve">
+    <value>„{0}“ ist nicht kalibriert. Kalibrieren kannst du später unter Einstellungen › Lüfter.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTextPump" xml:space="preserve">
+    <value>Kalibriert sind {0} von {1} Lüftern und Pumpen. Den Rest kannst du später unter Einstellungen › Lüfter kalibrieren.</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationStoppedTextPumps" xml:space="preserve">
+    <value>Kalibriert sind {0} von {1} Pumpen. Den Rest kannst du später unter Einstellungen › Lüfter kalibrieren.</value>
+  </data>
+  <data name="CalibrationStatus.Canceled" xml:space="preserve">
+    <value>Kalibrierung abgebrochen.</value>
+  </data>
+  <data name="MainWindow.MaxPumpTooltip" xml:space="preserve">
+    <value>Obergrenze: die Pumpe wird nie über diese Leistung geregelt.</value>
+  </data>
+  <data name="MainWindow.CalibrateTooltipPump" xml:space="preserve">
+    <value>Findet heraus, ab welcher Leistung die Pumpe sicher dreht. Sie startet mit voller Leistung und wird schrittweise langsamer - stehen bleibt sie dabei nie.</value>
+  </data>
+  <data name="MainWindow.CoupleSensorTooltipPump" xml:space="preserve">
+    <value>Sucht den Drehzahl-Sensor dieser Pumpe: LinFan dreht sie hoch, drosselt die Lüfter und nimmt den Sensor, der reagiert.</value>
+  </data>
+  <data name="MainWindow.CurveOffHardwareAutoPump" xml:space="preserve">
+    <value>aus → Hardware-Auto, Pumpen auf voller Drehzahl</value>
+  </data>
+  <data name="MainWindow.CurveOffFullSpeed" xml:space="preserve">
+    <value>aus → volle Drehzahl</value>
+  </data>
+  <data name="Overview.HintCalibrationSlowerPump" xml:space="preserve">
+    <value>{0} dreht deutlich langsamer, als die Kalibrierung erwarten lässt - wurde die Pumpe getauscht? Neu kalibrieren empfohlen.</value>
+  </data>
+  <data name="Overview.HintCalibrationFasterPump" xml:space="preserve">
+    <value>{0} dreht deutlich schneller, als die Kalibrierung erwarten lässt - wurde die Pumpe getauscht, oder reagiert sie nicht mehr auf die Einstellung (Stecker prüfen)? Neu kalibrieren empfohlen.</value>
+  </data>
+  <data name="Overview.HintCalibrationStalledBeforePump" xml:space="preserve">
+    <value>{0} ist zuvor bei einer Einstellung stehen geblieben, bei der sie laut Kalibrierung drehen sollte - neu kalibrieren empfohlen.</value>
+  </data>
+  <data name="FanSections.BulkHint" xml:space="preserve">
+    <value>Hake Lüfter an, um mehrere auf einmal zu ändern: Position, Kalibrierung, Steuerung.</value>
+  </data>
+  <data name="FanSections.CalibrateRunTitle" xml:space="preserve">
+    <value>Kalibrierung: „{2}“ ({0} von {1})</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationNoneTitle" xml:space="preserve">
+    <value>Kalibrierung ohne Ergebnis</value>
+  </data>
+  <data name="OnboardingCtrl.CalibrationNoneText" xml:space="preserve">
+    <value>Es wurde nichts gemessen, weil LinFan den Lüfter nicht mehr steuert. Kalibrieren kannst du ihn später unter Einstellungen › Lüfter.</value>
+  </data>
+  <data name="SilentStop.BlockTooltip" xml:space="preserve">
+    <value>Lässt die angehakten Lüfter hier ganz anhalten, wenn die Kurve 0 % vorgibt und es noch etwas kühler ist. Das gilt nur für Lüfter, die sicher wieder anlaufen - Pumpen laufen immer weiter. Die Einstellung gilt in allen Profilen.</value>
+  </data>
+  <data name="CurveEditRow.SelectedPoint" xml:space="preserve">
+    <value>Punkt {0} von {1}</value>
+  </data>
+  <data name="CurveEditRow.NoPoint" xml:space="preserve">
+    <value>Kein Punkt</value>
+  </data>
+  <data name="MainWindow.PreviousPoint" xml:space="preserve">
+    <value>Vorheriger Punkt</value>
+  </data>
+  <data name="MainWindow.NextPoint" xml:space="preserve">
+    <value>Nächster Punkt</value>
+  </data>
+  <data name="MainWindow.CurveChartGesturesTooltip" xml:space="preserve">
+    <value>Zieh einen Punkt, um ihn zu verschieben; Doppelklick auf eine freie Stelle fügt einen hinzu. Tastatur (nach einem Klick ins Diagramm): Pfeiltasten verschieben den gewählten Punkt, Entf entfernt ihn, Einfg fügt am Ende der Kurve einen hinzu.</value>
+  </data>
+  <data name="CurveEditRow.SelectedTemperatureName" xml:space="preserve">
+    <value>Temperatur von Punkt {0} in °C</value>
+  </data>
+  <data name="CurveEditRow.SelectedPercentName" xml:space="preserve">
+    <value>Leistung von Punkt {0} in %</value>
+  </data>
+  <data name="CurveEditRow.LastPointTooltip" xml:space="preserve">
+    <value>Eine Kurve braucht mindestens einen Punkt.</value>
   </data>
 </root>

@@ -782,4 +782,20 @@ public class ConfigSanitizerTests
         Assert.Same(config, ConfigSanitizer.Sanitize(config, out IReadOnlyList<string> warnings));
         Assert.Empty(warnings);
     }
+
+    [Fact]
+    public void Sanitize_AnUnknownOutputModeInACalibration_ReadsAsNotKnown_AKnownOneStays()
+    {
+        AppConfig With(FanOutputMode mode) => AppConfig.Empty with
+        {
+            Fans = [new FanConfig { FanId = "f", Calibration = new FanCalibration { StartPwm = 64, OutputMode = mode } }],
+        };
+
+        AppConfig unknown = ConfigSanitizer.Sanitize(With((FanOutputMode)7), out IReadOnlyList<string> warnings);
+
+        Assert.Null(unknown.Fans[0].Calibration!.OutputMode);
+        Assert.Equal((byte)64, unknown.Fans[0].Calibration!.StartPwm); // the rest of the calibration stays
+        Assert.Single(warnings);
+        Assert.Equal(FanOutputMode.Dc, ConfigSanitizer.Sanitize(With(FanOutputMode.Dc), out _).Fans[0].Calibration!.OutputMode);
+    }
 }

@@ -16,7 +16,7 @@
     AssemblyInformationalVersion becomes "X.Y.Z+<commit>"; the update check ignores the part after '+'.
   -->
   <PropertyGroup>
-    <Version>0.6.0-dev</Version>
+    <Version>0.7.0-dev</Version>
   </PropertyGroup>
 
 </Project>

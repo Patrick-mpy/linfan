@@ -400,15 +400,9 @@ public partial class CurveEditorController : ObservableObject, IDisposable
 
         RebuildLiveCurvesIfChanged(snapshot.Config);
 
-        // Aggregierter Live-Wert über alle Quell-Sensoren - dieselbe Kernregel wie im Daemon-Regelpfad
-        // (NaN-Werte ignorieren; Max bzw. Average; ohne lesbare Quelle → NaN). Gilt für die bearbeiteten
-        // Kurven UND die des laufenden Profils (Dashboard) - es sind getrennte Zeilen.
+        // Both the edited curves and those of the running profile (overview) - separate rows.
         foreach (CurveEditRow c in Curves.Concat(LiveCurves))
-        {
-            IEnumerable<double> values = c.Sources.Select(
-                src => temps.TryGetValue(src.Id, out double t) ? t : double.NaN);
-            c.LiveTemperature = SensorAggregator.Aggregate(values, c.Aggregation);
-        }
+            c.LiveTemperature = InputOf(c, snapshot, temps);
 
         // Live-Temperatur je Sensor-Zeile (Geräte-Tab) - reine Anzeige, fließt nicht in BuildConfig.
         foreach (SensorOption s in Sensors)
@@ -500,7 +494,7 @@ public partial class CurveEditorController : ObservableObject, IDisposable
                 adoptedMinPwm[fan.FanId] = min;
             }
             FanReading? reading = live.GetValueOrDefault(fan.FanId);
-            fan.SetLive(reading?.Rpm, DrivenPwm(reading), fresh ? reading?.ManualOverride : null);
+            fan.SetLive(reading?.Rpm, DrivenPwm(reading), fresh ? reading?.ManualOverride : null, snapshot.Connection);
             fan.ApplyServiceRevision(snapshot.CalibrationRevision);
             // The overview's selection; a pump marked here but not saved yet asks for no recalibration either.
             fan.CalibrationOutdated = reading is not null && !fan.IsPump && SilentStopReason.IsOutdated(snapshot, reading, cfg);
@@ -510,7 +504,7 @@ public partial class CurveEditorController : ObservableObject, IDisposable
             fan.ApplyFindings(findings);
             // Like the overview's notice: held back for the fan a device action drives.
             fan.ApplyCalibrationMismatch(named?.CalibrationMismatch,
-                named is null ? "" : OverviewHints.CalibrationNotice(named, findings),
+                named is null ? "" : OverviewHints.CalibrationNotice(named, findings, cfg?.IsPump == true),
                 heldBack: named is not null && OverviewHints.DrivenByDeviceAction(snapshot, named));
             fan.ApplyLacksSpeedSensor(reading is not null && DeviceActionBlock.LacksSpeedSensor(snapshot, reading));
             string? paired = reading?.Tachometer is null ? reading?.PairedTachometer : null;
@@ -531,6 +525,23 @@ public partial class CurveEditorController : ObservableObject, IDisposable
         _dryRun = snapshot.DryRun;
         _calibrationRun.Apply(snapshot);
         RefreshDeviceActionsBlocked();
+    }
+
+    /// <summary>
+    /// The temperature <paramref name="curve"/> works at. The daemon's own value where it reports one for this curve: only
+    /// it knows the floor of a partial sensor loss and the smoothing. Worked out here from the sensor values, by the
+    /// daemon's mixing rule, for an edited curve whose sources or mix the daemon does not run, one it did not evaluate in
+    /// this tick, and a daemon that does not report the inputs.
+    /// </summary>
+    private double InputOf(CurveEditRow curve, MonitorSnapshot snapshot, Dictionary<string, double> temps)
+    {
+        if (snapshot.CurveInputs?.GetValueOrDefault(curve.Id) is { } reported
+            && LiveCurves.FirstOrDefault(l => l.Id == curve.Id) is { } running
+            && (ReferenceEquals(running, curve) || running.Aggregation == curve.Aggregation
+                && running.Sources.Select(s => s.Id).ToHashSet(StringComparer.Ordinal).SetEquals(curve.Sources.Select(s => s.Id))))
+            return reported.Value;
+        return SensorAggregator.Aggregate(
+            curve.Sources.Select(s => temps.TryGetValue(s.Id, out double t) ? t : double.NaN), curve.Aggregation);
     }
 
     /// <summary>

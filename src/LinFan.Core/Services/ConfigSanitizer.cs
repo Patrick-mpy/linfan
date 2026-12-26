@@ -338,7 +338,8 @@ public static class ConfigSanitizer
     /// coasting from its previous speed. Then enforces
     /// <c>MinPwm ≤ MaxPwm</c> (otherwise the fan would stay on MinPwm for good). An undefined <see cref="FanConfig.Location"/> (a number in a
     /// hand-edited file - IPC already parses names only) becomes <see cref="FanLocation.Unspecified"/>, so it is never
-    /// relayed to a GUI. A calibration's series loses samples with a negative speed, and a missing one reads as empty.
+    /// relayed to a GUI. A calibration's series loses samples with a negative speed, and a missing one reads as empty; an
+    /// output mode that is none reads as not known.
     /// </summary>
     private static IReadOnlyList<FanConfig> SanitizeFans(IReadOnlyList<FanConfig> fans, List<string> w)
     {
@@ -354,6 +355,11 @@ public static class ConfigSanitizer
                     ? $"Fan {f.FanId}: calibration samples missing - read as empty."
                     : $"Fan {f.FanId}: {cal.Samples.Count - kept.Count} calibration sample(s) with a negative speed removed.");
                 f = f with { Calibration = cal with { Samples = kept } };
+            }
+            if (f.Calibration is { OutputMode: { } mode } measured && !Enum.IsDefined(mode))
+            {
+                w.Add($"Fan {f.FanId}: unknown output mode {(int)mode} in the calibration - read as not known.");
+                f = f with { Calibration = measured with { OutputMode = null } };
             }
             if (f.Calibration is { StartPwm: var start and > 0 and not FanCalibration.NoSafeStart })
             {

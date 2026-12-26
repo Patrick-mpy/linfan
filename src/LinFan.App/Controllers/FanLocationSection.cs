@@ -18,14 +18,14 @@ namespace LinFan.App.Controllers;
 /// </summary>
 public sealed partial class FanLocationSection : ObservableObject
 {
-    public FanLocationSection(FanLocation location, Action<FanLocationSection, bool> setSilentStop)
+    public FanLocationSection(FanLocation location, Action<IEnumerable<FanAssignRow>, bool> setSilentStop)
     {
         Location = location;
         _setSilentStop = setSilentStop;
     }
 
     // Switches the silent stop of the section's fans - the editor's, one history step (CurveEditorController.SetSilentStop).
-    private readonly Action<FanLocationSection, bool>? _setSilentStop; // null only for the block „Nicht gesteuert"
+    private readonly Action<IEnumerable<FanAssignRow>, bool>? _setSilentStop; // null only for the block „Nicht gesteuert"
 
     private FanLocationSection() => IsUnmanaged = true;
 
@@ -135,7 +135,7 @@ public sealed partial class FanLocationSection : ObservableObject
     [RelayCommand]
     private void ToggleSilentStop()
     {
-        _setSilentStop?.Invoke(this, SilentStopAll != true);
+        _setSilentStop?.Invoke(SilentStopRows, SilentStopAll != true);
         OnPropertyChanged(nameof(SilentStopAll)); // the click toggled the switch itself - keep it in line (see ToggleSelectAll)
     }
 

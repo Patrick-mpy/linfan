@@ -26,7 +26,9 @@ public partial class CurveEditorController
     private readonly FanLocationSection _unmanagedSection = FanLocationSection.Unmanaged();
 
     /// <summary>At least one fan is ticked - the bulk bar shows.</summary>
-    [ObservableProperty] private bool _hasFanSelection;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeepsBulkAreaInView))]
+    private bool _hasFanSelection;
 
     /// <summary>„2 Lüfter ausgewählt".</summary>
     [ObservableProperty] private string _fanSelectionText = "";
@@ -127,12 +129,12 @@ public partial class CurveEditorController
     }
 
     /// <summary>
-    /// The section header's silent stop (<c>SilentStop.Section</c>): on switches the fans that could stop, off every fan switched on (off
-    /// is always allowed). One undo step; nothing happens when they are all there already.
+    /// The silent stop of several fans - a section header's or a curve's fan block's switch: on switches the fans that could
+    /// stop, off every fan switched on (off is always allowed). One undo step; nothing happens when they are all there already.
     /// </summary>
-    internal void SetSilentStop(FanLocationSection section, bool on)
+    internal void SetSilentStop(IEnumerable<FanAssignRow> fans, bool on)
     {
-        var rows = section.SilentStopRows.Where(r => r.StopAtZero != on && (!on || r.StopEligible)).ToList();
+        var rows = fans.Where(r => r.StopAtZero != on && (!on || r.StopEligible)).ToList();
         if (rows.Count == 0)
             return;
         RecordStep(() =>
@@ -142,11 +144,13 @@ public partial class CurveEditorController
         });
     }
 
-    // A switch, its eligibility or a row's section changed: the headers' switches follow.
+    // A switch, its eligibility or a row's section changed: the switches over several fans follow.
     private void RefreshSilentStopSections()
     {
         foreach (FanLocationSection section in FanLocationSections)
             section.RefreshSilentStop();
+        foreach (FanCheckGroup block in SelectedCurveFanGroups)
+            block.RefreshSilentStop();
     }
 
     /// <summary>The block „Nicht gesteuert" folds open, so a fan that just moved there (or a hit in it) is in sight.</summary>
@@ -241,9 +245,11 @@ public partial class CurveEditorController
             ? Localizer.Instance["FanSections.SelectedOne"]
             : Localizer.Instance.Format("FanSections.Selected", selected.Count);
         List<FanAssignRow> switchable = selected.Where(f => f.CanToggleControl).ToList();
-        bool hide = switchable.All(f => f.Visible);
+        // None can switch now (pumps, a device action): the locked button still names what it would do for them.
+        List<FanAssignRow> named = switchable.Count > 0 ? switchable : selected;
+        bool hide = named.All(f => f.Visible);
         // Only read-only fans: LinFan controls none of them anyway - the action just hides or shows them.
-        FanBulkControlText = Localizer.Instance[switchable.Any(f => f.CanControl)
+        FanBulkControlText = Localizer.Instance[named.Any(f => f.CanControl)
             ? hide ? "FanSections.StopControl" : "FanSections.ResumeControl"
             : hide ? "FanSections.Hide" : "FanSections.Show"];
         // None can switch: the first one says why (a pump, or one busy with a calibration, identification or coupling).

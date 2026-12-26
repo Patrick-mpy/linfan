@@ -960,6 +960,66 @@ public class ConfigMapperTests
         Assert.Same(cal, fan.Calibration);
     }
 
+    /// <summary>
+    /// User decision 2026-12-13: recalibrating a pump never lowers a minimum the user raised above its calibrated floor
+    /// (60 % stays, not 38 %); it only raises one that lies below. An ordinary fan takes the start point either way.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 153, 96, 153)]
+    [InlineData(true, 80, 110, 110)]
+    [InlineData(false, 153, 96, 96)]
+    [InlineData(false, 80, 110, 110)]
+    public void ApplyCalibration_APumpsMinimum_IsOnlyRaised_AFansFollowsTheStartPoint(
+        bool pump, byte minPwm, byte startPwm, byte expected)
+    {
+        var current = new AppConfig
+        {
+            Fans = new[] { new FanConfig { FanId = "p", IsPump = pump, MinPwm = minPwm, MaxPwm = 255 } },
+        };
+        var cal = Cal(startPwm, 900, 2800);
+
+        FanConfig fan = Assert.Single(ConfigMapper.ApplyCalibration(current, "p", cal, device: null).Fans);
+
+        Assert.Equal(expected, fan.MinPwm);
+        Assert.Same(cal, fan.Calibration);
+    }
+
+    /// <summary>A duplicate entry marked as a pump makes the id a pump (as for the pump guard): its minimum is kept too.</summary>
+    [Fact]
+    public void ApplyCalibration_AnIdMarkedAsPumpOnlyInADuplicate_KeepsItsMinimum()
+    {
+        var current = new AppConfig
+        {
+            Fans = new[]
+            {
+                new FanConfig { FanId = "p", MinPwm = 153, MaxPwm = 255 },
+                new FanConfig { FanId = "p", IsPump = true, MinPwm = 153, MaxPwm = 255 },
+            },
+        };
+
+        AppConfig result = ConfigMapper.ApplyCalibration(current, "p", Cal(96, 900, 2800), device: null);
+
+        Assert.Equal((byte)153, result.Fans[0].MinPwm);
+    }
+
+    /// <summary>
+    /// A start point above a pump's maximum: the minimum still rises to it (the pump would not turn below), and the
+    /// daemon's sanitizer then lifts the maximum along, as for any fan.
+    /// </summary>
+    [Fact]
+    public void ApplyCalibration_APumpsStartAboveItsMaximum_RaisesTheMinimum_TheSanitizerTheMaximum()
+    {
+        var current = new AppConfig
+        {
+            Fans = new[] { new FanConfig { FanId = "p", IsPump = true, MinPwm = 90, MaxPwm = 100 } },
+        };
+
+        FanConfig fan = Assert.Single(ConfigSanitizer.Sanitize(
+            ConfigMapper.ApplyCalibration(current, "p", Cal(120, 900, 2800), device: null), out _).Fans);
+
+        Assert.Equal(((byte)120, (byte)120), (fan.MinPwm, fan.MaxPwm));
+    }
+
     [Fact]
     public void ApplyCalibration_MinRpmZero_KeepsMinPwm_OnlySetsCalibration()
     {
@@ -1198,5 +1258,22 @@ public class ConfigMapperTests
         Assert.Equal((byte)255, cal.StartPwm);
         Assert.Equal("nct/fan1", cal.Tachometer);
         Assert.Equal(new CalibrationSample(128, 900), Assert.Single(cal.Samples));
+    }
+
+    [Theory]
+    [InlineData("Dc", FanOutputMode.Dc)]
+    [InlineData("Pwm", FanOutputMode.Pwm)]
+    [InlineData(null, null)]      // a peer that predates it
+    [InlineData("Hybrid", null)]  // a mode of a newer one
+    [InlineData("1", null)]       // names only
+    public void Replace_TakesTheCalibrationsOutputMode_ByName(string? sent, FanOutputMode? stored)
+    {
+        AppConfig restored = ConfigMapper.Replace(AppConfig.Empty, ConfigMapper.ToIpc(AppConfig.Empty) with
+        {
+            Fans = [new IpcFanAssignment("f1", "F", 0, Calibration: new IpcFanCalibration(96, 400, 1800, OutputMode: sent))],
+        });
+
+        Assert.Equal(stored, restored.Fans.Single().Calibration!.OutputMode);
+        Assert.Equal(stored?.ToString(), ConfigMapper.ToIpc(restored).Fans.Single().Calibration!.OutputMode); // and back
     }
 }

@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Media;
 using LinFan.App.Controllers;
@@ -24,11 +25,10 @@ namespace LinFan.App.Controls;
 /// <see cref="PointRow"/>-Objekte zurück.
 /// </summary>
 /// <remarks>
-/// Editing beyond dragging: a pressed handle becomes the selected point. Entering the chart with Tab selects the
-/// first point (Shift+Tab the last), Tab/Shift+Tab then walk the points by temperature and leave the chart past
-/// either end. The arrow keys nudge the selected point by 1 °C / 1 %, Delete/Backspace run its
+/// Editing beyond dragging: a pressed handle becomes the <see cref="SelectedPoint"/>, which stays marked (the bar below the
+/// chart edits it). The arrow keys nudge it by 1 °C / 1 %, Delete/Backspace run its
 /// <see cref="PointRow.RemoveCommand"/>, and a double-click on the empty plot raises <see cref="AddPointCommand"/>
-/// and selects the point that appears. Keeping a dragged or nudged point between its neighbours is interaction
+/// (selecting the new point is the controller's part). Keeping a dragged or nudged point between its neighbours is interaction
 /// behaviour (handles must not cross under the pointer); the domain rules (point count, duplicate temperatures)
 /// stay in the controller, which the chart consults only through <c>CanExecute</c>.
 /// </remarks>
@@ -37,8 +37,8 @@ public sealed class CurveChart : ThemedControl
     // Achsenbereich.
     private const double MaxTemp = 100.0;
     private const double PadLeft = 36, PadRight = 14, PadTop = 14, PadBottom = 24;
-    private const double HandleRadius = 6.0, HitRadius = 11.0;
-    private const double FocusRingRadius = HandleRadius + 4;
+    private const double HandleRadius = 5.0, SelectedHandleRadius = 7.0, HitRadius = 11.0;
+    private const double HaloRadius = SelectedHandleRadius + 5, HaloOpacity = 0.25;
     private const double AxisFontSize = 10.5, LabelFontSize = 10.0, LabelGap = 3.0, LabelInset = 4.0;
     private const double TagClearanceX = 24, TagClearanceY = 16; // tick label to crosshair, below which the tag covers it
     private const double LimitBandOpacity = 0.16, HysteresisBandOpacity = 0.15;
@@ -50,7 +50,9 @@ public sealed class CurveChart : ThemedControl
     private IBrush _axisTextBrush = new SolidColorBrush(Color.Parse("#71717A"));
     private IBrush _curveBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
     private IBrush _clampBrush = new SolidColorBrush(Color.Parse("#356C82"));
-    private IBrush _handleFill = new SolidColorBrush(Color.Parse("#FAFAFA"));
+    private IBrush _plotFill = new SolidColorBrush(Color.Parse("#0E0E11")); // the page behind the chart, see _handlePen
+    private IBrush _haloFill = new SolidColorBrush(Color.Parse("#38BDF8"), HaloOpacity);
+    private IBrush _tagText = new SolidColorBrush(Color.Parse("#FAFAFA"));
     private IBrush _liveBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
     private IBrush _tagFill = new SolidColorBrush(Color.Parse("#16161A")); // backdrop of the crosshair value tags
 
@@ -108,6 +110,9 @@ public sealed class CurveChart : ThemedControl
 
     public static readonly StyledProperty<string?> HysteresisLabelProperty =
         AvaloniaProperty.Register<CurveChart, string?>(nameof(HysteresisLabel));
+
+    public static readonly StyledProperty<PointRow?> SelectedPointProperty =
+        AvaloniaProperty.Register<CurveChart, PointRow?>(nameof(SelectedPoint), defaultBindingMode: BindingMode.TwoWay);
 
     public static readonly StyledProperty<ICommand?> AddPointCommandProperty =
         AvaloniaProperty.Register<CurveChart, ICommand?>(nameof(AddPointCommand));
@@ -205,8 +210,17 @@ public sealed class CurveChart : ThemedControl
         set => SetValue(AddPointCommandProperty, value);
     }
 
+    /// <summary>The point the keyboard moves, marked in the chart. Only a user's press sets it here.</summary>
+    public PointRow? SelectedPoint
+    {
+        get => GetValue(SelectedPointProperty);
+        set => SetValue(SelectedPointProperty, value);
+    }
+
+    // Points and SelectedPoint are bound one after the other: a point of the curve shown before is none here.
+    private PointRow? Selected => SelectedPoint is { } point && Rows().Contains(point) ? point : null;
+
     private PointRow? _drag;
-    private PointRow? _selected; // target of the keyboard; only drawn as selected while the chart has focus
     private bool _focusedByPointer; // the current focus came from a press, see OnGotFocus
 
     // Crosshair under the pointer (editable chart only): the last hovered (whole DIP) position inside the plot, or null. The value
@@ -220,6 +234,7 @@ public sealed class CurveChart : ThemedControl
         AffectsRender<CurveChart>(LiveTemperatureProperty);
         AffectsRender<CurveChart>(InterpolationModeProperty);
         AffectsRender<CurveChart>(EvaluatorProperty);
+        AffectsRender<CurveChart>(SelectedPointProperty);
         AffectsRender<CurveChart>(LowerLimitProperty, UpperLimitProperty, LowerLimitLabelProperty, UpperLimitLabelProperty,
             HysteresisProperty, HysteresisLabelProperty, IsFocusedProperty);
         FocusableProperty.OverrideDefaultValue<CurveChart>(true);
@@ -262,10 +277,13 @@ public sealed class CurveChart : ThemedControl
         _axisTextBrush = ColorBrush("AxisColor", _axisTextBrush);
         _curveBrush = ColorBrush("AccentColor", _curveBrush);
         _clampBrush = ColorBrush("ClampColor", _clampBrush);
-        _handleFill = ColorBrush("HandleColor", _handleFill);
+        _haloFill = ColorBrush("AccentColor", _haloFill, HaloOpacity);
+        _tagText = ColorBrush("HandleColor", _tagText);
         _liveBrush = ColorBrush("LiveColor", _liveBrush);
         if (this.TryFindResource("BgCard", ActualThemeVariant, out object? card) && card is IBrush cardBrush)
             _tagFill = cardBrush;
+        if (this.TryFindResource("BgInset", ActualThemeVariant, out object? inset) && inset is IBrush insetBrush)
+            _plotFill = insetBrush;
         _limitFill = ColorBrush("AxisColor", _limitFill, LimitBandOpacity);
         _hysteresisFill = ColorBrush("LiveColor", _hysteresisFill, HysteresisBandOpacity);
         BuildPens(); // Stifte an die (neu) aufgelösten Pinsel koppeln - sonst zeigten sie noch auf die alten
@@ -277,7 +295,7 @@ public sealed class CurveChart : ThemedControl
         _gridPen = new Pen(_gridBrush, 1);
         _curvePen = new Pen(_curveBrush, 2.5);
         _clampPen = new Pen(_clampBrush, 2, new DashStyle(new double[] { 3, 3 }, 0));
-        _handlePen = new Pen(_curveBrush, 2); // Griff-Rand (Breite 2), separat vom Kurven-Stift (2.5)
+        _handlePen = new Pen(_plotFill, 2); // a gap that sets the dots apart from the line of the same colour
         _livePen = new Pen(_liveBrush, 1.5, new DashStyle(new double[] { 2, 2 }, 0));
         _limitPen = new Pen(_axisTextBrush, 1, new DashStyle(new double[] { 3, 3 }, 0));
         _focusPen = new Pen(_curveBrush, 1.5);
@@ -297,7 +315,7 @@ public sealed class CurveChart : ThemedControl
 
     private void OnPointsChanged(AvaloniaPropertyChangedEventArgs e)
     {
-        ClearInteraction(); // the selected/dragged row belongs to the old collection
+        ClearInteraction(); // a dragged row belongs to the old collection
         if (_attached) // im detachten Zustand nur die Referenz vergessen; das Attach abonniert die dann aktuelle Sammlung
             Resubscribe(e.NewValue as IEnumerable);
         InvalidateVisual();
@@ -326,8 +344,6 @@ public sealed class CurveChart : ThemedControl
         else if (e.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace
                  && e.OldItems is { } removed) // a Move lists the moved row as old item, too - it stays
         {
-            if (_selected is not null && removed.Contains(_selected))
-                _selected = null;
             if (_drag is not null && removed.Contains(_drag))
                 _drag = null;
         }
@@ -356,7 +372,7 @@ public sealed class CurveChart : ThemedControl
 
     private void OnIsReadOnlyChanged()
     {
-        // A read-only preview is no tab stop and keeps no selection.
+        // A read-only preview is no tab stop.
         SetCurrentValue(FocusableProperty, !IsReadOnly);
         if (IsReadOnly)
             ClearInteraction();
@@ -366,7 +382,6 @@ public sealed class CurveChart : ThemedControl
     private void ClearInteraction()
     {
         _drag = null;
-        _selected = null;
         _hover = null;
     }
 
@@ -383,15 +398,13 @@ public sealed class CurveChart : ThemedControl
         Point pos = e.GetPosition(this);
         if (HitTest(pos) is { } hit)
         {
-            _selected = hit;
+            SetCurrentValue(SelectedPointProperty, hit);
             _drag = hit;
             e.Pointer.Capture(this);
         }
-        else
+        else if (e.ClickCount == 2)
         {
-            _selected = null;
-            if (e.ClickCount == 2)
-                TryAddPoint(pos);
+            TryAddPoint(pos);
         }
         e.Handled = true;
         InvalidateVisual();
@@ -460,46 +473,26 @@ public sealed class CurveChart : ThemedControl
         // (see the RequestBringIntoView class handler). Keyboard focus keeps the scrolling.
         _focusedByPointer = e.NavigationMethod == NavigationMethod.Pointer;
         base.OnGotFocus(e);
-        // Keyboard entry selects an end point, so the keys work without a pointer: Tab the first, Shift+Tab the
-        // last point - Tab/Shift+Tab then walk on from there.
-        if (e.NavigationMethod == NavigationMethod.Tab && !IsReadOnly && _selected is null)
-        {
-            List<PointRow> ordered = OrderedRows();
-            _selected = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? ordered.LastOrDefault() : ordered.FirstOrDefault();
-            InvalidateVisual();
-        }
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
         _focusedByPointer = false;
-        // The selection only serves the keyboard; dropping it here lets the next Tab entry start at an end again.
-        _selected = null;
-        InvalidateVisual();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || IsReadOnly || _selected is not { } row)
+        if (e.Handled || IsReadOnly || Selected is not { } row)
             return;
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
             return; // leave shortcuts (undo, save, ...) to the window
 
         switch (e.Key)
         {
-            case Key.Tab:
-                // Past the last (Shift: first) point the key stays unhandled and the focus leaves the chart.
-                if (Adjacent(row, backwards: (e.KeyModifiers & KeyModifiers.Shift) != 0) is { } next)
-                {
-                    _selected = next;
-                    e.Handled = true;
-                    InvalidateVisual();
-                }
-                break;
             case Key.Delete or Key.Back:
-                // The row's own command, so one CanExecute covers this key and the remove button in the list.
+                // The row's own command, so one CanExecute covers this key and the button in the bar below.
                 if (row.RemoveCommand is { } remove && remove.CanExecute(null))
                 {
                     remove.Execute(null);
@@ -536,30 +529,11 @@ public sealed class CurveChart : ThemedControl
         // has no room between its neighbours (e.g. an existing duplicate).
         if (temperature != (double)row.Temperature)
         {
-            (double lo, double hi) = TemperatureBounds(row);
+            (decimal lo, decimal hi) = row.TemperatureBounds(Rows(), (decimal)MaxTemp);
             if (lo <= hi) // otherwise there is no room between the neighbours and the temperature stays
-                row.Temperature = (decimal)Math.Clamp(temperature, lo, hi);
+                row.Temperature = Math.Clamp((decimal)temperature, lo, hi);
         }
         row.Percent = (decimal)Math.Clamp(percent, 0, 100);
-    }
-
-    private (double Lo, double Hi) TemperatureBounds(PointRow row)
-    {
-        // The config allows points beyond the axis (up to 120 °C): such a point may be nudged back towards the
-        // axis, but a bound of MaxTemp would pull it onto the axis on any key.
-        double lo = 0, hi = Math.Max(MaxTemp, (double)row.Temperature);
-        foreach (PointRow other in Rows())
-        {
-            if (ReferenceEquals(other, row))
-                continue;
-            // A point at the very same temperature (an existing duplicate) is no neighbour: once the row
-            // moves off it, it becomes one and keeps the row from coming back.
-            if (other.Temperature < row.Temperature)
-                lo = Math.Max(lo, Math.Ceiling((double)other.Temperature + 1));
-            else if (other.Temperature > row.Temperature)
-                hi = Math.Min(hi, Math.Floor((double)other.Temperature - 1));
-        }
-        return (lo, hi);
     }
 
     private void TryAddPoint(Point pos)
@@ -567,13 +541,8 @@ public sealed class CurveChart : ThemedControl
         if (!PlotRect.Contains(pos))
             return; // a double-click on the axis labels adds nothing; inside the plot T and P are on the axes
         var point = new ChartPoint((decimal)Math.Round(TempForX(pos.X)), (decimal)Math.Round(PctForY(pos.Y)));
-        if (AddPointCommand is not { } add || !add.CanExecute(point))
-            return;
-
-        var before = new HashSet<PointRow>(Rows());
-        add.Execute(point);
-        // Select what the command added, so the keys continue with the new point right away.
-        _selected = Rows().FirstOrDefault(r => !before.Contains(r) && r.Temperature == point.Temperature);
+        if (AddPointCommand is { } add && add.CanExecute(point))
+            add.Execute(point);
     }
 
     /// <summary>The handle nearest to <paramref name="pos"/> within the hit radius, so overlapping handles stay reachable.</summary>
@@ -591,14 +560,6 @@ public sealed class CurveChart : ThemedControl
             }
         }
         return nearest;
-    }
-
-    /// <summary>The point after (or before) <paramref name="row"/> in temperature order, or <c>null</c> at the end.</summary>
-    private PointRow? Adjacent(PointRow row, bool backwards)
-    {
-        List<PointRow> ordered = OrderedRows();
-        int index = ordered.IndexOf(row) + (backwards ? -1 : 1);
-        return index >= 0 && index < ordered.Count ? ordered[index] : null;
     }
 
     // --- Zeichnen --------------------------------------------------------------
@@ -743,12 +704,11 @@ public sealed class CurveChart : ThemedControl
         foreach (PointRow row in Rows())
         {
             Point c = HandleCenter(row);
-            // The selection only matters while the keys reach the chart, so it shows with the focus.
-            bool selected = IsFocused && ReferenceEquals(row, _selected);
-            bool active = selected || ReferenceEquals(row, _drag);
-            if (selected)
-                ctx.DrawEllipse(null, _focusPen, c, FocusRingRadius, FocusRingRadius);
-            ctx.DrawEllipse(active ? _curveBrush : _handleFill, _handlePen, c, HandleRadius, HandleRadius);
+            bool selected = ReferenceEquals(row, SelectedPoint);
+            if (selected) // the halo's ring says that the keys reach the point
+                ctx.DrawEllipse(_haloFill, IsFocused ? _focusPen : null, c, HaloRadius, HaloRadius);
+            double radius = selected ? SelectedHandleRadius : HandleRadius;
+            ctx.DrawEllipse(_curveBrush, _handlePen, c, radius, radius);
         }
     }
 
@@ -795,8 +755,8 @@ public sealed class CurveChart : ThemedControl
         if (values != _tagValues || _tempTag is null || _pctTag is null)
         {
             _tagValues = values;
-            _tempTag = Text(string.Create(CultureInfo.InvariantCulture, $"{values.Temp}°"), _handleFill);
-            _pctTag = Text(string.Create(CultureInfo.InvariantCulture, $"{values.Pct}%"), _handleFill);
+            _tempTag = Text(string.Create(CultureInfo.InvariantCulture, $"{values.Temp}°"), _tagText);
+            _pctTag = Text(string.Create(CultureInfo.InvariantCulture, $"{values.Pct}%"), _tagText);
         }
 
         // The tags sit in the axis margins and stay inside the control.
@@ -855,9 +815,6 @@ public sealed class CurveChart : ThemedControl
     private static double Distance(Point a, Point b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
 
     private Point HandleCenter(PointRow row) => new(XForTemp((double)row.Temperature), YForPct((double)row.Percent));
-
-    /// <summary>The rows in temperature order; rows at the same temperature keep their collection order.</summary>
-    private List<PointRow> OrderedRows() => Rows().OrderBy(r => r.Temperature).ToList();
 
     private static FormattedText Text(string text, IBrush brush, double size = AxisFontSize) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, size, brush);
